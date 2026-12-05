@@ -1,10 +1,13 @@
-.PHONY: help dev-db dev-db-down api-dev api-migrate api-test api-lint web-dev web-lint web-typecheck web-test web-build
+.PHONY: help dev dev-db dev-db-down api-dev api-migrate api-test api-lint web-dev web-lint web-typecheck web-test web-build
 
 DATABASE_URL ?= postgres://litegrid:litegrid@127.0.0.1:5433/litegrid?sslmode=disable
 TEST_DATABASE_URL ?= postgres://litegrid:litegrid@127.0.0.1:5433/litegrid_test?sslmode=disable
 
 help: ## 显示常用命令
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
+
+dev: ## 一键启动数据库、后端 API (:8080) 与前端开发服务 (:5173)
+	@bash scripts/dev.sh
 
 dev-db: ## 启动本地开发 PostgreSQL（端口 5433）并确保测试库存在
 	docker compose -f docker-compose.dev.yml up -d --wait
