@@ -1,8 +1,9 @@
 import type { AssigneeDTO, FormDTO } from "@entities/form/model/types";
 import { FormStatusBadge } from "@entities/form/ui/StatusBadge";
-import { Button, Input, Separator, Switch } from "@heroui/react";
+import { Alert, Button, Card, Input, Separator } from "@heroui/react";
 import { AppSelect } from "@shared/ui/AppSelect";
 import { DialogShell } from "@shared/ui/DialogShell";
+import { SwitchRow } from "@shared/ui/SwitchRow";
 import { Check, Copy, ExternalLink, RefreshCw, Shuffle } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
@@ -13,7 +14,6 @@ export interface ShareLinkDialogProps {
 	open: boolean;
 	onClose: () => void;
 	form: FormDTO;
-	/** 可选责任人名单，用于生成单人直达链接（设计稿 A4） */
 	assignees?: AssigneeDTO[];
 }
 
@@ -26,7 +26,7 @@ function generateRandomPasscode(): string {
 	return String(Math.floor(100000 + Math.random() * 900000));
 }
 
-/** A4 分享链接弹窗：通用链接 + 二维码 + 6 位访问口令开关/换一个 + 单人直达链接 + 重置链接。 */
+/** A4 分享链接弹窗（纯 HeroUI v3：Card + SwitchRow + Input + AppSelect + Button）。 */
 export function ShareLinkDialog({ open, onClose, form, assignees = [] }: ShareLinkDialogProps) {
 	const [copiedMain, setCopiedMain] = useState(false);
 	const [copiedDirect, setCopiedDirect] = useState(false);
@@ -128,118 +128,113 @@ export function ShareLinkDialog({ open, onClose, form, assignees = [] }: ShareLi
 			open={open}
 			onClose={onClose}
 			title="分享链接"
-			description="发一条链接到工作群，所有责任人打开后各自选择姓名填报"
+			description="发一条链接到工作群，所有责任人打开后各自选择姓名提交整改"
 			size="md"
 			footer={
-				<Button onPress={onClose} className="bg-zinc-900 text-white hover:bg-zinc-800">
+				<Button variant="primary" onPress={onClose}>
 					完成
 				</Button>
 			}
 		>
-			<div className="space-y-5">
+			<div className="space-y-4">
 				{form.status !== "open" && (
-					<div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs">
-						<div className="flex items-center gap-2">
-							<span className="text-amber-800">当前状态：</span>
-							<FormStatusBadge status={form.status} />
-						</div>
-						<Button
-							size="sm"
-							onPress={() =>
-								updateForm.mutate(
-									{ status: "open" },
-									{ onSuccess: () => toast.success("已开启收集") },
-								)
-							}
-							className="h-7 bg-zinc-900 px-3 text-xs text-white"
-						>
-							立即开启收集
-						</Button>
-					</div>
+					<Alert status="warning">
+						<Alert.Indicator />
+						<Alert.Content className="flex flex-row items-center justify-between gap-2">
+							<div className="flex items-center gap-2 text-xs">
+								<span>当前状态：</span>
+								<FormStatusBadge status={form.status} />
+							</div>
+							<Button
+								size="sm"
+								variant="primary"
+								onPress={() =>
+									updateForm.mutate(
+										{ status: "open" },
+										{ onSuccess: () => toast.success("已开启收集") },
+									)
+								}
+							>
+								立即开启收集
+							</Button>
+						</Alert.Content>
+					</Alert>
 				)}
 
 				{/* 通用链接 + 二维码 */}
-				<div className="space-y-2.5">
+				<div className="space-y-2">
 					<div className="flex items-center justify-between">
-						<span className="text-xs font-semibold text-zinc-900">通用链接</span>
+						<span className="text-xs font-semibold text-foreground">通用链接</span>
 						<a
 							href={shareUrl}
 							target="_blank"
 							rel="noreferrer"
-							className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-900"
+							className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
 						>
 							新窗口预览
 							<ExternalLink className="size-3" />
 						</a>
 					</div>
 
-					<div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 sm:flex-row sm:items-center">
-						<div className="shrink-0 self-center rounded-lg border border-zinc-200 bg-white p-2">
-							<QRCodeSVG value={shareUrl} size={92} />
-						</div>
-						<div className="min-w-0 flex-1 space-y-2">
-							<p className="text-xs text-zinc-500">
-								所有人共用这一条链接或扫码进入，无需注册登录。
-							</p>
-							<div className="flex items-center gap-2">
-								<Input
-									readOnly
-									value={shareUrl}
-									fullWidth
-									className="bg-white font-mono text-xs"
-								/>
-								<Button
-									size="sm"
-									onPress={() => void copyText(shareUrl, "main")}
-									className="shrink-0 bg-zinc-900 text-white hover:bg-zinc-800"
-								>
-									{copiedMain ? (
-										<Check className="size-3.5" />
-									) : (
-										<Copy className="size-3.5" />
-									)}
-									{copiedMain ? "已复制" : "复制"}
-								</Button>
+					<Card variant="secondary">
+						<Card.Content className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center">
+							<div className="shrink-0 self-center rounded-xl border border-border bg-white p-2">
+								<QRCodeSVG value={shareUrl} size={92} />
 							</div>
-						</div>
-					</div>
+							<div className="min-w-0 flex-1 space-y-2">
+								<p className="text-xs text-muted">
+									所有人共用这一条链接或扫码进入，无需注册登录。
+								</p>
+								<div className="flex items-center gap-2">
+									<Input
+										readOnly
+										value={shareUrl}
+										fullWidth
+										className="bg-surface font-mono text-xs"
+									/>
+									<Button
+										size="sm"
+										variant="primary"
+										onPress={() => void copyText(shareUrl, "main")}
+										className="shrink-0 whitespace-nowrap"
+									>
+										{copiedMain ? (
+											<Check className="size-3.5" />
+										) : (
+											<Copy className="size-3.5" />
+										)}
+										{copiedMain ? "已复制" : "复制"}
+									</Button>
+								</div>
+							</div>
+						</Card.Content>
+					</Card>
 				</div>
 
 				<Separator />
 
 				{/* 访问口令 */}
 				<div className="space-y-3">
-					<Switch
+					<SwitchRow
+						title="访问口令"
+						description="开启后打开链接需先输入口令，防止外部误访问"
 						isSelected={passcodeEnabled}
 						onChange={(next) => void handleTogglePasscode(next)}
 						isDisabled={updateForm.isPending}
-						className="flex w-full items-center justify-between gap-3"
-					>
-						<div className="space-y-0.5">
-							<p className="text-xs font-semibold text-zinc-900">访问口令</p>
-							<p className="text-xs text-zinc-500">
-								开启后打开链接需先输入口令，防止外部误访问
-							</p>
-						</div>
-						<Switch.Content>
-							<Switch.Control>
-								<Switch.Thumb />
-							</Switch.Control>
-						</Switch.Content>
-					</Switch>
+					/>
 
 					{passcodeEnabled && (
-						<div className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50/70 p-2.5">
+						<div className="flex items-center gap-2">
 							<Input
 								fullWidth
 								value={passcodeInput}
 								placeholder={
 									form.has_passcode
 										? "已设置口令（输入新口令覆盖）"
-										: "输入 4-16 位口令"
+										: "输入 4–16 位口令"
 								}
 								onChange={(e) => setPasscodeInput(e.target.value)}
-								className="bg-white font-mono text-sm tracking-wider"
+								className="font-mono text-sm tracking-wider"
 							/>
 							<Button
 								size="sm"
@@ -258,9 +253,10 @@ export function ShareLinkDialog({ open, onClose, form, assignees = [] }: ShareLi
 							{passcodeInput.trim().length >= 4 && (
 								<Button
 									size="sm"
+									variant="primary"
 									onPress={() => void handleSavePasscode()}
 									isDisabled={updateForm.isPending}
-									className="shrink-0 bg-zinc-900 text-white"
+									className="shrink-0"
 								>
 									保存
 								</Button>
@@ -275,9 +271,11 @@ export function ShareLinkDialog({ open, onClose, form, assignees = [] }: ShareLi
 						<Separator />
 						<div className="space-y-2">
 							<div>
-								<p className="text-xs font-semibold text-zinc-900">单人直达链接</p>
-								<p className="text-xs text-zinc-500">
-									发给某位责任人时，打开后直接进入本人整改页，省去选人一步
+								<p className="text-xs font-semibold text-foreground">
+									单人直达链接
+								</p>
+								<p className="text-xs text-muted">
+									单独发给某位责任人时，打开后直接进入本人整改页
 								</p>
 							</div>
 							<div className="flex items-center gap-2">
@@ -312,8 +310,8 @@ export function ShareLinkDialog({ open, onClose, form, assignees = [] }: ShareLi
 				{/* 重置链接 */}
 				<div className="flex items-center justify-between gap-3">
 					<div>
-						<p className="text-xs font-semibold text-zinc-900">重置链接</p>
-						<p className="text-xs text-zinc-500">
+						<p className="text-xs font-semibold text-foreground">重置链接</p>
+						<p className="text-xs text-muted">
 							链接外泄时可立即作废旧链接，已提交数据不受影响
 						</p>
 					</div>

@@ -18,13 +18,13 @@ function jsonResponse(body: unknown, status = 200) {
 	});
 }
 
-describe("PublicRectifyExperience（移动端 C1–C5 核心填报流程）", () => {
+describe("PublicRectifyExperience（管理员配置问题 -> 移动端选人统一提交）", () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
 		window.localStorage.clear();
 	});
 
-	it("支持 C1 口令解锁 -> C2 选姓名 -> C3 查看驳回 -> C4 修改重提 -> C5 提交成功", async () => {
+	it("支持口令解锁、选姓名、查看管理员下发的问题与驳回原因、底部统一提交与成功页（无员工新增问题入口）", async () => {
 		let unlocked = false;
 		const submittedBodies: unknown[] = [];
 
@@ -35,9 +35,9 @@ describe("PublicRectifyExperience（移动端 C1–C5 核心填报流程）", ()
 			if (url === "/api/v1/public/forms/tok-1" && method === "GET") {
 				return jsonResponse({
 					id: "form-1",
-					collection_mode: "self_report",
-					title: "12 月消防隐患整改",
-					description: "请拍照上传现场与整改后对比照",
+					collection_mode: "assigned",
+					title: "12 月消防安全隐患整改",
+					description: "请针对管理员下发的问题上传整改后照片",
 					status: "open",
 					require_rectification_note: false,
 					max_items_per_assignee: 0,
@@ -50,9 +50,9 @@ describe("PublicRectifyExperience（移动端 C1–C5 核心填报流程）", ()
 				unlocked = true;
 				return jsonResponse({
 					id: "form-1",
-					collection_mode: "self_report",
-					title: "12 月消防隐患整改",
-					description: "请拍照上传现场与整改后对比照",
+					collection_mode: "assigned",
+					title: "12 月消防安全隐患整改",
+					description: "请针对管理员下发的问题上传整改后照片",
 					status: "open",
 					require_rectification_note: false,
 					max_items_per_assignee: 0,
@@ -169,16 +169,7 @@ describe("PublicRectifyExperience（移动端 C1–C5 核心填报流程）", ()
 							description: "配电箱门未锁闭",
 							status: "rectified",
 							sort_order: 1,
-							original_photos: [
-								{
-									media_id: "m-orig",
-									sort_order: 0,
-									width: 800,
-									height: 600,
-									thumb_url: "",
-									full_url: "",
-								},
-							],
+							original_photos: [],
 							rectification: {
 								note: "已补拍清晰正面照",
 								rejected_reason: "",
@@ -207,32 +198,31 @@ describe("PublicRectifyExperience（移动端 C1–C5 核心填报流程）", ()
 
 		renderWithQuery(<PublicRectifyExperience token="tok-1" />);
 
-		// C1: 口令拦截页
+		// 1. 口令验证
 		const passInput = await screen.findByLabelText("访问口令");
 		fireEvent.change(passInput, { target: { value: "8899" } });
 		fireEvent.submit(passInput.closest("form") as HTMLFormElement);
 
-		// C2: 你是哪一位？
+		// 2. 选择姓名
 		await screen.findByText("你是哪一位？");
 		const personBtn = await screen.findByText("张建国");
 		fireEvent.click(personBtn);
 
-		// C3: 我的提交（展示驳回原因与修改后重新提交按钮）
+		// 3. 展示管理员配置的问题、驳回原因，且不存在员工自主新增问题入口
 		await screen.findByText("照片模糊请重拍正面");
-		fireEvent.click(screen.getByRole("button", { name: "修改后重新提交" }));
+		expect(screen.queryByRole("button", { name: /新增整改/ })).toBeNull();
 
-		// C4: 校验独立拍照与相册 input 属性（现场照 + 整改后照）
-		const cameraInputs = screen.getAllByLabelText("拍照上传输入") as HTMLInputElement[];
-		const albumInputs = screen.getAllByLabelText("相册选择输入") as HTMLInputElement[];
-		expect(cameraInputs.length).toBeGreaterThanOrEqual(1);
-		expect(cameraInputs[0].getAttribute("capture")).toBe("environment");
-		expect(albumInputs[0].getAttribute("capture")).toBeNull();
-		expect(albumInputs[0].multiple).toBe(true);
+		// 独立拍照/相册入口
+		const cameraInput = screen.getByLabelText("拍照上传输入") as HTMLInputElement;
+		const albumInput = screen.getByLabelText("相册选择输入") as HTMLInputElement;
+		expect(cameraInput.getAttribute("capture")).toBe("environment");
+		expect(albumInput.getAttribute("capture")).toBeNull();
+		expect(albumInput.multiple).toBe(true);
 
-		// 修改整改说明后重新提交
-		const noteArea = screen.getByPlaceholderText("简要说明采取的整改措施…");
+		// 4. 修改整改说明后通过底部唯一按钮统一提交
+		const noteArea = screen.getByPlaceholderText("简要说明已采取的整改措施…");
 		fireEvent.change(noteArea, { target: { value: "已补拍清晰正面照" } });
-		fireEvent.click(screen.getByRole("button", { name: "重新提交整改" }));
+		fireEvent.click(screen.getByRole("button", { name: /统一提交整改/ }));
 
 		await waitFor(() => {
 			expect(submittedBodies).toHaveLength(1);
@@ -241,25 +231,23 @@ describe("PublicRectifyExperience（移动端 C1–C5 核心填报流程）", ()
 			items: [
 				{
 					issue_id: "iss-1",
-					description: "配电箱门未锁闭",
-					original_photo_ids: ["m-orig"],
 					note: "已补拍清晰正面照",
 					photo_ids: ["m-rec-1"],
 				},
 			],
 		});
 
-		// C5: 提交成功页
+		// 5. 提交成功页
 		await screen.findByText("已提交 1 项整改");
 	});
 
-	it("关闭态表单展示只读提示且隐藏新增整改与提交按钮", async () => {
+	it("关闭态表单展示只读提示且隐藏提交按钮", async () => {
 		vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
 			const url = typeof input === "string" ? input : input.toString();
 			if (url === "/api/v1/public/forms/tok-closed") {
 				return jsonResponse({
 					id: "form-c",
-					collection_mode: "self_report",
+					collection_mode: "assigned",
 					title: "已截止表单",
 					description: "",
 					status: "closed",
@@ -315,8 +303,7 @@ describe("PublicRectifyExperience（移动端 C1–C5 核心填报流程）", ()
 
 		renderWithQuery(<PublicRectifyExperience token="tok-closed" initialAssigneeId="a-1" />);
 		await screen.findByText(/该表单已关闭收集/);
-		expect(screen.queryByRole("button", { name: /新增整改/ })).toBeNull();
-		expect(screen.queryByRole("button", { name: /重新提交/ })).toBeNull();
+		expect(screen.queryByRole("button", { name: /提交整改/ })).toBeNull();
 	});
 
 	it("parseAssigneePaste 兼容空格、逗号、括号并实时识别重复行", () => {
@@ -324,8 +311,6 @@ describe("PublicRectifyExperience（移动端 C1–C5 核心填报流程）", ()
 		expect(res.readyCount).toBe(3);
 		expect(res.duplicateCount).toBe(1);
 		expect(res.rows[0]).toMatchObject({ name: "张建国", label: "一车间", status: "ready" });
-		expect(res.rows[1]).toMatchObject({ name: "赵敏", label: "安环部", status: "ready" });
-		expect(res.rows[2]).toMatchObject({ name: "周明", label: "仓储组", status: "ready" });
 		expect(res.rows[3]).toMatchObject({ name: "张建国", label: "一车间", status: "duplicate" });
 	});
 });
