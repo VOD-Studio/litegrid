@@ -1,10 +1,17 @@
 import type { FormDTO, FormStatus } from "@entities/form/model/types";
-import { Button, Input, TextArea } from "@heroui/react";
+import { Button, FieldError, Input, Label, Switch, TextArea, TextField } from "@heroui/react";
+import { AppSelect } from "@shared/ui/AppSelect";
 import { DialogShell } from "@shared/ui/DialogShell";
 import { useForm } from "@tanstack/react-form";
 import { toast } from "sonner";
 import { useCreateForm, useUpdateForm } from "../api/forms-api";
 import { formConfigSchema } from "../model/schema";
+
+const FORM_STATUS_OPTIONS = [
+	{ value: "open", label: "收集中", description: "责任人打开分享链接即可提交整改" },
+	{ value: "draft", label: "草稿", description: "暂不对外开放，配置完成后再发布" },
+	{ value: "closed", label: "已关闭", description: "停止收集，责任人仅可只读查看" },
+];
 
 export interface FormModalProps {
 	open: boolean;
@@ -14,7 +21,7 @@ export interface FormModalProps {
 	onCreated?: (form: FormDTO) => void;
 }
 
-/** 创建或编辑整改表单弹窗，采用 TanStack Form + Zod v4 校验与 HeroUI 控件。 */
+/** 创建或编辑整改表单弹窗（HeroUI v3 Modal + TextField + Select + Switch + TanStack Form + Zod v4）。 */
 export function FormModal({ open, onClose, editing, onCreated }: FormModalProps) {
 	const isEdit = Boolean(editing);
 	const createMutation = useCreateForm();
@@ -80,7 +87,7 @@ export function FormModal({ open, onClose, editing, onCreated }: FormModalProps)
 			description={
 				isEdit
 					? "随时调整标题、说明、收集状态或访问口令"
-					: "配置完成后自动生成可分享的移动端填报链接"
+					: "创建一个表单后，所有责任人通过同一条分享链接提交各自整改照片"
 			}
 			footer={
 				<>
@@ -108,128 +115,108 @@ export function FormModal({ open, onClose, editing, onCreated }: FormModalProps)
 				}}
 			>
 				<form.Field name="title">
-					{(field) => (
-						<div className="space-y-1.5">
-							<label
-								htmlFor="form-title"
-								className="block text-sm font-medium text-zinc-800"
-							>
-								表单标题 <span className="text-red-500">*</span>
-							</label>
-							<Input
-								id="form-title"
+					{(field) => {
+						const errMsg =
+							typeof field.state.meta.errors[0] === "string"
+								? field.state.meta.errors[0]
+								: field.state.meta.errors[0]?.message;
+						return (
+							<TextField
 								fullWidth
-								placeholder="例如：3月车间安全隐患整改收集"
+								isRequired
+								isInvalid={Boolean(errMsg)}
 								value={field.state.value}
-								onChange={(e) => field.handleChange(e.target.value)}
-								onBlur={field.handleBlur}
-							/>
-							{field.state.meta.errors[0] && (
-								<p className="text-xs text-red-600">
-									{typeof field.state.meta.errors[0] === "string"
-										? field.state.meta.errors[0]
-										: field.state.meta.errors[0]?.message}
-								</p>
-							)}
-						</div>
-					)}
+								onChange={field.handleChange}
+							>
+								<Label>表单标题</Label>
+								<Input
+									placeholder="例如：3月车间安全隐患整改收集"
+									onBlur={field.handleBlur}
+								/>
+								{errMsg && <FieldError>{errMsg}</FieldError>}
+							</TextField>
+						);
+					}}
 				</form.Field>
 
 				<form.Field name="description">
 					{(field) => (
-						<div className="space-y-1.5">
-							<label
-								htmlFor="form-desc"
-								className="block text-sm font-medium text-zinc-800"
-							>
-								填报说明（可选）
-							</label>
+						<TextField
+							fullWidth
+							value={field.state.value}
+							onChange={field.handleChange}
+						>
+							<Label>填报说明（可选）</Label>
 							<TextArea
-								id="form-desc"
-								fullWidth
 								rows={3}
 								placeholder="展示在手机填报页顶部，可写整改要求与截止时间"
-								value={field.state.value}
-								onChange={(e) => field.handleChange(e.target.value)}
+								className="resize-none"
 								onBlur={field.handleBlur}
 							/>
-						</div>
+						</TextField>
 					)}
 				</form.Field>
 
 				<form.Field name="status">
 					{(field) => (
-						<div className="space-y-1.5">
-							<label
-								htmlFor="form-status"
-								className="block text-sm font-medium text-zinc-800"
-							>
-								收集状态
-							</label>
-							<select
-								id="form-status"
-								value={field.state.value}
-								onChange={(e) => field.handleChange(e.target.value as FormStatus)}
-								className="h-10 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-blue-500"
-							>
-								<option value="open">收集中（责任人打开链接即可填报）</option>
-								<option value="draft">草稿（暂不对外开放，配好再发布）</option>
-								<option value="closed">已关闭（只读查看，禁止新提交）</option>
-							</select>
-						</div>
+						<AppSelect
+							label="收集状态"
+							options={FORM_STATUS_OPTIONS}
+							value={field.state.value}
+							onChange={(val) => field.handleChange(val as FormStatus)}
+						/>
 					)}
 				</form.Field>
 
 				<form.Field name="passcode">
-					{(field) => (
-						<div className="space-y-1.5">
-							<label
-								htmlFor="form-passcode"
-								className="block text-sm font-medium text-zinc-800"
-							>
-								访问口令（可选，4–16 位）
-							</label>
-							<Input
-								id="form-passcode"
+					{(field) => {
+						const errMsg =
+							typeof field.state.meta.errors[0] === "string"
+								? field.state.meta.errors[0]
+								: field.state.meta.errors[0]?.message;
+						return (
+							<TextField
 								fullWidth
-								placeholder={
-									editing?.has_passcode
-										? "已设置口令；留空保持不变，输入新值可覆盖"
-										: "留空表示免口令直进"
-								}
+								isInvalid={Boolean(errMsg)}
 								value={field.state.value}
-								onChange={(e) => field.handleChange(e.target.value)}
-								onBlur={field.handleBlur}
-							/>
-							{field.state.meta.errors[0] && (
-								<p className="text-xs text-red-600">
-									{typeof field.state.meta.errors[0] === "string"
-										? field.state.meta.errors[0]
-										: field.state.meta.errors[0]?.message}
-								</p>
-							)}
-						</div>
-					)}
+								onChange={field.handleChange}
+							>
+								<Label>访问口令（可选，4–16 位）</Label>
+								<Input
+									placeholder={
+										editing?.has_passcode
+											? "已设置口令；留空保持不变，输入新值可覆盖"
+											: "留空表示免口令直进"
+									}
+									onBlur={field.handleBlur}
+								/>
+								{errMsg && <FieldError>{errMsg}</FieldError>}
+							</TextField>
+						);
+					}}
 				</form.Field>
 
 				<form.Field name="require_rectification_note">
 					{(field) => (
-						<label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-3">
+						<div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-default/30 px-3.5 py-3">
 							<div>
-								<p className="text-sm font-medium text-zinc-900">
+								<p className="text-sm font-medium text-foreground">
 									要求必填整改文字说明
 								</p>
-								<p className="text-xs text-zinc-500">
+								<p className="text-xs text-muted">
 									开启后责任人除上传照片外还须填写整改文字
 								</p>
 							</div>
-							<input
-								type="checkbox"
-								checked={field.state.value}
-								onChange={(e) => field.handleChange(e.target.checked)}
-								className="size-4 accent-zinc-900"
-							/>
-						</label>
+							<Switch
+								aria-label="要求必填整改文字说明"
+								isSelected={field.state.value}
+								onChange={field.handleChange}
+							>
+								<Switch.Control>
+									<Switch.Thumb />
+								</Switch.Control>
+							</Switch>
+						</div>
 					)}
 				</form.Field>
 			</form>

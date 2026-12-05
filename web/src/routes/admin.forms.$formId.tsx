@@ -24,13 +24,23 @@ import { QuickAddIssueDialog } from "@features/admin-forms/ui/QuickAddIssueDialo
 import { RejectIssueDialog } from "@features/admin-forms/ui/RejectIssueDialog";
 import { ShareLinkDialog } from "@features/admin-forms/ui/ShareLinkDialog";
 import { PageShell } from "@features/admin-layout/ui/PageShell";
-import { Button, Spinner } from "@heroui/react";
+import {
+	Alert,
+	Button,
+	Card,
+	Checkbox,
+	Chip,
+	ProgressBar,
+	SearchField,
+	Spinner,
+	Tabs,
+} from "@heroui/react";
 import { formatDateTime } from "@shared/lib/date";
+import { AppSelect } from "@shared/ui/AppSelect";
 import { PhotoLightbox } from "@shared/ui/PhotoLightbox";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { type ColumnDef, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import {
-	AlertTriangle,
 	ArrowLeft,
 	Copy,
 	Edit3,
@@ -44,8 +54,15 @@ import {
 	Trash2,
 	Users,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
+
+const ISSUE_STATUS_OPTIONS = [
+	{ value: "all", label: "全部状态" },
+	{ value: "pending", label: "待整改" },
+	{ value: "rectified", label: "已整改" },
+	{ value: "rejected", label: "已退回" },
+];
 
 export const Route = createFileRoute("/admin/forms/$formId")({
 	component: AdminFormWorkspacePage,
@@ -54,10 +71,10 @@ export const Route = createFileRoute("/admin/forms/$formId")({
 function AdminFormWorkspacePage() {
 	const { formId } = Route.useParams();
 	const [activeTab, setActiveTab] = useState<"progress" | "issues" | "export">("progress");
-	const [progressStateFilter, setProgressStateFilter] = useState<"" | ProgressState>("");
+	const [progressStateTab, setProgressStateTab] = useState<string>("all");
 	const [selectedAssigneeIds, setSelectedAssigneeIds] = useState<string[]>([]);
-	const [issueAssigneeFilter, setIssueAssigneeFilter] = useState("");
-	const [issueStatusFilter, setIssueStatusFilter] = useState<"" | IssueStatus>("");
+	const [issueAssigneeFilter, setIssueAssigneeFilter] = useState("all");
+	const [issueStatusFilter, setIssueStatusFilter] = useState<string>("all");
 	const [issueQuery, setIssueQuery] = useState("");
 
 	const [shareOpen, setShareOpen] = useState(false);
@@ -76,8 +93,8 @@ function AdminFormWorkspacePage() {
 	const progressQuery = useAdminProgress(formId);
 	const assigneesQuery = useAdminAssignees(formId);
 	const issuesQuery = useAdminIssues(formId, {
-		assigneeId: issueAssigneeFilter || undefined,
-		status: issueStatusFilter || undefined,
+		assigneeId: issueAssigneeFilter === "all" ? undefined : issueAssigneeFilter,
+		status: issueStatusFilter === "all" ? undefined : (issueStatusFilter as IssueStatus),
 		q: issueQuery || undefined,
 	});
 	const deleteAssignee = useDeleteAssignee(formId);
@@ -88,75 +105,95 @@ function AdminFormWorkspacePage() {
 	const allAssigneeProgress = progressQuery.data?.assignees ?? [];
 	const assignees = assigneesQuery.data ?? [];
 
-	const filteredAssigneeProgress = useMemo(() => {
-		if (!progressStateFilter) return allAssigneeProgress;
-		return allAssigneeProgress.filter((item) => item.progress.state === progressStateFilter);
-	}, [allAssigneeProgress, progressStateFilter]);
+	const assigneeFilterOptions = useMemo(
+		() => [
+			{ value: "all", label: "全部责任人" },
+			...assignees.map((a) => ({ value: a.id, label: a.display_name })),
+		],
+		[assignees],
+	);
 
-	const toggleSelectAssignee = (id: string) => {
+	const filteredAssigneeProgress = useMemo(() => {
+		if (progressStateTab === "all") return allAssigneeProgress;
+		return allAssigneeProgress.filter(
+			(item) => item.progress.state === (progressStateTab as ProgressState),
+		);
+	}, [allAssigneeProgress, progressStateTab]);
+
+	const toggleSelectAssignee = useCallback((id: string) => {
 		setSelectedAssigneeIds((prev) =>
 			prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
 		);
-	};
+	}, []);
 
-	const toggleSelectAll = () => {
+	const toggleSelectAll = useCallback(() => {
 		const visibleIds = filteredAssigneeProgress.map((item) => item.assignee.id);
 		const allSelected =
 			visibleIds.length > 0 && visibleIds.every((id) => selectedAssigneeIds.includes(id));
 		setSelectedAssigneeIds(allSelected ? [] : visibleIds);
-	};
+	}, [filteredAssigneeProgress, selectedAssigneeIds]);
 
-	const copyDirectLink = async (assigneeId: string, displayName: string) => {
-		if (!form) return;
-		const url = `${window.location.origin}/f/${form.share_token}?a=${assigneeId}`;
-		try {
-			await navigator.clipboard.writeText(url);
-			toast.success(`已复制「${displayName}」专属催办直达链接`);
-		} catch {
-			toast.error("复制失败");
-		}
-	};
+	const copyDirectLink = useCallback(
+		async (assigneeId: string, displayName: string) => {
+			if (!form) return;
+			const url = `${window.location.origin}/f/${form.share_token}?a=${assigneeId}`;
+			try {
+				await navigator.clipboard.writeText(url);
+				toast.success(`已复制「${displayName}」专属催办直达链接`);
+			} catch {
+				toast.error("复制失败");
+			}
+		},
+		[form],
+	);
 
-	const handleDeleteAssignee = async (item: AssigneeProgressDTO) => {
-		const hasIssues = item.progress.total > 0;
-		const msg = hasIssues
-			? `「${item.assignee.display_name}」名下有 ${item.progress.total} 条问题，删除后将同时删除这些问题与整改记录，确认删除？`
-			: `确认从名单中移除「${item.assignee.display_name}」？`;
-		if (!window.confirm(msg)) return;
-		try {
-			await deleteAssignee.mutateAsync({ id: item.assignee.id, force: hasIssues });
-			toast.success("已移除责任人");
-		} catch (err) {
-			toast.error(err instanceof Error ? err.message : "删除失败");
-		}
-	};
+	const handleDeleteAssignee = useCallback(
+		async (item: AssigneeProgressDTO) => {
+			const hasIssues = item.progress.total > 0;
+			const msg = hasIssues
+				? `「${item.assignee.display_name}」名下有 ${item.progress.total} 条问题，删除后将同时删除这些问题与整改记录，确认删除？`
+				: `确认从名单中移除「${item.assignee.display_name}」？`;
+			if (!window.confirm(msg)) return;
+			try {
+				await deleteAssignee.mutateAsync({ id: item.assignee.id, force: hasIssues });
+				toast.success("已移除责任人");
+			} catch (err) {
+				toast.error(err instanceof Error ? err.message : "删除失败");
+			}
+		},
+		[deleteAssignee],
+	);
 
 	const progressColumns = useMemo<ColumnDef<AssigneeProgressDTO>[]>(
 		() => [
 			{
 				id: "select",
 				header: () => (
-					<input
-						type="checkbox"
+					<Checkbox
 						aria-label="全选责任人"
-						checked={
+						isSelected={
 							filteredAssigneeProgress.length > 0 &&
 							filteredAssigneeProgress.every((x) =>
 								selectedAssigneeIds.includes(x.assignee.id),
 							)
 						}
 						onChange={toggleSelectAll}
-						className="size-4 accent-zinc-900"
-					/>
+					>
+						<Checkbox.Control>
+							<Checkbox.Indicator />
+						</Checkbox.Control>
+					</Checkbox>
 				),
 				cell: ({ row }) => (
-					<input
-						type="checkbox"
+					<Checkbox
 						aria-label={`选择 ${row.original.assignee.display_name}`}
-						checked={selectedAssigneeIds.includes(row.original.assignee.id)}
+						isSelected={selectedAssigneeIds.includes(row.original.assignee.id)}
 						onChange={() => toggleSelectAssignee(row.original.assignee.id)}
-						className="size-4 accent-zinc-900"
-					/>
+					>
+						<Checkbox.Control>
+							<Checkbox.Indicator />
+						</Checkbox.Control>
+					</Checkbox>
 				),
 			},
 			{
@@ -171,7 +208,7 @@ function AdminFormWorkspacePage() {
 								setIssueAssigneeFilter(a.id);
 								setActiveTab("issues");
 							}}
-							className="text-left font-medium text-zinc-900 hover:text-blue-600"
+							className="text-left font-medium text-foreground hover:text-accent"
 						>
 							{a.display_name}
 						</button>
@@ -184,25 +221,28 @@ function AdminFormWorkspacePage() {
 				cell: ({ row }) => {
 					const p = row.original.progress;
 					return (
-						<div className="min-w-[140px] space-y-1">
-							<div className="flex items-center justify-between text-xs">
-								<span className="font-medium text-zinc-800">
+						<ProgressBar
+							aria-label="个人整改进度"
+							value={p.completion_rate}
+							color="success"
+							size="sm"
+							className="min-w-[140px]"
+						>
+							<div className="mb-1 flex items-center justify-between text-xs">
+								<span className="font-medium text-foreground">
 									{p.rectified} / {p.total}
 									{p.rejected > 0 && (
-										<span className="ml-1 text-red-600">
+										<span className="ml-1 text-danger">
 											（退回 {p.rejected}）
 										</span>
 									)}
 								</span>
-								<span className="text-zinc-500">{p.completion_rate}%</span>
+								<ProgressBar.Output className="text-muted" />
 							</div>
-							<div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200">
-								<div
-									className="h-full rounded-full bg-emerald-500 transition-all"
-									style={{ width: `${p.completion_rate}%` }}
-								/>
-							</div>
-						</div>
+							<ProgressBar.Track>
+								<ProgressBar.Fill />
+							</ProgressBar.Track>
+						</ProgressBar>
 					);
 				},
 			},
@@ -215,7 +255,7 @@ function AdminFormWorkspacePage() {
 				header: "最近提交",
 				id: "submitted",
 				cell: ({ row }) => (
-					<span className="whitespace-nowrap text-xs text-zinc-500">
+					<span className="whitespace-nowrap text-xs text-muted">
 						{formatDateTime(row.original.latest_submitted_at)}
 					</span>
 				),
@@ -255,17 +295,25 @@ function AdminFormWorkspacePage() {
 							<Button
 								size="sm"
 								variant="ghost"
+								isIconOnly
 								onPress={() => void handleDeleteAssignee(item)}
 								aria-label="移除责任人"
 							>
-								<Trash2 className="size-3.5 text-red-500" />
+								<Trash2 className="size-3.5 text-danger" />
 							</Button>
 						</div>
 					);
 				},
 			},
 		],
-		[filteredAssigneeProgress, selectedAssigneeIds, form],
+		[
+			filteredAssigneeProgress,
+			selectedAssigneeIds,
+			toggleSelectAll,
+			toggleSelectAssignee,
+			copyDirectLink,
+			handleDeleteAssignee,
+		],
 	);
 
 	const progressTable = useReactTable({
@@ -277,7 +325,7 @@ function AdminFormWorkspacePage() {
 	if (detailQuery.isLoading) {
 		return (
 			<PageShell>
-				<div className="flex items-center justify-center gap-2 py-20 text-sm text-zinc-500">
+				<div className="flex items-center justify-center gap-2 py-20 text-sm text-muted">
 					<Spinner size="sm" />
 					正在加载表单工作台...
 				</div>
@@ -288,9 +336,9 @@ function AdminFormWorkspacePage() {
 	if (!form) {
 		return (
 			<PageShell>
-				<div className="py-16 text-center text-sm text-zinc-500">
+				<div className="py-16 text-center text-sm text-muted">
 					未找到该表单，
-					<Link to="/admin" className="text-blue-600 underline">
+					<Link to="/admin" className="text-accent underline">
 						返回列表
 					</Link>
 				</div>
@@ -341,61 +389,47 @@ function AdminFormWorkspacePage() {
 					<div className="flex flex-wrap items-center gap-2">
 						<Link
 							to="/admin"
-							className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 hover:text-zinc-900"
+							className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-foreground"
 						>
 							<ArrowLeft className="size-3.5" />
 							返回表单列表
 						</Link>
-						<span className="text-zinc-300">/</span>
-						<span className="text-sm font-semibold text-zinc-900">{form.title}</span>
+						<span className="text-border">/</span>
+						<span className="text-sm font-semibold text-foreground">{form.title}</span>
 						<FormStatusBadge status={form.status} />
 					</div>
 
-					<div className="flex flex-wrap items-center gap-1.5 border-b border-zinc-200/80 pb-2">
-						{(
-							[
-								{
-									id: "progress",
-									label: `整改进度与名单 (${allAssigneeProgress.length})`,
-									icon: Users,
-								},
-								{
-									id: "issues",
-									label: `问题与核验 (${overall?.total ?? 0})`,
-									icon: ListChecks,
-								},
-								{
-									id: "export",
-									label:
-										selectedAssigneeIds.length > 0
-											? `打包导出 (已选 ${selectedAssigneeIds.length} 人)`
-											: "打包导出",
-									icon: FileArchive,
-								},
-							] as const
-						).map((tab) => {
-							const Icon = tab.icon;
-							return (
-								<button
-									key={tab.id}
-									type="button"
-									onClick={() => setActiveTab(tab.id)}
-									className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition ${
-										activeTab === tab.id
-											? "bg-zinc-900 text-white"
-											: "bg-zinc-100 text-zinc-600 hover:bg-zinc-200/70"
-									}`}
-								>
-									<Icon className="size-3.5" />
-									<span>{tab.label}</span>
-								</button>
-							);
-						})}
-					</div>
+					<Tabs
+						selectedKey={activeTab}
+						onSelectionChange={(k) =>
+							setActiveTab(String(k) as "progress" | "issues" | "export")
+						}
+					>
+						<Tabs.ListContainer>
+							<Tabs.List aria-label="表单工作区切换">
+								<Tabs.Tab id="progress">
+									<Users className="size-3.5" />
+									整改进度与名单 ({allAssigneeProgress.length})
+									<Tabs.Indicator />
+								</Tabs.Tab>
+								<Tabs.Tab id="issues">
+									<ListChecks className="size-3.5" />
+									问题与核验 ({overall?.total ?? 0})
+									<Tabs.Indicator />
+								</Tabs.Tab>
+								<Tabs.Tab id="export">
+									<FileArchive className="size-3.5" />
+									{selectedAssigneeIds.length > 0
+										? `打包导出 (已选 ${selectedAssigneeIds.length} 人)`
+										: "打包导出"}
+									<Tabs.Indicator />
+								</Tabs.Tab>
+							</Tabs.List>
+						</Tabs.ListContainer>
+					</Tabs>
 				</div>
 			}
 		>
-			{/* 顶部汇总指标卡 */}
 			{overall && (
 				<div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
 					<MetricCard label="总问题数" value={overall.total} />
@@ -413,29 +447,31 @@ function AdminFormWorkspacePage() {
 			{activeTab === "progress" && (
 				<div className="space-y-3">
 					<div className="flex flex-wrap items-center justify-between gap-2">
-						<div className="flex flex-wrap items-center gap-1.5">
-							{(
-								[
-									{ value: "", label: "全部" },
-									{ value: "not_started", label: "未开始" },
-									{ value: "in_progress", label: "进行中" },
-									{ value: "completed", label: "已完成" },
-								] as const
-							).map((f) => (
-								<button
-									key={f.value || "all"}
-									type="button"
-									onClick={() => setProgressStateFilter(f.value)}
-									className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-										progressStateFilter === f.value
-											? "bg-zinc-900 text-white"
-											: "bg-zinc-100 text-zinc-600 hover:bg-zinc-200/70"
-									}`}
-								>
-									{f.label}
-								</button>
-							))}
-						</div>
+						<Tabs
+							selectedKey={progressStateTab}
+							onSelectionChange={(k) => setProgressStateTab(String(k))}
+						>
+							<Tabs.ListContainer>
+								<Tabs.List aria-label="按整改进度筛选">
+									<Tabs.Tab id="all">
+										全部
+										<Tabs.Indicator />
+									</Tabs.Tab>
+									<Tabs.Tab id="not_started">
+										未开始
+										<Tabs.Indicator />
+									</Tabs.Tab>
+									<Tabs.Tab id="in_progress">
+										进行中
+										<Tabs.Indicator />
+									</Tabs.Tab>
+									<Tabs.Tab id="completed">
+										已完成
+										<Tabs.Indicator />
+									</Tabs.Tab>
+								</Tabs.List>
+							</Tabs.ListContainer>
+						</Tabs>
 
 						<div className="flex flex-wrap items-center gap-2">
 							{selectedAssigneeIds.length > 0 && (
@@ -460,23 +496,23 @@ function AdminFormWorkspacePage() {
 					</div>
 
 					{filteredAssigneeProgress.length === 0 ? (
-						<div className="rounded-2xl border border-dashed border-zinc-200 py-12 text-center text-sm text-zinc-500">
+						<div className="rounded-2xl border border-dashed border-border py-12 text-center text-sm text-muted">
 							暂无责任人记录，点击「批量导入 /
 							复制名单」或直接「添加问题」时新建责任人。
 						</div>
 					) : (
-						<div className="overflow-x-auto rounded-2xl border border-zinc-200/90">
+						<div className="overflow-x-auto rounded-2xl border border-border">
 							<table className="w-full border-collapse text-left text-sm">
 								<thead>
 									{progressTable.getHeaderGroups().map((hg) => (
 										<tr
 											key={hg.id}
-											className="border-b border-zinc-200/80 bg-zinc-50/70"
+											className="border-b border-border bg-default/40"
 										>
 											{hg.headers.map((header) => (
 												<th
 													key={header.id}
-													className="px-4 py-3 text-xs font-semibold text-zinc-500 last:text-right"
+													className="px-4 py-3 text-xs font-semibold text-muted last:text-right"
 												>
 													{header.isPlaceholder
 														? null
@@ -489,9 +525,9 @@ function AdminFormWorkspacePage() {
 										</tr>
 									))}
 								</thead>
-								<tbody className="divide-y divide-zinc-100 bg-white">
+								<tbody className="divide-y divide-border bg-surface">
 									{progressTable.getRowModel().rows.map((row) => (
-										<tr key={row.id} className="hover:bg-zinc-50/70">
+										<tr key={row.id} className="hover:bg-default/30">
 											{row.getVisibleCells().map((cell) => (
 												<td
 													key={cell.id}
@@ -514,67 +550,59 @@ function AdminFormWorkspacePage() {
 
 			{activeTab === "issues" && (
 				<div className="space-y-4">
-					<div className="flex flex-wrap items-center gap-2">
-						<select
-							aria-label="按责任人筛选"
+					<div className="flex flex-wrap items-center gap-2.5">
+						<AppSelect
+							ariaLabel="按责任人筛选"
+							options={assigneeFilterOptions}
 							value={issueAssigneeFilter}
-							onChange={(e) => setIssueAssigneeFilter(e.target.value)}
-							className="h-9 rounded-xl border border-zinc-200 bg-white px-3 text-xs text-zinc-800 outline-none focus:border-blue-500"
-						>
-							<option value="">全部责任人</option>
-							{assignees.map((a) => (
-								<option key={a.id} value={a.id}>
-									{a.display_name}
-								</option>
-							))}
-						</select>
-						<select
-							aria-label="按问题状态筛选"
-							value={issueStatusFilter}
-							onChange={(e) =>
-								setIssueStatusFilter(e.target.value as "" | IssueStatus)
-							}
-							className="h-9 rounded-xl border border-zinc-200 bg-white px-3 text-xs text-zinc-800 outline-none focus:border-blue-500"
-						>
-							<option value="">全部状态</option>
-							<option value="pending">待整改</option>
-							<option value="rectified">已整改</option>
-							<option value="rejected">已退回</option>
-						</select>
-						<input
-							type="search"
-							value={issueQuery}
-							onChange={(e) => setIssueQuery(e.target.value)}
-							placeholder="搜索问题描述或姓名..."
-							className="h-9 min-w-[180px] flex-1 rounded-xl border border-zinc-200 bg-zinc-50/70 px-3 text-xs text-zinc-900 outline-none focus:border-blue-500 focus:bg-white sm:max-w-xs"
+							onChange={setIssueAssigneeFilter}
+							fullWidth={false}
+							className="w-44"
 						/>
+						<AppSelect
+							ariaLabel="按问题状态筛选"
+							options={ISSUE_STATUS_OPTIONS}
+							value={issueStatusFilter}
+							onChange={setIssueStatusFilter}
+							fullWidth={false}
+							className="w-36"
+						/>
+						<SearchField
+							aria-label="搜索问题描述或姓名"
+							value={issueQuery}
+							onChange={setIssueQuery}
+							className="min-w-[200px] flex-1 sm:max-w-xs"
+						>
+							<SearchField.Group>
+								<SearchField.SearchIcon />
+								<SearchField.Input placeholder="搜索问题描述或姓名..." />
+								<SearchField.ClearButton />
+							</SearchField.Group>
+						</SearchField>
 					</div>
 
 					{issuesQuery.isLoading ? (
-						<div className="flex items-center justify-center gap-2 py-12 text-sm text-zinc-500">
+						<div className="flex items-center justify-center gap-2 py-12 text-sm text-muted">
 							<Spinner size="sm" />
 							加载问题列表...
 						</div>
 					) : (issuesQuery.data ?? []).length === 0 ? (
-						<div className="rounded-2xl border border-dashed border-zinc-200 py-12 text-center text-sm text-zinc-500">
+						<div className="rounded-2xl border border-dashed border-border py-12 text-center text-sm text-muted">
 							暂无匹配的问题项，点击右上角「添加问题」即可录入。
 						</div>
 					) : (
 						<div className="space-y-3">
 							{(issuesQuery.data ?? []).map((iss) => (
-								<div
-									key={iss.id}
-									className="rounded-2xl border border-zinc-200/90 bg-white p-4 shadow-2xs"
-								>
-									<div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3">
+								<Card key={iss.id}>
+									<Card.Header className="flex-row flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
 										<div className="flex flex-wrap items-center gap-2">
-											<span className="rounded-lg bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-800">
+											<Chip size="sm" variant="secondary">
 												{iss.assignee_label
 													? `${iss.assignee_name}（${iss.assignee_label}）`
 													: iss.assignee_name}
-											</span>
+											</Chip>
 											<IssueStatusBadge status={iss.status} />
-											<span className="text-xs text-zinc-400">
+											<span className="text-xs text-muted">
 												创建于 {formatDateTime(iss.created_at)}
 											</span>
 										</div>
@@ -592,6 +620,7 @@ function AdminFormWorkspacePage() {
 											<Button
 												size="sm"
 												variant="ghost"
+												isIconOnly
 												onPress={() => setEditingIssue(iss)}
 												aria-label="编辑问题"
 											>
@@ -600,6 +629,7 @@ function AdminFormWorkspacePage() {
 											<Button
 												size="sm"
 												variant="ghost"
+												isIconOnly
 												onPress={() => {
 													if (
 														!window.confirm(
@@ -614,19 +644,18 @@ function AdminFormWorkspacePage() {
 												}}
 												aria-label="删除问题"
 											>
-												<Trash2 className="size-3.5 text-red-500" />
+												<Trash2 className="size-3.5 text-danger" />
 											</Button>
 										</div>
-									</div>
+									</Card.Header>
 
-									{/* 左右对照核验：问题原图 vs 整改后照片 */}
-									<div className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-2">
-										<div className="space-y-2 rounded-xl bg-zinc-50/70 p-3">
-											<p className="text-xs font-semibold text-zinc-500">
+									<Card.Content className="grid grid-cols-1 gap-4 pt-3 lg:grid-cols-2">
+										<div className="space-y-2 rounded-xl bg-default/40 p-3.5">
+											<p className="text-xs font-semibold text-muted">
 												原问题
 											</p>
 											{iss.description && (
-												<p className="whitespace-pre-wrap text-sm text-zinc-900">
+												<p className="whitespace-pre-wrap text-sm text-foreground">
 													{iss.description}
 												</p>
 											)}
@@ -647,7 +676,7 @@ function AdminFormWorkspacePage() {
 																	index: idx,
 																})
 															}
-															className="aspect-square overflow-hidden rounded-lg border border-zinc-200 bg-white"
+															className="aspect-square overflow-hidden rounded-lg border border-border bg-surface"
 														>
 															<img
 																src={p.thumb_url}
@@ -659,17 +688,17 @@ function AdminFormWorkspacePage() {
 													))}
 												</div>
 											) : (
-												<p className="text-xs text-zinc-400">无问题原图</p>
+												<p className="text-xs text-muted">无问题原图</p>
 											)}
 										</div>
 
-										<div className="space-y-2 rounded-xl bg-emerald-50/40 p-3">
+										<div className="space-y-2 rounded-xl bg-success/5 p-3.5 ring-1 ring-success/15">
 											<div className="flex items-center justify-between">
-												<p className="text-xs font-semibold text-zinc-600">
+												<p className="text-xs font-semibold text-foreground">
 													整改反馈
 												</p>
 												{iss.rectification?.submitted_at && (
-													<span className="text-[11px] text-zinc-400">
+													<span className="text-[11px] text-muted">
 														{formatDateTime(
 															iss.rectification.submitted_at,
 														)}
@@ -678,18 +707,20 @@ function AdminFormWorkspacePage() {
 											</div>
 											{iss.status === "rejected" &&
 												iss.rectification?.rejected_reason && (
-													<div className="flex items-start gap-1.5 rounded-lg bg-red-50 p-2 text-xs text-red-700">
-														<AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-														<span>
-															退回原因：
-															{iss.rectification.rejected_reason}
-														</span>
-													</div>
+													<Alert status="danger">
+														<Alert.Indicator />
+														<Alert.Content>
+															<Alert.Description>
+																退回原因：
+																{iss.rectification.rejected_reason}
+															</Alert.Description>
+														</Alert.Content>
+													</Alert>
 												)}
 											{iss.rectification ? (
 												<>
 													{iss.rectification.note && (
-														<p className="whitespace-pre-wrap text-sm text-zinc-900">
+														<p className="whitespace-pre-wrap text-sm text-foreground">
 															{iss.rectification.note}
 														</p>
 													)}
@@ -710,7 +741,7 @@ function AdminFormWorkspacePage() {
 																		index: idx,
 																	})
 																}
-																className="aspect-square overflow-hidden rounded-lg border border-emerald-200 bg-white"
+																className="aspect-square overflow-hidden rounded-lg border border-success/30 bg-surface"
 															>
 																<img
 																	src={p.thumb_url}
@@ -723,13 +754,13 @@ function AdminFormWorkspacePage() {
 													</div>
 												</>
 											) : (
-												<p className="py-4 text-xs text-zinc-400">
+												<p className="py-4 text-xs text-muted">
 													责任人尚未上传整改照片
 												</p>
 											)}
 										</div>
-									</div>
-								</div>
+									</Card.Content>
+								</Card>
 							))}
 						</div>
 					)}
@@ -793,18 +824,20 @@ function MetricCard({
 }) {
 	const valueColor =
 		tone === "success"
-			? "text-emerald-600"
+			? "text-success"
 			: tone === "warning"
-				? "text-amber-600"
+				? "text-warning"
 				: tone === "danger"
-					? "text-red-600"
+					? "text-danger"
 					: tone === "accent"
-						? "text-blue-600"
-						: "text-zinc-900";
+						? "text-accent"
+						: "text-foreground";
 	return (
-		<div className="rounded-2xl border border-zinc-200/80 bg-zinc-50/50 px-4 py-3">
-			<p className="text-xs text-zinc-500">{label}</p>
-			<p className={`mt-1 text-xl font-semibold tracking-tight ${valueColor}`}>{value}</p>
-		</div>
+		<Card variant="secondary">
+			<Card.Content className="px-4 py-3">
+				<p className="text-xs text-muted">{label}</p>
+				<p className={`mt-1 text-xl font-semibold tracking-tight ${valueColor}`}>{value}</p>
+			</Card.Content>
+		</Card>
 	);
 }

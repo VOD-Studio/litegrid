@@ -1,5 +1,5 @@
 import type { IssueDTO } from "@entities/form/model/types";
-import { Button, TextArea } from "@heroui/react";
+import { Button, FieldError, Label, TextArea, TextField } from "@heroui/react";
 import { DialogShell } from "@shared/ui/DialogShell";
 import { useForm } from "@tanstack/react-form";
 import { toast } from "sonner";
@@ -12,7 +12,7 @@ export interface RejectIssueDialogProps {
 	onClose: () => void;
 }
 
-/** 管理员将已整改问题退回重改弹窗 */
+/** 管理员将已整改问题退回重改弹窗（HeroUI Modal + TextField）。 */
 export function RejectIssueDialog({ formId, issue, onClose }: RejectIssueDialogProps) {
 	const rejectMutation = useRejectIssue(formId);
 
@@ -65,7 +65,6 @@ export function RejectIssueDialog({ formId, issue, onClose }: RejectIssueDialogP
 		>
 			<form
 				id="reject-issue-form"
-				className="space-y-3"
 				onSubmit={(e) => {
 					e.preventDefault();
 					e.stopPropagation();
@@ -73,24 +72,28 @@ export function RejectIssueDialog({ formId, issue, onClose }: RejectIssueDialogP
 				}}
 			>
 				<form.Field name="reason">
-					{(field) => (
-						<div className="space-y-1.5">
-							<label
-								htmlFor="reject-reason"
-								className="block text-sm font-medium text-zinc-800"
-							>
-								退回原因（可选，建议写明重拍要求）
-							</label>
-							<TextArea
-								id="reject-reason"
+					{(field) => {
+						const errMsg =
+							typeof field.state.meta.errors[0] === "string"
+								? field.state.meta.errors[0]
+								: field.state.meta.errors[0]?.message;
+						return (
+							<TextField
 								fullWidth
-								rows={3}
-								placeholder="例如：照片偏模糊，请补拍整改后正面清晰全景"
+								isInvalid={Boolean(errMsg)}
 								value={field.state.value}
-								onChange={(e) => field.handleChange(e.target.value)}
-							/>
-						</div>
-					)}
+								onChange={field.handleChange}
+							>
+								<Label>退回原因（可选，建议写明重拍要求）</Label>
+								<TextArea
+									rows={3}
+									placeholder="例如：照片偏模糊，请补拍整改后正面清晰全景"
+									className="resize-none"
+								/>
+								{errMsg && <FieldError>{errMsg}</FieldError>}
+							</TextField>
+						);
+					}}
 				</form.Field>
 			</form>
 		</DialogShell>

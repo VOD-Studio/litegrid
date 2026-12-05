@@ -176,10 +176,10 @@ describe("PublicRectifyExperience（移动端分享填报核心流程）", () =>
 		expect(albumInput.getAttribute("capture")).toBeNull();
 		expect(albumInput.multiple).toBe(true);
 
-		// 4. 更新说明并重新提交
+		// 4. 更新说明后点击全表单唯一底部提交按钮
 		const noteArea = screen.getByLabelText(/整改说明/);
 		fireEvent.change(noteArea, { target: { value: "已补拍清晰正面照" } });
-		fireEvent.click(screen.getByRole("button", { name: /重新提交/ }));
+		fireEvent.click(screen.getByRole("button", { name: /提交整改/ }));
 
 		await waitFor(() => {
 			expect(submittedBodies).toHaveLength(1);

@@ -4,21 +4,12 @@ import { useAdminForms, useDeleteForm } from "@features/admin-forms/api/forms-ap
 import { FormModal } from "@features/admin-forms/ui/FormModal";
 import { ShareLinkDialog } from "@features/admin-forms/ui/ShareLinkDialog";
 import { PageShell } from "@features/admin-layout/ui/PageShell";
-import { Button, Spinner } from "@heroui/react";
+import { Button, Card, ProgressBar, SearchField, Spinner, Tabs } from "@heroui/react";
 import { formatDateTime } from "@shared/lib/date";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { type ColumnDef, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
-import {
-	ArrowRight,
-	ClipboardList,
-	Edit3,
-	KeyRound,
-	Plus,
-	Search,
-	Share2,
-	Trash2,
-} from "lucide-react";
-import { useMemo, useState } from "react";
+import { ArrowRight, ClipboardList, Edit3, KeyRound, Plus, Share2, Trash2 } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/admin/")({
@@ -28,27 +19,33 @@ export const Route = createFileRoute("/admin/")({
 function AdminFormsPage() {
 	const navigate = useNavigate();
 	const [query, setQuery] = useState("");
-	const [statusFilter, setStatusFilter] = useState<"" | FormStatus>("");
+	const [statusTab, setStatusTab] = useState<string>("all");
 	const [createOpen, setCreateOpen] = useState(false);
 	const [editingForm, setEditingForm] = useState<FormDTO | null>(null);
 	const [shareForm, setShareForm] = useState<FormDTO | null>(null);
 
+	const statusFilter = statusTab === "all" ? "" : (statusTab as FormStatus);
 	const { data: forms = [], isLoading } = useAdminForms(query, statusFilter);
 	const deleteForm = useDeleteForm();
 
-	const handleDelete = async (f: FormSummaryDTO) => {
-		if (
-			!window.confirm(`确定永久删除表单「${f.title}」及其全部问题和照片吗？此操作不可撤销。`)
-		) {
-			return;
-		}
-		try {
-			await deleteForm.mutateAsync(f.id);
-			toast.success("已删除表单");
-		} catch (err) {
-			toast.error(err instanceof Error ? err.message : "删除失败");
-		}
-	};
+	const handleDelete = useCallback(
+		async (f: FormSummaryDTO) => {
+			if (
+				!window.confirm(
+					`确定永久删除表单「${f.title}」及其全部问题和照片吗？此操作不可撤销。`,
+				)
+			) {
+				return;
+			}
+			try {
+				await deleteForm.mutateAsync(f.id);
+				toast.success("已删除表单");
+			} catch (err) {
+				toast.error(err instanceof Error ? err.message : "删除失败");
+			}
+		},
+		[deleteForm],
+	);
 
 	const columns = useMemo<ColumnDef<FormSummaryDTO>[]>(
 		() => [
@@ -62,17 +59,17 @@ function AdminFormsPage() {
 							<Link
 								to="/admin/forms/$formId"
 								params={{ formId: f.id }}
-								className="inline-flex items-center gap-1.5 font-medium text-zinc-900 hover:text-blue-600"
+								className="inline-flex items-center gap-1.5 font-medium text-foreground hover:text-accent"
 							>
 								<span>{f.title}</span>
 								{f.has_passcode && (
-									<span title="已启用访问口令" className="text-zinc-400">
+									<span title="已启用访问口令" className="text-muted">
 										<KeyRound className="size-3.5" />
 									</span>
 								)}
 							</Link>
 							{f.description && (
-								<p className="mt-0.5 line-clamp-1 text-xs text-zinc-500">
+								<p className="mt-0.5 line-clamp-1 text-xs text-muted">
 									{f.description}
 								</p>
 							)}
@@ -89,7 +86,9 @@ function AdminFormsPage() {
 				header: "责任人数",
 				accessorKey: "assignee_count",
 				cell: ({ row }) => (
-					<span className="text-sm text-zinc-700">{row.original.assignee_count} 人</span>
+					<span className="text-sm text-foreground">
+						{row.original.assignee_count} 人
+					</span>
 				),
 			},
 			{
@@ -98,20 +97,23 @@ function AdminFormsPage() {
 				cell: ({ row }) => {
 					const p = row.original.progress;
 					return (
-						<div className="min-w-[140px] space-y-1">
-							<div className="flex items-center justify-between text-xs">
-								<span className="font-medium text-zinc-800">
+						<ProgressBar
+							aria-label="整改进度"
+							value={p.completion_rate}
+							color="success"
+							size="sm"
+							className="min-w-[140px]"
+						>
+							<div className="mb-1 flex items-center justify-between text-xs">
+								<span className="font-medium text-foreground">
 									{p.rectified} / {p.total}
 								</span>
-								<span className="text-zinc-500">{p.completion_rate}%</span>
+								<ProgressBar.Output className="text-muted" />
 							</div>
-							<div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200">
-								<div
-									className="h-full rounded-full bg-emerald-500 transition-all"
-									style={{ width: `${p.completion_rate}%` }}
-								/>
-							</div>
-						</div>
+							<ProgressBar.Track>
+								<ProgressBar.Fill />
+							</ProgressBar.Track>
+						</ProgressBar>
 					);
 				},
 			},
@@ -119,7 +121,7 @@ function AdminFormsPage() {
 				header: "最近更新",
 				accessorKey: "updated_at",
 				cell: ({ row }) => (
-					<span className="whitespace-nowrap text-xs text-zinc-500">
+					<span className="whitespace-nowrap text-xs text-muted">
 						{formatDateTime(row.original.updated_at)}
 					</span>
 				),
@@ -143,6 +145,7 @@ function AdminFormsPage() {
 							<Button
 								size="sm"
 								variant="ghost"
+								isIconOnly
 								onPress={() => setEditingForm(f)}
 								aria-label="编辑表单"
 							>
@@ -151,15 +154,16 @@ function AdminFormsPage() {
 							<Button
 								size="sm"
 								variant="ghost"
+								isIconOnly
 								onPress={() => void handleDelete(f)}
 								aria-label="删除表单"
 							>
-								<Trash2 className="size-3.5 text-red-500" />
+								<Trash2 className="size-3.5 text-danger" />
 							</Button>
 							<Link
 								to="/admin/forms/$formId"
 								params={{ formId: f.id }}
-								className="inline-flex h-8 items-center gap-1 rounded-lg bg-zinc-900 px-3 text-xs font-medium text-white hover:bg-zinc-800"
+								className="inline-flex h-8 items-center gap-1 rounded-full bg-accent px-3.5 text-xs font-medium text-accent-foreground transition hover:opacity-90"
 							>
 								管理
 								<ArrowRight className="size-3.5" />
@@ -169,7 +173,7 @@ function AdminFormsPage() {
 				},
 			},
 		],
-		[],
+		[handleDelete],
 	);
 
 	const table = useReactTable({
@@ -187,77 +191,81 @@ function AdminFormsPage() {
 				</Button>
 			}
 			sticky={
-				<div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-					<div className="relative flex-1 sm:max-w-xs">
-						<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
-						<input
-							type="search"
-							value={query}
-							onChange={(e) => setQuery(e.target.value)}
-							placeholder="搜索表单标题..."
-							className="h-9 w-full rounded-xl border border-zinc-200 bg-zinc-50/70 pr-3 pl-9 text-sm text-zinc-900 outline-none focus:border-blue-500 focus:bg-white"
-						/>
-					</div>
-					<div className="flex flex-wrap items-center gap-1.5">
-						{(
-							[
-								{ value: "", label: "全部" },
-								{ value: "open", label: "收集中" },
-								{ value: "draft", label: "草稿" },
-								{ value: "closed", label: "已关闭" },
-							] as const
-						).map((tab) => (
-							<button
-								key={tab.value || "all"}
-								type="button"
-								onClick={() => setStatusFilter(tab.value)}
-								className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-									statusFilter === tab.value
-										? "bg-zinc-900 text-white"
-										: "bg-zinc-100 text-zinc-600 hover:bg-zinc-200/70"
-								}`}
-							>
-								{tab.label}
-							</button>
-						))}
-					</div>
+				<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+					<SearchField
+						aria-label="搜索表单标题"
+						value={query}
+						onChange={setQuery}
+						className="w-full sm:max-w-xs"
+					>
+						<SearchField.Group>
+							<SearchField.SearchIcon />
+							<SearchField.Input placeholder="搜索表单标题..." />
+							<SearchField.ClearButton />
+						</SearchField.Group>
+					</SearchField>
+
+					<Tabs
+						selectedKey={statusTab}
+						onSelectionChange={(k) => setStatusTab(String(k))}
+					>
+						<Tabs.ListContainer>
+							<Tabs.List aria-label="按表单状态筛选">
+								<Tabs.Tab id="all">
+									全部
+									<Tabs.Indicator />
+								</Tabs.Tab>
+								<Tabs.Tab id="open">
+									收集中
+									<Tabs.Indicator />
+								</Tabs.Tab>
+								<Tabs.Tab id="draft">
+									草稿
+									<Tabs.Indicator />
+								</Tabs.Tab>
+								<Tabs.Tab id="closed">
+									已关闭
+									<Tabs.Indicator />
+								</Tabs.Tab>
+							</Tabs.List>
+						</Tabs.ListContainer>
+					</Tabs>
 				</div>
 			}
 		>
 			{isLoading ? (
-				<div className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-500">
+				<div className="flex items-center justify-center gap-2 py-16 text-sm text-muted">
 					<Spinner size="sm" />
 					正在加载整改表单...
 				</div>
 			) : forms.length === 0 ? (
-				<div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-200 py-16 text-center">
-					<div className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-500">
-						<ClipboardList className="size-6" />
-					</div>
-					<p className="text-base font-medium text-zinc-900">还没有整改表单</p>
-					<p className="mt-1 text-xs text-zinc-500">
-						创建表单后即可导入责任人名单、拍照录入问题并生成移动端分享链接
-					</p>
-					<div className="mt-4">
-						<Button variant="primary" size="sm" onPress={() => setCreateOpen(true)}>
-							<Plus className="size-4" />
-							新建第一个表单
-						</Button>
-					</div>
-				</div>
+				<Card variant="secondary">
+					<Card.Content className="flex flex-col items-center justify-center py-16 text-center">
+						<div className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-default text-muted">
+							<ClipboardList className="size-6" />
+						</div>
+						<p className="text-base font-medium text-foreground">还没有整改表单</p>
+						<p className="mt-1 text-xs text-muted">
+							创建一个表单，导入名单与问题后生成统一分享链接发给大家填报
+						</p>
+						<div className="mt-4">
+							<Button variant="primary" size="sm" onPress={() => setCreateOpen(true)}>
+								<Plus className="size-4" />
+								新建第一个表单
+							</Button>
+						</div>
+					</Card.Content>
+				</Card>
 			) : (
-				<div className="overflow-x-auto rounded-2xl border border-zinc-200/90">
+				<div className="overflow-x-auto rounded-2xl border border-border">
 					<table className="w-full border-collapse text-left text-sm">
 						<thead>
 							{table.getHeaderGroups().map((hg) => (
-								<tr
-									key={hg.id}
-									className="border-b border-zinc-200/80 bg-zinc-50/70"
-								>
+								<tr key={hg.id} className="border-b border-border bg-default/40">
 									{hg.headers.map((header) => (
 										<th
 											key={header.id}
-											className="px-4 py-3 text-xs font-semibold text-zinc-500 last:text-right"
+											className="px-4 py-3 text-xs font-semibold text-muted last:text-right"
 										>
 											{header.isPlaceholder
 												? null
@@ -270,9 +278,9 @@ function AdminFormsPage() {
 								</tr>
 							))}
 						</thead>
-						<tbody className="divide-y divide-zinc-100 bg-white">
+						<tbody className="divide-y divide-border bg-surface">
 							{table.getRowModel().rows.map((row) => (
-								<tr key={row.id} className="transition hover:bg-zinc-50/70">
+								<tr key={row.id} className="transition hover:bg-default/30">
 									{row.getVisibleCells().map((cell) => (
 										<td key={cell.id} className="px-4 py-3.5 align-middle">
 											{flexRender(

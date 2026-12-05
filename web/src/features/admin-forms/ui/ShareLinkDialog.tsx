@@ -1,6 +1,6 @@
 import type { FormDTO } from "@entities/form/model/types";
 import { FormStatusBadge } from "@entities/form/ui/StatusBadge";
-import { Button, Input } from "@heroui/react";
+import { Button, Card, Input, Separator } from "@heroui/react";
 import { DialogShell } from "@shared/ui/DialogShell";
 import { Check, Copy, ExternalLink, KeyRound, RefreshCw } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -14,7 +14,7 @@ export interface ShareLinkDialogProps {
 	form: FormDTO;
 }
 
-/** 分享链接、二维码、口令保护与令牌重置弹窗 */
+/** 分享链接、二维码、口令保护与令牌重置弹窗（HeroUI Modal + Card + Input + Button）。 */
 export function ShareLinkDialog({ open, onClose, form }: ShareLinkDialogProps) {
 	const [copied, setCopied] = useState(false);
 	const [passcodeInput, setPasscodeInput] = useState("");
@@ -73,17 +73,17 @@ export function ShareLinkDialog({ open, onClose, form }: ShareLinkDialogProps) {
 			open={open}
 			onClose={onClose}
 			title="分享填报链接"
-			description="发给责任人后，在手机浏览器或微信内免登录选择姓名即可上传整改照片"
+			description="所有责任人打开这同一条链接，选择自己的姓名即可看到对应问题并拍照提交"
 			footer={
 				<Button variant="primary" onPress={onClose}>
 					完成
 				</Button>
 			}
 		>
-			<div className="space-y-5">
-				<div className="flex items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5">
+			<div className="space-y-4">
+				<div className="flex items-center justify-between rounded-xl border border-border bg-default/40 px-3.5 py-2.5">
 					<div className="flex items-center gap-2 text-sm">
-						<span className="text-zinc-500">当前状态</span>
+						<span className="text-muted">当前状态</span>
 						<FormStatusBadge status={form.status} />
 					</div>
 					{form.status !== "open" && (
@@ -102,50 +102,60 @@ export function ShareLinkDialog({ open, onClose, form }: ShareLinkDialogProps) {
 					)}
 				</div>
 
-				<div className="flex flex-col items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-4">
-					<div className="rounded-xl border border-zinc-100 bg-white p-3 shadow-2xs">
-						<QRCodeSVG value={shareUrl} size={156} />
-					</div>
-					<div className="flex w-full items-center gap-2">
-						<input
-							readOnly
-							value={shareUrl}
-							className="h-10 min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-700"
-						/>
-						<Button size="sm" variant="primary" onPress={() => void handleCopy()}>
-							{copied ? <Check className="size-4" /> : <Copy className="size-4" />}
-							{copied ? "已复制" : "复制"}
-						</Button>
-					</div>
-					<div className="flex w-full items-center justify-between text-xs text-zinc-500">
-						<a
-							href={shareUrl}
-							target="_blank"
-							rel="noreferrer"
-							className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
-						>
-							新窗口预览填报页
-							<ExternalLink className="size-3.5" />
-						</a>
-						<button
-							type="button"
-							onClick={() => void handleRotate()}
-							disabled={rotateLink.isPending}
-							className="inline-flex items-center gap-1 text-zinc-500 hover:text-red-600"
-						>
-							<RefreshCw className="size-3.5" />
-							重置链接
-						</button>
-					</div>
-				</div>
+				<Card>
+					<Card.Content className="flex flex-col items-center gap-3 p-4">
+						<div className="rounded-xl border border-border bg-white p-3">
+							<QRCodeSVG value={shareUrl} size={156} />
+						</div>
+						<div className="flex w-full items-center gap-2">
+							<Input readOnly value={shareUrl} fullWidth className="text-xs" />
+							<Button
+								size="sm"
+								variant="primary"
+								onPress={() => void handleCopy()}
+								className="shrink-0 whitespace-nowrap"
+							>
+								{copied ? (
+									<Check className="size-4" />
+								) : (
+									<Copy className="size-4" />
+								)}
+								{copied ? "已复制" : "复制"}
+							</Button>
+						</div>
+						<div className="flex w-full items-center justify-between text-xs text-muted">
+							<a
+								href={shareUrl}
+								target="_blank"
+								rel="noreferrer"
+								className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+							>
+								新窗口预览填报页
+								<ExternalLink className="size-3.5" />
+							</a>
+							<Button
+								size="sm"
+								variant="ghost"
+								onPress={() => void handleRotate()}
+								isDisabled={rotateLink.isPending}
+								className="h-7 px-2 text-xs text-muted hover:text-danger"
+							>
+								<RefreshCw className="size-3.5" />
+								重置链接
+							</Button>
+						</div>
+					</Card.Content>
+				</Card>
 
-				<div className="space-y-2.5 rounded-xl border border-zinc-200 p-3.5">
+				<Separator />
+
+				<div className="space-y-2.5">
 					<div className="flex items-center justify-between">
-						<div className="flex items-center gap-1.5 text-sm font-medium text-zinc-800">
-							<KeyRound className="size-4 text-zinc-500" />
+						<div className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+							<KeyRound className="size-4 text-muted" />
 							<span>访问口令保护</span>
 						</div>
-						<span className="text-xs text-zinc-500">
+						<span className="text-xs text-muted">
 							{form.has_passcode ? "已启用" : "未启用（免密）"}
 						</span>
 					</div>
@@ -161,6 +171,7 @@ export function ShareLinkDialog({ open, onClose, form }: ShareLinkDialogProps) {
 							variant="secondary"
 							onPress={() => void handleSetPasscode()}
 							isDisabled={updateForm.isPending}
+							className="shrink-0"
 						>
 							设置
 						</Button>
@@ -170,6 +181,7 @@ export function ShareLinkDialog({ open, onClose, form }: ShareLinkDialogProps) {
 								variant="ghost"
 								onPress={() => void handleClearPasscode()}
 								isDisabled={updateForm.isPending}
+								className="shrink-0"
 							>
 								清除
 							</Button>

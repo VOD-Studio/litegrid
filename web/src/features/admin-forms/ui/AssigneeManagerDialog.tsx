@@ -1,8 +1,8 @@
 import type { FormSummaryDTO } from "@entities/form/model/types";
-import { Button, TextArea } from "@heroui/react";
+import { Button, FieldError, Label, Tabs, TextArea, TextField } from "@heroui/react";
 import { DialogShell } from "@shared/ui/DialogShell";
 import { useForm } from "@tanstack/react-form";
-import { Copy, Users } from "lucide-react";
+import { Check, Copy, Users } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useAdminForms, useBatchPasteAssignees, useCopyAssignees } from "../api/forms-api";
@@ -14,7 +14,7 @@ export interface AssigneeManagerDialogProps {
 	formId: string;
 }
 
-/** 批量粘贴责任人名单或从历史表单一键复用名单弹窗 */
+/** 批量粘贴责任人名单或从历史表单一键复用名单弹窗（HeroUI Tabs + TextField）。 */
 export function AssigneeManagerDialog({ open, onClose, formId }: AssigneeManagerDialogProps) {
 	const [mode, setMode] = useState<"paste" | "copy">("paste");
 	const [sourceFormId, setSourceFormId] = useState("");
@@ -94,34 +94,29 @@ export function AssigneeManagerDialog({ open, onClose, formId }: AssigneeManager
 				)
 			}
 		>
-			<div className="space-y-4">
-				<div className="grid grid-cols-2 gap-1.5 rounded-xl bg-zinc-100 p-1">
-					<button
-						type="button"
-						onClick={() => setMode("paste")}
-						className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition ${
-							mode === "paste" ? "bg-white text-zinc-900 shadow-2xs" : "text-zinc-600"
-						}`}
-					>
-						<Users className="size-3.5" />
-						粘贴多行名单
-					</button>
-					<button
-						type="button"
-						onClick={() => setMode("copy")}
-						className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition ${
-							mode === "copy" ? "bg-white text-zinc-900 shadow-2xs" : "text-zinc-600"
-						}`}
-					>
-						<Copy className="size-3.5" />
-						从历史表单复制
-					</button>
-				</div>
+			<Tabs
+				selectedKey={mode}
+				onSelectionChange={(k) => setMode(String(k) as "paste" | "copy")}
+				className="w-full"
+			>
+				<Tabs.ListContainer>
+					<Tabs.List aria-label="导入方式">
+						<Tabs.Tab id="paste">
+							<Users className="size-3.5" />
+							粘贴多行名单
+							<Tabs.Indicator />
+						</Tabs.Tab>
+						<Tabs.Tab id="copy">
+							<Copy className="size-3.5" />
+							从历史表单复制
+							<Tabs.Indicator />
+						</Tabs.Tab>
+					</Tabs.List>
+				</Tabs.ListContainer>
 
-				{mode === "paste" ? (
+				<Tabs.Panel id="paste" className="pt-3">
 					<form
 						id="batch-assignee-form"
-						className="space-y-2"
 						onSubmit={(e) => {
 							e.preventDefault();
 							e.stopPropagation();
@@ -129,74 +124,74 @@ export function AssigneeManagerDialog({ open, onClose, formId }: AssigneeManager
 						}}
 					>
 						<form.Field name="raw_text">
-							{(field) => (
-								<div className="space-y-1.5">
-									<label
-										htmlFor="paste-names"
-										className="block text-xs font-medium text-zinc-700"
-									>
-										每行一位，同名可用逗号、制表符或括号附区分标签：
-									</label>
-									<TextArea
-										id="paste-names"
+							{(field) => {
+								const errMsg =
+									typeof field.state.meta.errors[0] === "string"
+										? field.state.meta.errors[0]
+										: field.state.meta.errors[0]?.message;
+								return (
+									<TextField
 										fullWidth
-										rows={7}
-										placeholder={
-											"张三\n张伟（一车间）\n张伟,二车间\n李四\t质检部"
-										}
+										isInvalid={Boolean(errMsg)}
 										value={field.state.value}
-										onChange={(e) => field.handleChange(e.target.value)}
-									/>
-									{field.state.meta.errors[0] && (
-										<p className="text-xs text-red-600">
-											{typeof field.state.meta.errors[0] === "string"
-												? field.state.meta.errors[0]
-												: field.state.meta.errors[0]?.message}
-										</p>
-									)}
-								</div>
-							)}
+										onChange={field.handleChange}
+									>
+										<Label>
+											每行一位，同名可用逗号、制表符或括号附区分标签
+										</Label>
+										<TextArea
+											rows={7}
+											placeholder={
+												"张三\n张伟（一车间）\n张伟,二车间\n李四\t质检部"
+											}
+											className="resize-none"
+										/>
+										{errMsg && <FieldError>{errMsg}</FieldError>}
+									</TextField>
+								);
+							}}
 						</form.Field>
 					</form>
-				) : (
-					<div className="space-y-2">
-						{otherForms.length === 0 ? (
-							<p className="rounded-xl border border-dashed border-zinc-200 py-8 text-center text-sm text-zinc-500">
-								暂无其他历史表单可复制
-							</p>
-						) : (
-							<div className="max-h-64 space-y-2 overflow-y-auto">
-								{otherForms.map((f) => (
-									<label
+				</Tabs.Panel>
+
+				<Tabs.Panel id="copy" className="pt-3">
+					{otherForms.length === 0 ? (
+						<p className="rounded-xl border border-dashed border-border py-8 text-center text-sm text-muted">
+							暂无其他历史表单可复制
+						</p>
+					) : (
+						<div className="max-h-64 space-y-2 overflow-y-auto">
+							{otherForms.map((f) => {
+								const active = sourceFormId === f.id;
+								return (
+									<button
 										key={f.id}
-										className={`flex cursor-pointer items-center justify-between rounded-xl border p-3 transition ${
-											sourceFormId === f.id
-												? "border-blue-500 bg-blue-50/40"
-												: "border-zinc-200 hover:bg-zinc-50"
+										type="button"
+										onClick={() => setSourceFormId(f.id)}
+										className={`flex w-full items-center justify-between rounded-xl border p-3 text-left transition ${
+											active
+												? "border-accent bg-accent/5"
+												: "border-border hover:bg-default/50"
 										}`}
 									>
 										<div className="min-w-0">
-											<p className="truncate text-sm font-medium text-zinc-900">
+											<p className="truncate text-sm font-medium text-foreground">
 												{f.title}
 											</p>
-											<p className="text-xs text-zinc-500">
+											<p className="text-xs text-muted">
 												名单 {f.assignee_count} 人
 											</p>
 										</div>
-										<input
-											type="radio"
-											name="sourceForm"
-											checked={sourceFormId === f.id}
-											onChange={() => setSourceFormId(f.id)}
-											className="size-4 accent-blue-600"
-										/>
-									</label>
-								))}
-							</div>
-						)}
-					</div>
-				)}
-			</div>
+										{active && (
+											<Check className="size-4 shrink-0 text-accent" />
+										)}
+									</button>
+								);
+							})}
+						</div>
+					)}
+				</Tabs.Panel>
+			</Tabs>
 		</DialogShell>
 	);
 }

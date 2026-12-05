@@ -6,14 +6,20 @@ import {
 import { createAccountSchema } from "@features/admin-accounts/model/schema";
 import { PageShell } from "@features/admin-layout/ui/PageShell";
 import { useMe } from "@features/auth/api/auth-api";
-import { Button, Chip, Input, Spinner } from "@heroui/react";
+import { Button, Card, Chip, FieldError, Input, Label, Spinner, TextField } from "@heroui/react";
 import { formatDateTime } from "@shared/lib/date";
+import { AppSelect } from "@shared/ui/AppSelect";
 import { DialogShell } from "@shared/ui/DialogShell";
 import { useForm } from "@tanstack/react-form";
 import { createFileRoute } from "@tanstack/react-router";
 import { KeyRound, Plus, UserCheck, UserX } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+
+const ROLE_OPTIONS = [
+	{ value: "admin", label: "管理员", description: "可管理所有表单、问题与导出" },
+	{ value: "super_admin", label: "超级管理员", description: "包含管理员账号管理权限" },
+];
 
 export const Route = createFileRoute("/admin/accounts")({
 	component: AdminAccountsPage,
@@ -50,7 +56,7 @@ function AdminAccountsPage() {
 	if (!isSuperAdmin) {
 		return (
 			<PageShell>
-				<div className="py-16 text-center text-sm text-zinc-500">
+				<div className="py-16 text-center text-sm text-muted">
 					仅超级管理员可查看和管理后台账号。
 				</div>
 			</PageShell>
@@ -83,85 +89,91 @@ function AdminAccountsPage() {
 			}
 		>
 			{isLoading ? (
-				<div className="flex items-center justify-center gap-2 py-12 text-sm text-zinc-500">
+				<div className="flex items-center justify-center gap-2 py-12 text-sm text-muted">
 					<Spinner size="sm" />
 					加载管理员列表...
 				</div>
 			) : (
-				<div className="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-zinc-200/90 bg-white">
-					{accounts.map((acc) => (
-						<div
-							key={acc.id}
-							className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-						>
-							<div className="space-y-1">
-								<div className="flex flex-wrap items-center gap-2">
-									<span className="font-medium text-zinc-900">
-										{acc.display_name}
-									</span>
-									<span className="text-xs text-zinc-500">@{acc.username}</span>
-									<Chip
-										size="sm"
-										variant="soft"
-										color={acc.role === "super_admin" ? "accent" : "default"}
-									>
-										{acc.role === "super_admin" ? "超级管理员" : "管理员"}
-									</Chip>
-									{acc.disabled && (
-										<Chip size="sm" variant="soft" color="danger">
-											已禁用
+				<Card className="overflow-hidden p-0">
+					<div className="divide-y divide-border">
+						{accounts.map((acc) => (
+							<div
+								key={acc.id}
+								className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+							>
+								<div className="space-y-1">
+									<div className="flex flex-wrap items-center gap-2">
+										<span className="font-medium text-foreground">
+											{acc.display_name}
+										</span>
+										<span className="text-xs text-muted">@{acc.username}</span>
+										<Chip
+											size="sm"
+											variant="soft"
+											color={
+												acc.role === "super_admin" ? "accent" : "default"
+											}
+										>
+											{acc.role === "super_admin" ? "超级管理员" : "管理员"}
 										</Chip>
-									)}
+										{acc.disabled && (
+											<Chip size="sm" variant="soft" color="danger">
+												已禁用
+											</Chip>
+										)}
+									</div>
+									<p className="text-xs text-muted">
+										创建于 {formatDateTime(acc.created_at)}
+									</p>
 								</div>
-								<p className="text-xs text-zinc-400">
-									创建于 {formatDateTime(acc.created_at)}
-								</p>
-							</div>
 
-							<div className="flex items-center gap-2">
-								<Button
-									size="sm"
-									variant="outline"
-									onPress={() => void handleResetPassword(acc.id, acc.username)}
-								>
-									<KeyRound className="size-3.5" />
-									重置密码
-								</Button>
-								{acc.id !== me?.id && (
+								<div className="flex items-center gap-2">
 									<Button
 										size="sm"
-										variant={acc.disabled ? "secondary" : "danger-soft"}
+										variant="outline"
 										onPress={() =>
-											updateAccount.mutate(
-												{ id: acc.id, disabled: !acc.disabled },
-												{
-													onSuccess: () =>
-														toast.success(
-															acc.disabled
-																? "已启用账号"
-																: "已禁用账号",
-														),
-												},
-											)
+											void handleResetPassword(acc.id, acc.username)
 										}
 									>
-										{acc.disabled ? (
-											<>
-												<UserCheck className="size-3.5" />
-												启用
-											</>
-										) : (
-											<>
-												<UserX className="size-3.5" />
-												禁用
-											</>
-										)}
+										<KeyRound className="size-3.5" />
+										重置密码
 									</Button>
-								)}
+									{acc.id !== me?.id && (
+										<Button
+											size="sm"
+											variant={acc.disabled ? "secondary" : "danger-soft"}
+											onPress={() =>
+												updateAccount.mutate(
+													{ id: acc.id, disabled: !acc.disabled },
+													{
+														onSuccess: () =>
+															toast.success(
+																acc.disabled
+																	? "已启用账号"
+																	: "已禁用账号",
+															),
+													},
+												)
+											}
+										>
+											{acc.disabled ? (
+												<>
+													<UserCheck className="size-3.5" />
+													启用
+												</>
+											) : (
+												<>
+													<UserX className="size-3.5" />
+													禁用
+												</>
+											)}
+										</Button>
+									)}
+								</div>
 							</div>
-						</div>
-					))}
-				</div>
+						))}
+					</div>
+				</Card>
 			)}
 
 			<DialogShell
@@ -195,84 +207,67 @@ function AdminAccountsPage() {
 					}}
 				>
 					<form.Field name="username">
-						{(field) => (
-							<div className="space-y-1">
-								<label
-									htmlFor="acc-username"
-									className="block text-sm font-medium text-zinc-800"
-								>
-									登录用户名 *
-								</label>
-								<Input
-									id="acc-username"
+						{(field) => {
+							const errMsg =
+								typeof field.state.meta.errors[0] === "string"
+									? field.state.meta.errors[0]
+									: field.state.meta.errors[0]?.message;
+							return (
+								<TextField
 									fullWidth
+									isRequired
+									isInvalid={Boolean(errMsg)}
 									value={field.state.value}
-									onChange={(e) => field.handleChange(e.target.value)}
-								/>
-							</div>
-						)}
+									onChange={field.handleChange}
+								>
+									<Label>登录用户名</Label>
+									<Input />
+									{errMsg && <FieldError>{errMsg}</FieldError>}
+								</TextField>
+							);
+						}}
 					</form.Field>
 					<form.Field name="display_name">
 						{(field) => (
-							<div className="space-y-1">
-								<label
-									htmlFor="acc-display"
-									className="block text-sm font-medium text-zinc-800"
-								>
-									展示名称
-								</label>
-								<Input
-									id="acc-display"
-									fullWidth
-									placeholder="例如：巡检员小王"
-									value={field.state.value}
-									onChange={(e) => field.handleChange(e.target.value)}
-								/>
-							</div>
+							<TextField
+								fullWidth
+								value={field.state.value}
+								onChange={field.handleChange}
+							>
+								<Label>展示名称</Label>
+								<Input placeholder="例如：巡检员小王" />
+							</TextField>
 						)}
 					</form.Field>
 					<form.Field name="password">
-						{(field) => (
-							<div className="space-y-1">
-								<label
-									htmlFor="acc-pass"
-									className="block text-sm font-medium text-zinc-800"
-								>
-									初始密码（至少 6 位）*
-								</label>
-								<Input
-									id="acc-pass"
-									type="password"
+						{(field) => {
+							const errMsg =
+								typeof field.state.meta.errors[0] === "string"
+									? field.state.meta.errors[0]
+									: field.state.meta.errors[0]?.message;
+							return (
+								<TextField
 									fullWidth
+									isRequired
+									isInvalid={Boolean(errMsg)}
 									value={field.state.value}
-									onChange={(e) => field.handleChange(e.target.value)}
-								/>
-							</div>
-						)}
+									onChange={field.handleChange}
+								>
+									<Label>初始密码（至少 6 位）</Label>
+									<Input type="password" />
+									{errMsg && <FieldError>{errMsg}</FieldError>}
+								</TextField>
+							);
+						}}
 					</form.Field>
 					<form.Field name="role">
 						{(field) => (
-							<div className="space-y-1">
-								<label
-									htmlFor="acc-role"
-									className="block text-sm font-medium text-zinc-800"
-								>
-									角色
-								</label>
-								<select
-									id="acc-role"
-									value={field.state.value}
-									onChange={(e) =>
-										field.handleChange(
-											e.target.value as "admin" | "super_admin",
-										)
-									}
-									className="h-10 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm"
-								>
-									<option value="admin">管理员</option>
-									<option value="super_admin">超级管理员</option>
-								</select>
-							</div>
+							<AppSelect
+								label="角色"
+								options={ROLE_OPTIONS}
+								value={field.state.value}
+								onChange={(v) => field.handleChange(v as "admin" | "super_admin")}
+							/>
 						)}
 					</form.Field>
 				</form>
