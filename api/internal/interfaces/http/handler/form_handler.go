@@ -417,6 +417,55 @@ func (h *FormHandler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	response.WriteJSON(w, http.StatusCreated, ToIssueDTO(iss, adminMediaPrefix(formID)))
 }
 
+type batchIssueItemRequest struct {
+	Description string      `json:"description" validate:"max=2000"`
+	PhotoIDs    []uuid.UUID `json:"photo_ids" validate:"max=9"`
+}
+
+type createIssuesBatchRequest struct {
+	TargetScope      string                  `json:"target_scope" validate:"omitempty,oneof=all selected"`
+	AssigneeIDs      []uuid.UUID             `json:"assignee_ids"`
+	NewAssigneeName  string                  `json:"new_assignee_name" validate:"max=64"`
+	NewAssigneeLabel string                  `json:"new_assignee_label" validate:"max=64"`
+	Issues           []batchIssueItemRequest `json:"issues" validate:"required,min=1,max=50,dive"`
+}
+
+func (h *FormHandler) CreateIssuesBatch(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req createIssuesBatchRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	items := make([]appform.BatchIssueItemInput, 0, len(req.Issues))
+	for _, it := range req.Issues {
+		items = append(items, appform.BatchIssueItemInput{
+			Description: it.Description,
+			PhotoIDs:    it.PhotoIDs,
+		})
+	}
+	res, err := h.formSvc.CreateIssuesBatch(r.Context(), formID, appform.CreateIssuesBatchInput{
+		TargetScope:      req.TargetScope,
+		AssigneeIDs:      req.AssigneeIDs,
+		NewAssigneeName:  req.NewAssigneeName,
+		NewAssigneeLabel: req.NewAssigneeLabel,
+		Issues:           items,
+	})
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusCreated, map[string]any{
+		"created_count":  res.CreatedCount,
+		"assignee_count": res.AssigneeCount,
+		"issue_count":    res.IssueCount,
+	})
+}
+
 type updateIssueRequest struct {
 	AssigneeID  uuid.UUID   `json:"assignee_id"`
 	Description string      `json:"description" validate:"max=2000"`

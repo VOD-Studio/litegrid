@@ -343,6 +343,136 @@ func (s *Service) CreateIssue(ctx context.Context, formID uuid.UUID, in CreateIs
 	return s.forms.GetIssueByID(ctx, formID, issue.ID)
 }
 
+// BatchIssueItemInput 批量下发中的单条问题内容。
+type BatchIssueItemInput struct {
+	Description string
+	PhotoIDs    []uuid.UUID
+}
+
+// CreateIssuesBatchInput 批量下发问题输入：支持下发给全部责任人或指定多名责任人，并一次创建多条问题。
+type CreateIssuesBatchInput struct {
+	// TargetScope 为 "all" 时向当前表单全部责任人下发；否则按 AssigneeIDs 下发
+	TargetScope      string
+	AssigneeIDs      []uuid.UUID
+	NewAssigneeName  string
+	NewAssigneeLabel string
+	Issues           []BatchIssueItemInput
+}
+
+// CreateIssuesBatchResult 批量下发问题结果摘要。
+type CreateIssuesBatchResult struct {
+	CreatedCount  int
+	AssigneeCount int
+	IssueCount    int
+}
+
+// CreateIssuesBatch 一次性将 1 条或多条问题下发给全部或指定多名责任人（共用同一批原图，无重复落盘）。
+func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in CreateIssuesBatchInput) (*CreateIssuesBatchResult, error) {
+	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
+		return nil, err
+	}
+	if len(in.Issues) == 0 {
+		return nil, shared.Validation("请至少添加 1 条问题")
+	}
+	if len(in.Issues) > 50 {
+		return nil, shared.Validation("单次最多批量添加 50 条问题")
+	}
+
+	var allPhotoIDs []uuid.UUID
+	normalizedIssues := make([]BatchIssueItemInput, 0, len(in.Issues))
+	for _, it := range in.Issues {
+		desc := strings.TrimSpace(it.Description)
+		if err := form.ValidateIssueContent(desc, len(it.PhotoIDs)); err != nil {
+			return nil, err
+		}
+		allPhotoIDs = append(allPhotoIDs, it.PhotoIDs...)
+		normalizedIssues = append(normalizedIssues, BatchIssueItemInput{
+			Description: desc,
+			PhotoIDs:    it.PhotoIDs,
+		})
+	}
+	if err := s.media.VerifyBelongsToForm(ctx, formID, allPhotoIDs); err != nil {
+		return nil, err
+	}
+
+	var targetIDs []uuid.UUID
+	seenAssignee := make(map[uuid.UUID]struct{})
+	addTarget := func(id uuid.UUID) {
+		if id == uuid.Nil {
+			return
+		}
+		if _, ok := seenAssignee[id]; !ok {
+			seenAssignee[id] = struct{}{}
+			targetIDs = append(targetIDs, id)
+		}
+	}
+
+	if in.TargetScope == "all" {
+		allAssignees, err := s.forms.ListAssignees(ctx, formID)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range allAssignees {
+			addTarget(a.ID)
+		}
+	} else {
+		for _, id := range in.AssigneeIDs {
+			a, err := s.forms.GetAssigneeByID(ctx, formID, id)
+			if err != nil {
+				return nil, err
+			}
+			addTarget(a.ID)
+		}
+	}
+
+	// 若同时内联填了新责任人，一并创建并纳入本次下发
+	if strings.TrimSpace(in.NewAssigneeName) != "" {
+		a, err := s.CreateAssignee(ctx, formID, in.NewAssigneeName, in.NewAssigneeLabel)
+		if err != nil {
+			if existing, lookupErr := s.findAssigneeByNameLabel(ctx, formID, in.NewAssigneeName, in.NewAssigneeLabel); lookupErr == nil && existing != nil {
+				addTarget(existing.ID)
+			} else {
+				return nil, err
+			}
+		} else {
+			addTarget(a.ID)
+		}
+	}
+
+	if len(targetIDs) == 0 {
+		return nil, shared.Validation("当前没有可下发的责任人，请先导入名单或勾选/新建责任人")
+	}
+
+	now := time.Now().UTC()
+	records := make([]form.BatchIssueRecord, 0, len(targetIDs)*len(normalizedIssues))
+	for _, assigneeID := range targetIDs {
+		for _, item := range normalizedIssues {
+			records = append(records, form.BatchIssueRecord{
+				Issue: &form.Issue{
+					ID:          uuid.New(),
+					FormID:      formID,
+					AssigneeID:  assigneeID,
+					Description: item.Description,
+					Status:      form.IssueStatusPending,
+					CreatedAt:   now,
+					UpdatedAt:   now,
+				},
+				PhotoIDs: item.PhotoIDs,
+			})
+		}
+	}
+
+	createdIDs, err := s.forms.CreateIssuesBatch(ctx, formID, records)
+	if err != nil {
+		return nil, err
+	}
+	return &CreateIssuesBatchResult{
+		CreatedCount:  len(createdIDs),
+		AssigneeCount: len(targetIDs),
+		IssueCount:    len(normalizedIssues),
+	}, nil
+}
+
 func (s *Service) ListIssues(ctx context.Context, formID uuid.UUID, filter form.IssueListFilter) ([]*form.Issue, error) {
 	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
 		return nil, err

@@ -478,4 +478,31 @@ func TestFullRectificationAndExportLifecycle(t *testing.T) {
 
 	resp, _ = doJSON(t, publicClient, http.MethodGet, ts.URL+"/api/v1/public/forms/"+oldToken, nil)
 	require.Equal(t, http.StatusNotFound, resp.StatusCode)
+
+	// 12. 验证批量下发：一次性给表单 2 的全部 3 名责任人同时下发 2 条相同问题（共 6 条，共用同一张原图）
+	origJPG2 := makeSampleJPEG(t, 400, 300, color.RGBA{R: 50, G: 100, B: 220, A: 255})
+	resp, body = uploadMultipartImage(t, adminClient, ts.URL+"/api/v1/admin/forms/"+form2.ID+"/media", "shared.jpg", origJPG2)
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var sharedMedia struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(body, &sharedMedia))
+
+	resp, body = doJSON(t, adminClient, http.MethodPost, ts.URL+"/api/v1/admin/forms/"+form2.ID+"/issues/batch", map[string]any{
+		"target_scope": "all",
+		"issues": []map[string]any{
+			{"description": "统一自查：办公区电源关闭", "photo_ids": []string{sharedMedia.ID}},
+			{"description": "统一自查：消防通道畅通", "photo_ids": []string{}},
+		},
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var batchIssueResp struct {
+		CreatedCount  int `json:"created_count"`
+		AssigneeCount int `json:"assignee_count"`
+		IssueCount    int `json:"issue_count"`
+	}
+	require.NoError(t, json.Unmarshal(body, &batchIssueResp))
+	require.Equal(t, 6, batchIssueResp.CreatedCount)
+	require.Equal(t, 3, batchIssueResp.AssigneeCount)
+	require.Equal(t, 2, batchIssueResp.IssueCount)
 }

@@ -385,6 +385,62 @@ func (r *FormRepository) CreateIssue(ctx context.Context, issue *form.Issue, pho
 	return nil
 }
 
+func (r *FormRepository) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, items []form.BatchIssueRecord) ([]uuid.UUID, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, shared.Internal("开启批量创建问题事务失败", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	maxOrderByAssignee := make(map[uuid.UUID]int)
+	createdIDs := make([]uuid.UUID, 0, len(items))
+	var latest time.Time
+
+	for _, rec := range items {
+		iss := rec.Issue
+		curMax, ok := maxOrderByAssignee[iss.AssigneeID]
+		if !ok {
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(sort_order), 0) FROM issues WHERE form_id = $1 AND assignee_id = $2`, formID, iss.AssigneeID).Scan(&curMax); err != nil {
+				return nil, shared.Internal("计算问题排序失败", err)
+			}
+		}
+		curMax++
+		maxOrderByAssignee[iss.AssigneeID] = curMax
+		iss.SortOrder = curMax
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO issues (id, form_id, assignee_id, description, status, sort_order, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		`, iss.ID, iss.FormID, iss.AssigneeID, iss.Description, string(iss.Status), iss.SortOrder, iss.CreatedAt, iss.UpdatedAt); err != nil {
+			return nil, shared.Internal("批量创建问题失败", err)
+		}
+
+		for idx, mediaID := range rec.PhotoIDs {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO issue_photos (issue_id, media_id, sort_order) VALUES ($1, $2, $3)
+			`, iss.ID, mediaID, idx); err != nil {
+				return nil, shared.Internal("关联问题原图失败", err)
+			}
+		}
+
+		createdIDs = append(createdIDs, iss.ID)
+		if iss.UpdatedAt.After(latest) {
+			latest = iss.UpdatedAt
+		}
+	}
+
+	if !latest.IsZero() {
+		_, _ = tx.Exec(ctx, `UPDATE forms SET updated_at = $2 WHERE id = $1`, formID, latest)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, shared.Internal("提交批量创建问题失败", err)
+	}
+	return createdIDs, nil
+}
+
 func (r *FormRepository) GetIssueByID(ctx context.Context, formID, issueID uuid.UUID) (*form.Issue, error) {
 	issues, err := r.queryIssues(ctx, `WHERE i.form_id = $1 AND i.id = $2`, []any{formID, issueID})
 	if err != nil {

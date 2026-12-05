@@ -283,6 +283,14 @@ type IssueListFilter struct {
 	Query string
 }
 
+// BatchIssueRecord 批量事务写入单条问题项的持久化载体。
+type BatchIssueRecord struct {
+	// Issue 问题实体
+	Issue *Issue
+	// PhotoIDs 有序问题原图 ID 列表（可被多人共享复用）
+	PhotoIDs []uuid.UUID
+}
+
 // Repository 定义表单域聚合与查询的持久化端口。
 type Repository interface {
 	CreateForm(ctx context.Context, f *Form) error
@@ -302,6 +310,7 @@ type Repository interface {
 	ListAssigneeProgress(ctx context.Context, formID uuid.UUID) ([]*AssigneeProgress, error)
 
 	CreateIssue(ctx context.Context, issue *Issue, photoIDs []uuid.UUID) error
+	CreateIssuesBatch(ctx context.Context, formID uuid.UUID, items []BatchIssueRecord) ([]uuid.UUID, error)
 	GetIssueByID(ctx context.Context, formID, issueID uuid.UUID) (*Issue, error)
 	ListIssues(ctx context.Context, formID uuid.UUID, filter IssueListFilter) ([]*Issue, error)
 	UpdateIssue(ctx context.Context, issue *Issue, photoIDs []uuid.UUID) error

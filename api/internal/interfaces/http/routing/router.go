@@ -81,6 +81,7 @@ func NewRouter(d *Deps) chi.Router {
 
 					f.Get("/issues", d.FormHandler.ListIssues)
 					f.Post("/issues", d.FormHandler.CreateIssue)
+					f.Post("/issues/batch", d.FormHandler.CreateIssuesBatch)
 					f.Patch("/issues/{issueId}", d.FormHandler.UpdateIssue)
 					f.Delete("/issues/{issueId}", d.FormHandler.DeleteIssue)
 					f.Post("/issues/{issueId}/reject", d.FormHandler.RejectIssue)
