@@ -18,7 +18,7 @@ import (
 	"litegrid-api/internal/infrastructure/config"
 )
 
-// 生成带几何色块的示范照片，便于直观区分现场问题图（红/橙）与整改后照片（绿/蓝）。
+// 生成带几何色块的示范照片，便于直观区分管理员下发的现场原图（红/橙）与员工整改后照片（绿/蓝）。
 func makeDemoJPEG(bg, accent color.RGBA) []byte {
 	w, h := 900, 640
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -62,20 +62,19 @@ func main() {
 		existingByTitle[s.Form.Title] = s
 	}
 
-	// 1. 主示范表单（self_report 模式，对应设计图「12 月消防隐患整改」，免口令方便直接体验）
-	const mainTitle = "12 月消防隐患整改"
+	// 1. 主示范表单（管理员统一配置问题并下发给全部责任人，免口令方便直接体验）
+	const mainTitle = "12 月消防安全隐患整改"
 	var mainForm *form.Form
 	if found, ok := existingByTitle[mainTitle]; ok {
 		mainForm = found.Form
 		fmt.Printf("示范表单「%s」已存在，跳过重复创建。\n", mainTitle)
 	} else {
 		mainForm, err = container.FormService.CreateForm(ctx, appform.CreateFormInput{
-			CollectionMode:           form.CollectionModeSelfReport,
+			CollectionMode:           form.CollectionModeAssigned,
 			Title:                    mainTitle,
-			Description:              "请各位责任人对照本周检查问题逐项上传整改前现场照片与整改后照片，每人可一次性添加多项整改并统一提交。",
+			Description:              "请在手机上选择自己的姓名，逐项核对管理员下发的隐患问题并上传整改后照片，完成后在底部统一提交。",
 			Status:                   form.FormStatusOpen,
 			RequireRectificationNote: false,
-			MaxItemsPerAssignee:      0,
 			MaxPhotosPerField:        6,
 			CreatedBy:                adminID,
 		})
@@ -103,117 +102,63 @@ func main() {
 			return mf.ID
 		}
 
-		b1 := upload("firebox_before.jpg", color.RGBA{254, 226, 226, 255}, color.RGBA{220, 38, 38, 255})
-		a1 := upload("firebox_after.jpg", color.RGBA{209, 250, 229, 255}, color.RGBA{16, 185, 129, 255})
-		b2 := upload("exit_before.jpg", color.RGBA{255, 237, 213, 255}, color.RGBA{234, 88, 12, 255})
-		a2 := upload("exit_after.jpg", color.RGBA{219, 234, 254, 255}, color.RGBA{37, 99, 235, 255})
-		b3 := upload("panel_before.jpg", color.RGBA{254, 243, 199, 255}, color.RGBA{217, 119, 6, 255})
-		a3 := upload("panel_after.jpg", color.RGBA{220, 252, 231, 255}, color.RGBA{22, 163, 74, 255})
+		orig1 := upload("firebox_before.jpg", color.RGBA{254, 226, 226, 255}, color.RGBA{220, 38, 38, 255})
+		orig2 := upload("exit_before.jpg", color.RGBA{255, 237, 213, 255}, color.RGBA{234, 88, 12, 255})
+		orig3 := upload("panel_before.jpg", color.RGBA{254, 243, 199, 255}, color.RGBA{217, 119, 6, 255})
+		fixed1 := upload("fixed_green.jpg", color.RGBA{209, 250, 229, 255}, color.RGBA{16, 185, 129, 255})
+		fixed2 := upload("fixed_blue.jpg", color.RGBA{219, 234, 254, 255}, color.RGBA{37, 99, 235, 255})
 
-		// 张建国提交 3 项，其中第 2 项被管理员驳回
-		zjgIssues, err := container.PublicService.CreateSelfReportSubmissions(ctx, mainForm.ShareToken, "", assignees[0].ID, []apppub.SelfReportItem{
-			{
-				Description:           "3 号楼东侧消防栓箱门无法完全闭合，门扣锈蚀变形",
-				OriginalPhotoIDs:      []uuid.UUID{b1},
-				RectificationPhotoIDs: []uuid.UUID{a1},
-				Note:                  "已更换 304 不锈钢门扣并测试启闭顺畅",
-			},
-			{
-				Description:           "二楼东出口安全指示灯闪烁故障，亮度不足",
-				OriginalPhotoIDs:      []uuid.UUID{b2},
-				RectificationPhotoIDs: []uuid.UUID{a2},
-				Note:                  "已更换指示灯电源模块",
-			},
-			{
-				Description:           "一车间北侧配电箱下方堆放纸箱，存在消防隐患",
-				OriginalPhotoIDs:      []uuid.UUID{b3},
-				RectificationPhotoIDs: []uuid.UUID{a3},
-				Note:                  "纸箱已清空移至物料区，地面重新划线",
+		// 管理员一次性向全部 6 位责任人下发 2 条共用隐患问题
+		_, err = container.FormService.CreateIssuesBatch(ctx, mainForm.ID, appform.CreateIssuesBatchInput{
+			TargetScope: "all",
+			Issues: []appform.BatchIssueItemInput{
+				{
+					Description: "消防栓箱门无法完全闭合且周边堆放杂物，请清理并修复门扣后拍全景照",
+					PhotoIDs:    []uuid.UUID{orig1},
+				},
+				{
+					Description: "安全出口指示灯与消防通道黄线区域核查，请确保通电常亮、通道无占道",
+					PhotoIDs:    []uuid.UUID{orig2},
+				},
 			},
 		})
-		if err == nil && len(zjgIssues) >= 2 {
-			_, _ = container.FormService.RejectIssue(ctx, mainForm.ID, zjgIssues[1].ID, "整改后照片反光较重，请补拍正面清晰通电绿灯照片")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "批量下发共用问题失败: %v\n", err)
+			os.Exit(1)
 		}
 
-		// 赵敏提交 2 项，其中 1 项被驳回
-		zmIssues, err := container.PublicService.CreateSelfReportSubmissions(ctx, mainForm.ShareToken, "", assignees[1].ID, []apppub.SelfReportItem{
-			{
-				Description:           "危化品暂存柜防静电接地夹脱落",
-				OriginalPhotoIDs:      []uuid.UUID{b1},
-				RectificationPhotoIDs: []uuid.UUID{a1},
-				Note:                  "已重新紧固接地夹并测阻值合格",
-			},
-			{
-				Description:           "安环部走廊干粉灭火器压力表指针接近黄区",
-				OriginalPhotoIDs:      []uuid.UUID{b3},
-				RectificationPhotoIDs: []uuid.UUID{a3},
-				Note:                  "已更换全新 4kg 干粉灭火器",
-			},
+		// 给张建国（一车间）额外指派 1 条专属问题
+		_, _ = container.FormService.CreateIssue(ctx, mainForm.ID, appform.CreateIssueInput{
+			AssigneeID:  &assignees[0].ID,
+			Description: "一车间北侧配电箱门未锁闭且下方堆放纸箱，请清空并加锁",
+			PhotoIDs:    []uuid.UUID{orig3},
 		})
-		if err == nil && len(zmIssues) >= 2 {
-			_, _ = container.FormService.RejectIssue(ctx, mainForm.ID, zmIssues[1].ID, "需补拍灭火器压力表近景特写以确认绿区达标")
-		}
 
-		// 周明 & 李雪各提交 2 项（全部已提交）
-		_, _ = container.PublicService.CreateSelfReportSubmissions(ctx, mainForm.ShareToken, "", assignees[2].ID, []apppub.SelfReportItem{
-			{
-				Description:           "仓储区 A3 通道货物超黄线堆放",
-				OriginalPhotoIDs:      []uuid.UUID{b2},
-				RectificationPhotoIDs: []uuid.UUID{a2},
-				Note:                  "已全部码放回货架区，通道恢复 2.5m 净宽",
-			},
-			{
-				Description:           "装卸区卷帘门下方防撞警示条脱落",
-				OriginalPhotoIDs:      []uuid.UUID{b3},
-				RectificationPhotoIDs: []uuid.UUID{a3},
-				Note:                  "已重新粘贴反光警示条",
-			},
-		})
-		_, _ = container.PublicService.CreateSelfReportSubmissions(ctx, mainForm.ShareToken, "", assignees[3].ID, []apppub.SelfReportItem{
-			{
-				Description:           "质检实验室排风柜插线板未离地固定",
-				OriginalPhotoIDs:      []uuid.UUID{b1},
-				RectificationPhotoIDs: []uuid.UUID{a1},
-				Note:                  "已壁挂固定并加装漏电保护",
-			},
-		})
-		// 陈强、王芳保持未提交状态，展示「未提交 2 人」效果
-	}
-
-	// 2. 草稿表单示范（便于体验「继续设置」4 步向导）
-	const draftTitle = "2026 Q1 车间 6S 现场巡检整改"
-	if _, ok := existingByTitle[draftTitle]; !ok {
-		draftForm, err := container.FormService.CreateForm(ctx, appform.CreateFormInput{
-			CollectionMode:           form.CollectionModeSelfReport,
-			Title:                    draftTitle,
-			Description:              "各班组长围绕定置定位、标识清晰、线缆规范进行自查整改。",
-			Status:                   form.FormStatusDraft,
-			RequireRectificationNote: false,
-			MaxItemsPerAssignee:      5,
-			MaxPhotosPerField:        6,
-			CreatedBy:                adminID,
-		})
-		if err == nil {
-			_, _, _ = container.FormService.BatchPasteAssignees(ctx, draftForm.ID, "孙涛 一车间\n钱磊 二车间\n吴刚 机修班")
+		// 模拟真实提交与复核状态：
+		// 张建国：提交 2 项（其中 1 项被驳回）、1 项待整改
+		if _, _, issList, err := container.PublicService.GetAssigneeIssues(ctx, mainForm.ShareToken, "", assignees[0].ID); err == nil && len(issList) >= 2 {
+			_, _ = container.PublicService.SubmitRectifications(ctx, mainForm.ShareToken, "", assignees[0].ID, []apppub.SubmitItem{
+				{IssueID: issList[0].ID, Note: "已清理周边杂物并更换不锈钢门扣", PhotoIDs: []uuid.UUID{fixed1}},
+				{IssueID: issList[1].ID, Note: "已更换指示灯电源并清空通道", PhotoIDs: []uuid.UUID{fixed2}},
+			})
+			_, _ = container.FormService.RejectIssue(ctx, mainForm.ID, issList[1].ID, "整改后照片反光较重，请补拍正面清晰通电绿灯照片")
 		}
-	}
-
-	// 3. 已关闭表单示范
-	const closedTitle = "11 月配电室专项安全复查"
-	if _, ok := existingByTitle[closedTitle]; !ok {
-		closedForm, err := container.FormService.CreateForm(ctx, appform.CreateFormInput{
-			CollectionMode:           form.CollectionModeSelfReport,
-			Title:                    closedTitle,
-			Description:              "11 月配电室绝缘垫、防鼠板与巡检记录整改归档。",
-			Status:                   form.FormStatusClosed,
-			RequireRectificationNote: true,
-			MaxItemsPerAssignee:      0,
-			MaxPhotosPerField:        6,
-			CreatedBy:                adminID,
-		})
-		if err == nil {
-			_, _, _ = container.FormService.BatchPasteAssignees(ctx, closedForm.ID, "王芳 动力班\n刘洋 电气组")
+		// 赵敏 & 周明：全部 2 项已提交完成
+		for _, idx := range []int{1, 2} {
+			if _, _, issList, err := container.PublicService.GetAssigneeIssues(ctx, mainForm.ShareToken, "", assignees[idx].ID); err == nil && len(issList) >= 2 {
+				_, _ = container.PublicService.SubmitRectifications(ctx, mainForm.ShareToken, "", assignees[idx].ID, []apppub.SubmitItem{
+					{IssueID: issList[0].ID, Note: "已完成整改并复核合格", PhotoIDs: []uuid.UUID{fixed1}},
+					{IssueID: issList[1].ID, Note: "通道已恢复畅通，指示灯常亮", PhotoIDs: []uuid.UUID{fixed2}},
+				})
+			}
 		}
+		// 李雪：完成 1 项，剩 1 项待整改
+		if _, _, issList, err := container.PublicService.GetAssigneeIssues(ctx, mainForm.ShareToken, "", assignees[3].ID); err == nil && len(issList) >= 1 {
+			_, _ = container.PublicService.SubmitRectifications(ctx, mainForm.ShareToken, "", assignees[3].ID, []apppub.SubmitItem{
+				{IssueID: issList[0].ID, Note: "已清理完毕", PhotoIDs: []uuid.UUID{fixed1}},
+			})
+		}
+		// 陈强、王芳：尚未提交（待整改）
 	}
 
 	fmt.Printf("示范数据准备完成！\n")
