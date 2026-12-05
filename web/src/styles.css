@@ -25,6 +25,7 @@
  */
 @layer components {
 	.tabs__list-container {
+		width: fit-content;
 		max-width: 100%;
 	}
 
