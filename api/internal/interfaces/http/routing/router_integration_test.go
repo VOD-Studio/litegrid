@@ -506,3 +506,169 @@ func TestFullRectificationAndExportLifecycle(t *testing.T) {
 	require.Equal(t, 3, batchIssueResp.AssigneeCount)
 	require.Equal(t, 2, batchIssueResp.IssueCount)
 }
+
+func TestSelfReportMultiItemFlow(t *testing.T) {
+	ts, _ := setupTestServer(t)
+	adminClient := newHTTPClient(t)
+	publicClient := newHTTPClient(t)
+
+	// 1. 管理员登录并创建「所有人填同一份表单」（self_report）模式表单，限制每人最多 3 项、最多 6 张照片
+	resp, body := doJSON(t, adminClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": "admin123456",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, adminClient, http.MethodPost, ts.URL+"/api/v1/admin/forms", map[string]any{
+		"collection_mode":            "self_report",
+		"title":                      "12月消防隐患整改",
+		"description":                "请于周五前上传消防隐患现场与整改后对比照。",
+		"status":                     "open",
+		"require_rectification_note": false,
+		"max_items_per_assignee":     3,
+		"max_photos_per_field":       6,
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var createdForm struct {
+		ID                  string `json:"id"`
+		CollectionMode      string `json:"collection_mode"`
+		MaxItemsPerAssignee int    `json:"max_items_per_assignee"`
+		MaxPhotosPerField   int    `json:"max_photos_per_field"`
+		ShareToken          string `json:"share_token"`
+	}
+	require.NoError(t, json.Unmarshal(body, &createdForm))
+	require.Equal(t, "self_report", createdForm.CollectionMode)
+	require.Equal(t, 3, createdForm.MaxItemsPerAssignee)
+	require.Equal(t, 6, createdForm.MaxPhotosPerField)
+
+	// 2. 使用「姓名 + 空格 + 部门」批量粘贴导入责任人（含重复行去重）
+	resp, body = doJSON(t, adminClient, http.MethodPost, ts.URL+"/api/v1/admin/forms/"+createdForm.ID+"/assignees/batch", map[string]string{
+		"raw_text": "张建国 一车间\n赵敏 安环部\n张建国 一车间\n周明 仓储组",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var batchResp struct {
+		Created []struct {
+			ID    string `json:"id"`
+			Name  string `json:"name"`
+			Label string `json:"label"`
+		} `json:"created"`
+		Skipped int `json:"skipped"`
+	}
+	require.NoError(t, json.Unmarshal(body, &batchResp))
+	require.Len(t, batchResp.Created, 3)
+	require.Equal(t, 1, batchResp.Skipped)
+	require.Equal(t, "张建国", batchResp.Created[0].Name)
+	require.Equal(t, "一车间", batchResp.Created[0].Label)
+	zhangID := batchResp.Created[0].ID
+
+	// 3. 责任人在移动端通过公开链接上传现场照与整改照，并一次性提交 2 项自主整改
+	resp, body = doJSON(t, publicClient, http.MethodGet, ts.URL+"/api/v1/public/forms/"+createdForm.ShareToken, nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var meta struct {
+		CollectionMode      string `json:"collection_mode"`
+		MaxItemsPerAssignee int    `json:"max_items_per_assignee"`
+		MaxPhotosPerField   int    `json:"max_photos_per_field"`
+	}
+	require.NoError(t, json.Unmarshal(body, &meta))
+	require.Equal(t, "self_report", meta.CollectionMode)
+	require.Equal(t, 3, meta.MaxItemsPerAssignee)
+
+	uploadPub := func(name string, c color.RGBA) string {
+		r, b := uploadMultipartImage(t, publicClient, ts.URL+"/api/v1/public/forms/"+createdForm.ShareToken+"/media", name, makeSampleJPEG(t, 480, 360, c))
+		require.Equal(t, http.StatusCreated, r.StatusCode, string(b))
+		var m struct {
+			ID string `json:"id"`
+		}
+		require.NoError(t, json.Unmarshal(b, &m))
+		return m.ID
+	}
+	before1 := uploadPub("before1.jpg", color.RGBA{220, 60, 60, 255})
+	after1 := uploadPub("after1.jpg", color.RGBA{40, 180, 100, 255})
+	before2 := uploadPub("before2.jpg", color.RGBA{230, 130, 40, 255})
+	after2 := uploadPub("after2.jpg", color.RGBA{30, 150, 220, 255})
+
+	resp, body = doJSON(t, publicClient, http.MethodPost, ts.URL+"/api/v1/public/forms/"+createdForm.ShareToken+"/assignees/"+zhangID+"/submissions", map[string]any{
+		"items": []map[string]any{
+			{
+				"description":             "3 号楼东侧消防栓箱门无法完全闭合，门扣锈蚀",
+				"original_photo_ids":      []string{before1},
+				"rectification_photo_ids": []string{after1},
+				"note":                    "已更换不锈钢门扣并除锈",
+			},
+			{
+				"description":             "二楼安全出口指示灯闪烁故障",
+				"original_photo_ids":      []string{before2},
+				"rectification_photo_ids": []string{after2},
+				"note":                    "已更换应急指示灯总成",
+			},
+		},
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var submitResp struct {
+		Issues []struct {
+			ID             string `json:"id"`
+			Status         string `json:"status"`
+			OriginalPhotos []any  `json:"original_photos"`
+			Rectification  *struct {
+				Note   string `json:"note"`
+				Photos []any  `json:"photos"`
+			} `json:"rectification"`
+		} `json:"issues"`
+	}
+	require.NoError(t, json.Unmarshal(body, &submitResp))
+	require.Len(t, submitResp.Issues, 2)
+	require.Equal(t, "rectified", submitResp.Issues[0].Status)
+	require.Len(t, submitResp.Issues[0].OriginalPhotos, 1)
+	require.NotNil(t, submitResp.Issues[0].Rectification)
+	require.Len(t, submitResp.Issues[0].Rectification.Photos, 1)
+
+	// 4. 再提交 2 项应触发每人最多 3 项限制（2 + 2 > 3 -> 400）
+	resp, _ = doJSON(t, publicClient, http.MethodPost, ts.URL+"/api/v1/public/forms/"+createdForm.ShareToken+"/assignees/"+zhangID+"/submissions", map[string]any{
+		"items": []map[string]any{
+			{"description": "超出项1", "original_photo_ids": []string{before1}, "rectification_photo_ids": []string{after1}},
+			{"description": "超出项2", "original_photo_ids": []string{before2}, "rectification_photo_ids": []string{after2}},
+		},
+	})
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	// 5. 管理员驳回第 2 项后，校验后台 progress 概览返回 today_submitted_count / submitted_assignee_count / recent_activity
+	issue2ID := submitResp.Issues[1].ID
+	resp, body = doJSON(t, adminClient, http.MethodPost, ts.URL+"/api/v1/admin/forms/"+createdForm.ID+"/issues/"+issue2ID+"/reject", map[string]string{
+		"reason": "照片反光太严重，看不清通电绿灯状态",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, adminClient, http.MethodGet, ts.URL+"/api/v1/admin/forms/"+createdForm.ID+"/progress", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var progResp struct {
+		SubmittedAssigneeCount int `json:"submitted_assignee_count"`
+		TodaySubmittedCount    int `json:"today_submitted_count"`
+		RecentActivity         []struct {
+			Kind         string `json:"kind"`
+			AssigneeName string `json:"assignee_name"`
+			Reason       string `json:"reason"`
+		} `json:"recent_activity"`
+	}
+	require.NoError(t, json.Unmarshal(body, &progResp))
+	require.Equal(t, 1, progResp.SubmittedAssigneeCount)
+	require.Equal(t, 2, progResp.TodaySubmittedCount)
+	require.GreaterOrEqual(t, len(progResp.RecentActivity), 3)
+	require.Equal(t, "rejected", progResp.RecentActivity[0].Kind)
+
+	// 6. 责任人修改被驳回项的描述、现场照与整改照后重新提交
+	after2Fixed := uploadPub("after2_fixed.jpg", color.RGBA{16, 185, 129, 255})
+	resp, body = doJSON(t, publicClient, http.MethodPost, ts.URL+"/api/v1/public/forms/"+createdForm.ShareToken+"/assignees/"+zhangID+"/rectifications", map[string]any{
+		"items": []map[string]any{
+			{
+				"issue_id":           issue2ID,
+				"description":        "二楼安全出口指示灯闪烁故障（已复检）",
+				"original_photo_ids": []string{before2},
+				"note":               "已关顶灯重新拍摄通电绿灯清晰照片",
+				"photo_ids":          []string{after2Fixed},
+			},
+		},
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	require.Contains(t, string(body), `"status":"rectified"`)
+	require.Contains(t, string(body), `已复检`)
+}

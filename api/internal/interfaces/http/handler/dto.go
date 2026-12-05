@@ -58,10 +58,13 @@ func ToProgressDTO(p form.Progress) ProgressDTO {
 type FormDTO struct {
 	ID                       uuid.UUID `json:"id"`
 	Kind                     string    `json:"kind"`
+	CollectionMode           string    `json:"collection_mode"`
 	Title                    string    `json:"title"`
 	Description              string    `json:"description"`
 	Status                   string    `json:"status"`
 	RequireRectificationNote bool      `json:"require_rectification_note"`
+	MaxItemsPerAssignee      int       `json:"max_items_per_assignee"`
+	MaxPhotosPerField        int       `json:"max_photos_per_field"`
 	ShareToken               string    `json:"share_token"`
 	HasPasscode              bool      `json:"has_passcode"`
 	CreatedBy                uuid.UUID `json:"created_by"`
@@ -73,10 +76,13 @@ func ToFormDTO(f *form.Form) FormDTO {
 	return FormDTO{
 		ID:                       f.ID,
 		Kind:                     string(f.Kind),
+		CollectionMode:           string(f.CollectionMode),
 		Title:                    f.Title,
 		Description:              f.Description,
 		Status:                   string(f.Status),
 		RequireRectificationNote: f.RequireRectificationNote,
+		MaxItemsPerAssignee:      f.MaxItemsPerAssignee,
+		MaxPhotosPerField:        f.EffectiveMaxPhotos(),
 		ShareToken:               f.ShareToken,
 		HasPasscode:              f.HasPasscode(),
 		CreatedBy:                f.CreatedBy,
@@ -87,17 +93,43 @@ func ToFormDTO(f *form.Form) FormDTO {
 
 type FormSummaryDTO struct {
 	FormDTO
-	AssigneeCount     int         `json:"assignee_count"`
-	Progress          ProgressDTO `json:"progress"`
-	LatestSubmittedAt *time.Time  `json:"latest_submitted_at"`
+	AssigneeCount          int         `json:"assignee_count"`
+	SubmittedAssigneeCount int         `json:"submitted_assignee_count"`
+	Progress               ProgressDTO `json:"progress"`
+	LatestSubmittedAt      *time.Time  `json:"latest_submitted_at"`
 }
 
 func ToFormSummaryDTO(s *form.FormSummary) FormSummaryDTO {
 	return FormSummaryDTO{
-		FormDTO:           ToFormDTO(s.Form),
-		AssigneeCount:     s.AssigneeCount,
-		Progress:          ToProgressDTO(s.Progress),
-		LatestSubmittedAt: s.LatestSubmittedAt,
+		FormDTO:                ToFormDTO(s.Form),
+		AssigneeCount:          s.AssigneeCount,
+		SubmittedAssigneeCount: s.SubmittedAssigneeCount,
+		Progress:               ToProgressDTO(s.Progress),
+		LatestSubmittedAt:      s.LatestSubmittedAt,
+	}
+}
+
+type ActivityEventDTO struct {
+	Kind          string    `json:"kind"`
+	IssueID       uuid.UUID `json:"issue_id"`
+	AssigneeID    uuid.UUID `json:"assignee_id"`
+	AssigneeName  string    `json:"assignee_name"`
+	AssigneeLabel string    `json:"assignee_label"`
+	Description   string    `json:"description"`
+	Reason        string    `json:"reason,omitempty"`
+	OccurredAt    time.Time `json:"occurred_at"`
+}
+
+func ToActivityEventDTO(ev form.ActivityEvent) ActivityEventDTO {
+	return ActivityEventDTO{
+		Kind:          ev.Kind,
+		IssueID:       ev.IssueID,
+		AssigneeID:    ev.AssigneeID,
+		AssigneeName:  ev.AssigneeName,
+		AssigneeLabel: ev.AssigneeLabel,
+		Description:   ev.Description,
+		Reason:        ev.Reason,
+		OccurredAt:    ev.OccurredAt,
 	}
 }
 

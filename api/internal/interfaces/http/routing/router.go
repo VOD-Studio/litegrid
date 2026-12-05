@@ -104,6 +104,7 @@ func NewRouter(d *Deps) chi.Router {
 			pub.Post("/unlock", d.PublicHandler.Unlock)
 			pub.Get("/assignees", d.PublicHandler.ListAssignees)
 			pub.Get("/assignees/{assigneeId}/issues", d.PublicHandler.GetAssigneeIssues)
+			pub.Post("/assignees/{assigneeId}/submissions", d.PublicHandler.CreateSelfReportSubmissions)
 			pub.Post("/assignees/{assigneeId}/rectifications", d.PublicHandler.SubmitRectifications)
 			pub.Post("/media", d.PublicHandler.UploadMedia)
 			pub.Get("/media/{mediaId}", d.PublicHandler.ServeMedia)

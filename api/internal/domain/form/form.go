@@ -17,6 +17,19 @@ const (
 	FormKindRectification FormKind = "rectification"
 )
 
+// CollectionMode 收集模式：self_report（所有人填同一份表单）或 assigned（先指派问题）。
+type CollectionMode string
+
+const (
+	CollectionModeSelfReport CollectionMode = "self_report"
+	CollectionModeAssigned   CollectionMode = "assigned"
+)
+
+// ValidCollectionMode 检查收集模式是否合法。
+func ValidCollectionMode(m CollectionMode) bool {
+	return m == CollectionModeSelfReport || m == CollectionModeAssigned
+}
+
 // FormStatus 表单生命周期状态。
 type FormStatus string
 
@@ -48,6 +61,7 @@ func ValidIssueStatus(s IssueStatus) bool {
 const (
 	MaxIssuePhotos         = 9
 	MaxRectificationPhotos = 9
+	DefaultMaxPhotos       = 6
 )
 
 // Form 顶层表单聚合根，持有 Share Link、生命周期状态与导出范围。
@@ -56,14 +70,20 @@ type Form struct {
 	ID uuid.UUID
 	// Kind 表单形态，v1 固定为 rectification
 	Kind FormKind
+	// CollectionMode 收集模式（self_report / assigned）
+	CollectionMode CollectionMode
 	// Title 表单标题
 	Title string
-	// Description 表单说明文字
+	// Description 表单说明文字（填写须知）
 	Description string
 	// Status 表单状态（draft / open / closed）
 	Status FormStatus
 	// RequireRectificationNote 是否要求责任人提交整改时必须填写文字说明
 	RequireRectificationNote bool
+	// MaxItemsPerAssignee 每位责任人最多可提交的整改项数；0 表示不限
+	MaxItemsPerAssignee int
+	// MaxPhotosPerField 单字段（现场照片 / 整改后照片）最多上传张数（1-9，默认 6）
+	MaxPhotosPerField int
 	// ShareToken 高熵随机分享令牌，可重置
 	ShareToken string
 	// PasscodeHash 可选访问口令 bcrypt 哈希；为空表示免口令
@@ -74,6 +94,17 @@ type Form struct {
 	CreatedAt time.Time
 	// UpdatedAt 更新时间
 	UpdatedAt time.Time
+}
+
+// EffectiveMaxPhotos 返回表单生效的单字段照片上限（默认 6，上限 9）。
+func (f *Form) EffectiveMaxPhotos() int {
+	if f.MaxPhotosPerField < 1 {
+		return DefaultMaxPhotos
+	}
+	if f.MaxPhotosPerField > MaxRectificationPhotos {
+		return MaxRectificationPhotos
+	}
+	return f.MaxPhotosPerField
 }
 
 // HasPasscode 判断该表单的分享链接是否启用了访问口令。
@@ -249,10 +280,46 @@ type FormSummary struct {
 	Form *Form
 	// AssigneeCount 责任人总数
 	AssigneeCount int
+	// SubmittedAssigneeCount 至少提交过 1 条整改的责任人数
+	SubmittedAssigneeCount int
 	// Progress 整体整改进度
 	Progress Progress
 	// LatestSubmittedAt 最近一次整改提交时间
 	LatestSubmittedAt *time.Time
+}
+
+// ActivityEvent 表单最近动态条目（提交或驳回事件）。
+type ActivityEvent struct {
+	// Kind 事件类型：submitted / rejected
+	Kind string
+	// IssueID 关联整改记录 ID
+	IssueID uuid.UUID
+	// AssigneeID 关联责任人 ID
+	AssigneeID uuid.UUID
+	// AssigneeName 责任人姓名
+	AssigneeName string
+	// AssigneeLabel 责任人区分标签
+	AssigneeLabel string
+	// Description 问题描述摘要
+	Description string
+	// Reason 驳回原因（仅 rejected 时非空）
+	Reason string
+	// OccurredAt 事件发生时间
+	OccurredAt time.Time
+}
+
+// SelfReportRecord 责任人自主填报单条整改项的事务持久化载体。
+type SelfReportRecord struct {
+	// Issue 新建的问题/整改项实体（状态为 rectified）
+	Issue *Issue
+	// OriginalPhotoIDs 整改前现场照片 ID 列表
+	OriginalPhotoIDs []uuid.UUID
+	// RectificationPhotoIDs 整改后照片 ID 列表
+	RectificationPhotoIDs []uuid.UUID
+	// Note 整改文字说明
+	Note string
+	// SubmittedAt 提交时间
+	SubmittedAt time.Time
 }
 
 // AssigneeProgress 单名责任人的整改进度聚合视图。
@@ -317,6 +384,10 @@ type Repository interface {
 	DeleteIssue(ctx context.Context, formID, issueID uuid.UUID) error
 
 	UpsertRectification(ctx context.Context, formID, issueID uuid.UUID, note string, photoIDs []uuid.UUID, submittedAt time.Time) (*Issue, error)
+	UpdateSelfReportSubmission(ctx context.Context, formID, issueID uuid.UUID, description string, origPhotoIDs []uuid.UUID, note string, recPhotoIDs []uuid.UUID, submittedAt time.Time) (*Issue, error)
+	CreateSelfReportSubmissions(ctx context.Context, formID uuid.UUID, items []SelfReportRecord) ([]*Issue, error)
 	RejectRectification(ctx context.Context, formID, issueID uuid.UUID, reason string, rejectedAt time.Time) (*Issue, error)
 	GetFormProgress(ctx context.Context, formID uuid.UUID) (Progress, error)
+	CountTodaySubmitted(ctx context.Context, formID uuid.UUID, since time.Time) (int, error)
+	ListRecentActivity(ctx context.Context, formID uuid.UUID, limit int) ([]ActivityEvent, error)
 }

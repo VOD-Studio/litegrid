@@ -25,10 +25,13 @@ func NewService(forms form.Repository, mediaRepo media.Repository) *Service {
 
 // CreateFormInput 创建表单输入。
 type CreateFormInput struct {
+	CollectionMode           form.CollectionMode
 	Title                    string
 	Description              string
 	Status                   form.FormStatus
 	RequireRectificationNote bool
+	MaxItemsPerAssignee      int
+	MaxPhotosPerField        int
 	Passcode                 string
 	CreatedBy                uuid.UUID
 }
@@ -39,12 +42,29 @@ func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.For
 	if title == "" {
 		return nil, shared.Validation("表单标题不能为空")
 	}
+	mode := in.CollectionMode
+	if mode == "" {
+		mode = form.CollectionModeSelfReport
+	}
+	if !form.ValidCollectionMode(mode) {
+		return nil, shared.Validation("无效的收集模式")
+	}
 	status := in.Status
 	if status == "" {
 		status = form.FormStatusOpen
 	}
 	if !form.ValidFormStatus(status) {
 		return nil, shared.Validation("无效的表单状态")
+	}
+	if in.MaxItemsPerAssignee < 0 || in.MaxItemsPerAssignee > 100 {
+		return nil, shared.Validation("每人最多添加项数须在 0 到 100 之间")
+	}
+	maxPhotos := in.MaxPhotosPerField
+	if maxPhotos == 0 {
+		maxPhotos = form.DefaultMaxPhotos
+	}
+	if maxPhotos < 1 || maxPhotos > form.MaxRectificationPhotos {
+		return nil, shared.Validation("单字段照片上限须在 1 到 9 张之间")
 	}
 	passcodeHash, err := hashOptionalPasscode(in.Passcode)
 	if err != nil {
@@ -58,10 +78,13 @@ func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.For
 	f := &form.Form{
 		ID:                       uuid.New(),
 		Kind:                     form.FormKindRectification,
+		CollectionMode:           mode,
 		Title:                    title,
 		Description:              strings.TrimSpace(in.Description),
 		Status:                   status,
 		RequireRectificationNote: in.RequireRectificationNote,
+		MaxItemsPerAssignee:      in.MaxItemsPerAssignee,
+		MaxPhotosPerField:        maxPhotos,
 		ShareToken:               token,
 		PasscodeHash:             passcodeHash,
 		CreatedBy:                in.CreatedBy,
@@ -92,10 +115,13 @@ func (s *Service) GetForm(ctx context.Context, id uuid.UUID) (*form.Form, form.P
 
 // UpdateFormInput 更新表单基础配置输入。
 type UpdateFormInput struct {
+	CollectionMode           *form.CollectionMode
 	Title                    *string
 	Description              *string
 	Status                   *form.FormStatus
 	RequireRectificationNote *bool
+	MaxItemsPerAssignee      *int
+	MaxPhotosPerField        *int
 	// Passcode 为 nil 表示不修改；为空字符串表示清除口令；非空表示设置新口令（4-16 字符）
 	Passcode *string
 }
@@ -104,6 +130,12 @@ func (s *Service) UpdateForm(ctx context.Context, id uuid.UUID, in UpdateFormInp
 	f, err := s.forms.GetFormByID(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if in.CollectionMode != nil {
+		if !form.ValidCollectionMode(*in.CollectionMode) {
+			return nil, shared.Validation("无效的收集模式")
+		}
+		f.CollectionMode = *in.CollectionMode
 	}
 	if in.Title != nil {
 		trimmed := strings.TrimSpace(*in.Title)
@@ -123,6 +155,18 @@ func (s *Service) UpdateForm(ctx context.Context, id uuid.UUID, in UpdateFormInp
 	}
 	if in.RequireRectificationNote != nil {
 		f.RequireRectificationNote = *in.RequireRectificationNote
+	}
+	if in.MaxItemsPerAssignee != nil {
+		if *in.MaxItemsPerAssignee < 0 || *in.MaxItemsPerAssignee > 100 {
+			return nil, shared.Validation("每人最多添加项数须在 0 到 100 之间")
+		}
+		f.MaxItemsPerAssignee = *in.MaxItemsPerAssignee
+	}
+	if in.MaxPhotosPerField != nil {
+		if *in.MaxPhotosPerField < 1 || *in.MaxPhotosPerField > form.MaxRectificationPhotos {
+			return nil, shared.Validation("单字段照片上限须在 1 到 9 张之间")
+		}
+		f.MaxPhotosPerField = *in.MaxPhotosPerField
 	}
 	if in.Passcode != nil {
 		hash, err := hashOptionalPasscode(*in.Passcode)
@@ -264,6 +308,15 @@ func (s *Service) DeleteAssignee(ctx context.Context, formID, assigneeID uuid.UU
 	return s.forms.DeleteAssignee(ctx, formID, assigneeID)
 }
 
+// ProgressOverview 表单概览所需的整体进度、按人进度、今日新增与最近动态。
+type ProgressOverview struct {
+	Overall                form.Progress
+	Assignees              []*form.AssigneeProgress
+	SubmittedAssigneeCount int
+	TodaySubmittedCount    int
+	RecentActivity         []form.ActivityEvent
+}
+
 func (s *Service) ListAssigneeProgress(ctx context.Context, formID uuid.UUID) (form.Progress, []*form.AssigneeProgress, error) {
 	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
 		return form.Progress{}, nil, err
@@ -277,6 +330,37 @@ func (s *Service) ListAssigneeProgress(ctx context.Context, formID uuid.UUID) (f
 		return form.Progress{}, nil, err
 	}
 	return overall, list, nil
+}
+
+// GetProgressOverview 聚合表单概览视图所需指标与动态流。
+func (s *Service) GetProgressOverview(ctx context.Context, formID uuid.UUID) (*ProgressOverview, error) {
+	overall, list, err := s.ListAssigneeProgress(ctx, formID)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UTC()
+	todayCnt, err := s.forms.CountTodaySubmitted(ctx, formID, todayStart)
+	if err != nil {
+		return nil, err
+	}
+	activity, err := s.forms.ListRecentActivity(ctx, formID, 12)
+	if err != nil {
+		return nil, err
+	}
+	submittedAssignees := 0
+	for _, ap := range list {
+		if ap.Progress.Rectified > 0 || ap.Progress.Rejected > 0 {
+			submittedAssignees++
+		}
+	}
+	return &ProgressOverview{
+		Overall:                overall,
+		Assignees:              list,
+		SubmittedAssigneeCount: submittedAssignees,
+		TodaySubmittedCount:    todayCnt,
+		RecentActivity:         activity,
+	}, nil
 }
 
 // ============================================================
@@ -566,7 +650,13 @@ func ParseAssigneeLines(raw string) []form.Assignee {
 			name = strings.TrimSpace(line[:idx])
 			label = strings.TrimSpace(strings.TrimSuffix(line[idx+1:], ")"))
 		default:
-			name = line
+			fields := strings.Fields(line)
+			if len(fields) >= 2 {
+				name = fields[0]
+				label = strings.Join(fields[1:], " ")
+			} else {
+				name = line
+			}
 		}
 		if name != "" {
 			items = append(items, form.Assignee{Name: name, Label: label})

@@ -52,10 +52,13 @@ func publicMediaPrefix(shareToken string) string {
 
 type publicFormMetaDTO struct {
 	ID                       uuid.UUID `json:"id"`
+	CollectionMode           string    `json:"collection_mode"`
 	Title                    string    `json:"title"`
 	Description              string    `json:"description"`
 	Status                   string    `json:"status"`
 	RequireRectificationNote bool      `json:"require_rectification_note"`
+	MaxItemsPerAssignee      int       `json:"max_items_per_assignee"`
+	MaxPhotosPerField        int       `json:"max_photos_per_field"`
 	RequiresPasscode         bool      `json:"requires_passcode"`
 	Unlocked                 bool      `json:"unlocked"`
 }
@@ -63,10 +66,13 @@ type publicFormMetaDTO struct {
 func toPublicMetaDTO(m *apppub.PublicFormMeta) publicFormMetaDTO {
 	return publicFormMetaDTO{
 		ID:                       m.ID,
+		CollectionMode:           string(m.CollectionMode),
 		Title:                    m.Title,
 		Description:              m.Description,
 		Status:                   string(m.Status),
 		RequireRectificationNote: m.RequireRectificationNote,
+		MaxItemsPerAssignee:      m.MaxItemsPerAssignee,
+		MaxPhotosPerField:        m.MaxPhotosPerField,
 		RequiresPasscode:         m.RequiresPasscode,
 		Unlocked:                 m.Unlocked,
 	}
@@ -186,9 +192,11 @@ func (h *PublicHandler) ServeMedia(w http.ResponseWriter, r *http.Request) {
 }
 
 type submitRectificationItem struct {
-	IssueID  uuid.UUID   `json:"issue_id" validate:"required"`
-	Note     string      `json:"note" validate:"max=2000"`
-	PhotoIDs []uuid.UUID `json:"photo_ids" validate:"required,min=1,max=9"`
+	IssueID          uuid.UUID   `json:"issue_id" validate:"required"`
+	Description      *string     `json:"description" validate:"omitempty,max=2000"`
+	OriginalPhotoIDs []uuid.UUID `json:"original_photo_ids" validate:"omitempty,max=9"`
+	Note             string      `json:"note" validate:"max=2000"`
+	PhotoIDs         []uuid.UUID `json:"photo_ids" validate:"required,min=1,max=9"`
 }
 
 type submitRectificationsRequest struct {
@@ -210,9 +218,11 @@ func (h *PublicHandler) SubmitRectifications(w http.ResponseWriter, r *http.Requ
 	items := make([]apppub.SubmitItem, 0, len(req.Items))
 	for _, it := range req.Items {
 		items = append(items, apppub.SubmitItem{
-			IssueID:  it.IssueID,
-			Note:     it.Note,
-			PhotoIDs: it.PhotoIDs,
+			IssueID:          it.IssueID,
+			Description:      it.Description,
+			OriginalPhotoIDs: it.OriginalPhotoIDs,
+			Note:             it.Note,
+			PhotoIDs:         it.PhotoIDs,
 		})
 	}
 	updated, err := h.pubSvc.SubmitRectifications(r.Context(), token, readScopeCookie(r, token), assigneeID, items)
@@ -226,4 +236,49 @@ func (h *PublicHandler) SubmitRectifications(w http.ResponseWriter, r *http.Requ
 		dtos = append(dtos, ToIssueDTO(iss, prefix))
 	}
 	response.WriteJSON(w, http.StatusOK, map[string]any{"issues": dtos})
+}
+
+type selfReportSubmissionItem struct {
+	Description           string      `json:"description" validate:"required,max=2000"`
+	OriginalPhotoIDs      []uuid.UUID `json:"original_photo_ids" validate:"required,min=1,max=9"`
+	RectificationPhotoIDs []uuid.UUID `json:"rectification_photo_ids" validate:"required,min=1,max=9"`
+	Note                  string      `json:"note" validate:"max=2000"`
+}
+
+type createSelfReportSubmissionsRequest struct {
+	Items []selfReportSubmissionItem `json:"items" validate:"required,min=1,max=20,dive"`
+}
+
+func (h *PublicHandler) CreateSelfReportSubmissions(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	assigneeID, err := parseUUIDParam(r, "assigneeId", "责任人 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req createSelfReportSubmissionsRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	items := make([]apppub.SelfReportItem, 0, len(req.Items))
+	for _, it := range req.Items {
+		items = append(items, apppub.SelfReportItem{
+			Description:           it.Description,
+			OriginalPhotoIDs:      it.OriginalPhotoIDs,
+			RectificationPhotoIDs: it.RectificationPhotoIDs,
+			Note:                  it.Note,
+		})
+	}
+	created, err := h.pubSvc.CreateSelfReportSubmissions(r.Context(), token, readScopeCookie(r, token), assigneeID, items)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	prefix := publicMediaPrefix(token)
+	dtos := make([]IssueDTO, 0, len(created))
+	for _, iss := range created {
+		dtos = append(dtos, ToIssueDTO(iss, prefix))
+	}
+	response.WriteJSON(w, http.StatusCreated, map[string]any{"issues": dtos})
 }

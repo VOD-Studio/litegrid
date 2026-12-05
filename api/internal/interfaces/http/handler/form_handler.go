@@ -63,10 +63,13 @@ func (h *FormHandler) ListForms(w http.ResponseWriter, r *http.Request) {
 }
 
 type createFormRequest struct {
+	CollectionMode           string `json:"collection_mode" validate:"omitempty,oneof=self_report assigned"`
 	Title                    string `json:"title" validate:"required,max=120"`
 	Description              string `json:"description" validate:"max=2000"`
 	Status                   string `json:"status" validate:"omitempty,oneof=draft open closed"`
 	RequireRectificationNote bool   `json:"require_rectification_note"`
+	MaxItemsPerAssignee      int    `json:"max_items_per_assignee" validate:"min=0,max=100"`
+	MaxPhotosPerField        int    `json:"max_photos_per_field" validate:"min=0,max=9"`
 	Passcode                 string `json:"passcode" validate:"max=16"`
 }
 
@@ -78,10 +81,13 @@ func (h *FormHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := middleware.CurrentAdmin(r.Context())
 	f, err := h.formSvc.CreateForm(r.Context(), appform.CreateFormInput{
+		CollectionMode:           form.CollectionMode(req.CollectionMode),
 		Title:                    req.Title,
 		Description:              req.Description,
 		Status:                   form.FormStatus(req.Status),
 		RequireRectificationNote: req.RequireRectificationNote,
+		MaxItemsPerAssignee:      req.MaxItemsPerAssignee,
+		MaxPhotosPerField:        req.MaxPhotosPerField,
 		Passcode:                 req.Passcode,
 		CreatedBy:                actor.ID,
 	})
@@ -110,10 +116,13 @@ func (h *FormHandler) GetForm(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateFormRequest struct {
+	CollectionMode           *string `json:"collection_mode" validate:"omitempty,oneof=self_report assigned"`
 	Title                    *string `json:"title" validate:"omitempty,max=120"`
 	Description              *string `json:"description" validate:"omitempty,max=2000"`
 	Status                   *string `json:"status" validate:"omitempty,oneof=draft open closed"`
 	RequireRectificationNote *bool   `json:"require_rectification_note"`
+	MaxItemsPerAssignee      *int    `json:"max_items_per_assignee" validate:"omitempty,min=0,max=100"`
+	MaxPhotosPerField        *int    `json:"max_photos_per_field" validate:"omitempty,min=1,max=9"`
 	Passcode                 *string `json:"passcode" validate:"omitempty,max=16"`
 }
 
@@ -128,16 +137,24 @@ func (h *FormHandler) UpdateForm(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
+	var mode *form.CollectionMode
+	if req.CollectionMode != nil {
+		v := form.CollectionMode(*req.CollectionMode)
+		mode = &v
+	}
 	var st *form.FormStatus
 	if req.Status != nil {
 		v := form.FormStatus(*req.Status)
 		st = &v
 	}
 	f, err := h.formSvc.UpdateForm(r.Context(), formID, appform.UpdateFormInput{
+		CollectionMode:           mode,
 		Title:                    req.Title,
 		Description:              req.Description,
 		Status:                   st,
 		RequireRectificationNote: req.RequireRectificationNote,
+		MaxItemsPerAssignee:      req.MaxItemsPerAssignee,
+		MaxPhotosPerField:        req.MaxPhotosPerField,
 		Passcode:                 req.Passcode,
 	})
 	if err != nil {
@@ -328,18 +345,25 @@ func (h *FormHandler) GetProgress(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
-	overall, list, err := h.formSvc.ListAssigneeProgress(r.Context(), formID)
+	overview, err := h.formSvc.GetProgressOverview(r.Context(), formID)
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
 	}
-	items := make([]AssigneeProgressDTO, 0, len(list))
-	for _, ap := range list {
+	items := make([]AssigneeProgressDTO, 0, len(overview.Assignees))
+	for _, ap := range overview.Assignees {
 		items = append(items, ToAssigneeProgressDTO(ap))
 	}
+	activity := make([]ActivityEventDTO, 0, len(overview.RecentActivity))
+	for _, ev := range overview.RecentActivity {
+		activity = append(activity, ToActivityEventDTO(ev))
+	}
 	response.WriteJSON(w, http.StatusOK, map[string]any{
-		"overall":   ToProgressDTO(overall),
-		"assignees": items,
+		"overall":                  ToProgressDTO(overview.Overall),
+		"assignees":                items,
+		"submitted_assignee_count": overview.SubmittedAssigneeCount,
+		"today_submitted_count":    overview.TodaySubmittedCount,
+		"recent_activity":          activity,
 	})
 }
 

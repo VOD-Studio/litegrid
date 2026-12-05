@@ -26,9 +26,15 @@ func NewFormRepository(pool *pgxpool.Pool) *FormRepository {
 
 func (r *FormRepository) CreateForm(ctx context.Context, f *form.Form) error {
 	_, err := r.pool.Exec(ctx, `
-		INSERT INTO forms (id, kind, title, description, status, require_rectification_note, share_token, passcode_hash, created_by, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-	`, f.ID, string(f.Kind), f.Title, f.Description, string(f.Status), f.RequireRectificationNote, f.ShareToken, f.PasscodeHash, f.CreatedBy, f.CreatedAt, f.UpdatedAt)
+		INSERT INTO forms (
+			id, kind, collection_mode, title, description, status,
+			require_rectification_note, max_items_per_assignee, max_photos_per_field,
+			share_token, passcode_hash, created_by, created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	`, f.ID, string(f.Kind), string(f.CollectionMode), f.Title, f.Description, string(f.Status),
+		f.RequireRectificationNote, f.MaxItemsPerAssignee, f.EffectiveMaxPhotos(),
+		f.ShareToken, f.PasscodeHash, f.CreatedBy, f.CreatedAt, f.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return shared.Conflict("分享令牌冲突，请重试")
@@ -48,12 +54,15 @@ func (r *FormRepository) GetFormByShareToken(ctx context.Context, token string) 
 
 func (r *FormRepository) getForm(ctx context.Context, where string, arg any) (*form.Form, error) {
 	var f form.Form
-	var kind, status string
+	var kind, collectionMode, status string
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, kind, title, description, status, require_rectification_note, share_token, passcode_hash, created_by, created_at, updated_at
+		SELECT id, kind, collection_mode, title, description, status,
+		       require_rectification_note, max_items_per_assignee, max_photos_per_field,
+		       share_token, passcode_hash, created_by, created_at, updated_at
 		FROM forms `+where, arg).Scan(
-		&f.ID, &kind, &f.Title, &f.Description, &status,
-		&f.RequireRectificationNote, &f.ShareToken, &f.PasscodeHash,
+		&f.ID, &kind, &collectionMode, &f.Title, &f.Description, &status,
+		&f.RequireRectificationNote, &f.MaxItemsPerAssignee, &f.MaxPhotosPerField,
+		&f.ShareToken, &f.PasscodeHash,
 		&f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -63,6 +72,7 @@ func (r *FormRepository) getForm(ctx context.Context, where string, arg any) (*f
 		return nil, shared.Internal("查询表单失败", err)
 	}
 	f.Kind = form.FormKind(kind)
+	f.CollectionMode = form.CollectionMode(collectionMode)
 	f.Status = form.FormStatus(status)
 	return &f, nil
 }
@@ -84,9 +94,11 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 	}
 
 	rows, err := r.pool.Query(ctx, `
-		SELECT f.id, f.kind, f.title, f.description, f.status, f.require_rectification_note,
+		SELECT f.id, f.kind, f.collection_mode, f.title, f.description, f.status,
+		       f.require_rectification_note, f.max_items_per_assignee, f.max_photos_per_field,
 		       f.share_token, f.passcode_hash, f.created_by, f.created_at, f.updated_at,
 		       COALESCE(a.cnt, 0) AS assignee_count,
+		       COALESCE(i.submitted_assignee_cnt, 0) AS submitted_assignee_cnt,
 		       COALESCE(i.pending_cnt, 0) AS pending_cnt,
 		       COALESCE(i.rectified_cnt, 0) AS rectified_cnt,
 		       COALESCE(i.rejected_cnt, 0) AS rejected_cnt,
@@ -97,6 +109,7 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 		) a ON a.form_id = f.id
 		LEFT JOIN (
 			SELECT iss.form_id,
+			       COUNT(DISTINCT iss.assignee_id) FILTER (WHERE iss.status IN ('rectified', 'rejected')) AS submitted_assignee_cnt,
 			       COUNT(*) FILTER (WHERE iss.status = 'pending') AS pending_cnt,
 			       COUNT(*) FILTER (WHERE iss.status = 'rectified') AS rectified_cnt,
 			       COUNT(*) FILTER (WHERE iss.status = 'rejected') AS rejected_cnt,
@@ -116,23 +129,26 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 	var result []*form.FormSummary
 	for rows.Next() {
 		var f form.Form
-		var kind, status string
-		var assigneeCount, pending, rectified, rejected int
+		var kind, collectionMode, status string
+		var assigneeCount, submittedAssigneeCount, pending, rectified, rejected int
 		var latestSubmitted *time.Time
 		if err := rows.Scan(
-			&f.ID, &kind, &f.Title, &f.Description, &status, &f.RequireRectificationNote,
+			&f.ID, &kind, &collectionMode, &f.Title, &f.Description, &status,
+			&f.RequireRectificationNote, &f.MaxItemsPerAssignee, &f.MaxPhotosPerField,
 			&f.ShareToken, &f.PasscodeHash, &f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
-			&assigneeCount, &pending, &rectified, &rejected, &latestSubmitted,
+			&assigneeCount, &submittedAssigneeCount, &pending, &rectified, &rejected, &latestSubmitted,
 		); err != nil {
 			return nil, shared.Internal("读取表单列表失败", err)
 		}
 		f.Kind = form.FormKind(kind)
+		f.CollectionMode = form.CollectionMode(collectionMode)
 		f.Status = form.FormStatus(status)
 		result = append(result, &form.FormSummary{
-			Form:              &f,
-			AssigneeCount:     assigneeCount,
-			Progress:          form.ComputeProgress(pending, rectified, rejected),
-			LatestSubmittedAt: latestSubmitted,
+			Form:                   &f,
+			AssigneeCount:          assigneeCount,
+			SubmittedAssigneeCount: submittedAssigneeCount,
+			Progress:               form.ComputeProgress(pending, rectified, rejected),
+			LatestSubmittedAt:      latestSubmitted,
 		})
 	}
 	return result, rows.Err()
@@ -141,10 +157,13 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 func (r *FormRepository) UpdateForm(ctx context.Context, f *form.Form) error {
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE forms
-		SET title = $2, description = $3, status = $4, require_rectification_note = $5,
-		    share_token = $6, passcode_hash = $7, updated_at = $8
+		SET collection_mode = $2, title = $3, description = $4, status = $5,
+		    require_rectification_note = $6, max_items_per_assignee = $7, max_photos_per_field = $8,
+		    share_token = $9, passcode_hash = $10, updated_at = $11
 		WHERE id = $1
-	`, f.ID, f.Title, f.Description, string(f.Status), f.RequireRectificationNote, f.ShareToken, f.PasscodeHash, f.UpdatedAt)
+	`, f.ID, string(f.CollectionMode), f.Title, f.Description, string(f.Status),
+		f.RequireRectificationNote, f.MaxItemsPerAssignee, f.EffectiveMaxPhotos(),
+		f.ShareToken, f.PasscodeHash, f.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return shared.Conflict("分享令牌冲突，请重试")
@@ -721,6 +740,157 @@ func (r *FormRepository) RejectRectification(ctx context.Context, formID, issueI
 	return r.GetIssueByID(ctx, formID, issueID)
 }
 
+func (r *FormRepository) UpdateSelfReportSubmission(
+	ctx context.Context,
+	formID, issueID uuid.UUID,
+	description string,
+	origPhotoIDs []uuid.UUID,
+	note string,
+	recPhotoIDs []uuid.UUID,
+	submittedAt time.Time,
+) (*form.Issue, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, shared.Internal("开启修改整改事务失败", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE issues SET description = $3, status = 'rectified', updated_at = $4
+		WHERE form_id = $1 AND id = $2
+	`, formID, issueID, description, submittedAt)
+	if err != nil {
+		return nil, shared.Internal("更新整改记录失败", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, shared.NotFound("问题项")
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM issue_photos WHERE issue_id = $1`, issueID); err != nil {
+		return nil, shared.Internal("清理旧现场照片失败", err)
+	}
+	for idx, mediaID := range origPhotoIDs {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO issue_photos (issue_id, media_id, sort_order) VALUES ($1, $2, $3)
+		`, issueID, mediaID, idx); err != nil {
+			return nil, shared.Internal("写入现场照片失败", err)
+		}
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO rectifications (issue_id, note, rejected_reason, rejected_at, submitted_at, updated_at)
+		VALUES ($1, $2, '', NULL, $3, $3)
+		ON CONFLICT (issue_id) DO UPDATE SET
+			note = EXCLUDED.note,
+			rejected_reason = '',
+			rejected_at = NULL,
+			submitted_at = EXCLUDED.submitted_at,
+			updated_at = EXCLUDED.updated_at
+	`, issueID, note, submittedAt)
+	if err != nil {
+		return nil, shared.Internal("写入整改反馈失败", err)
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM rectification_photos WHERE issue_id = $1`, issueID); err != nil {
+		return nil, shared.Internal("更新整改照片失败", err)
+	}
+	for idx, mediaID := range recPhotoIDs {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO rectification_photos (issue_id, media_id, sort_order) VALUES ($1, $2, $3)
+		`, issueID, mediaID, idx); err != nil {
+			return nil, shared.Internal("关联整改照片失败", err)
+		}
+	}
+
+	_, _ = tx.Exec(ctx, `UPDATE forms SET updated_at = $2 WHERE id = $1`, formID, submittedAt)
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, shared.Internal("提交修改整改失败", err)
+	}
+	return r.GetIssueByID(ctx, formID, issueID)
+}
+
+func (r *FormRepository) CreateSelfReportSubmissions(ctx context.Context, formID uuid.UUID, items []form.SelfReportRecord) ([]*form.Issue, error) {
+	if len(items) == 0 {
+		return []*form.Issue{}, nil
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, shared.Internal("开启自主填报事务失败", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	maxOrderByAssignee := make(map[uuid.UUID]int)
+	createdIDs := make([]uuid.UUID, 0, len(items))
+	var latest time.Time
+
+	for _, rec := range items {
+		iss := rec.Issue
+		curMax, ok := maxOrderByAssignee[iss.AssigneeID]
+		if !ok {
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(sort_order), 0) FROM issues WHERE form_id = $1 AND assignee_id = $2`, formID, iss.AssigneeID).Scan(&curMax); err != nil {
+				return nil, shared.Internal("计算整改项排序失败", err)
+			}
+		}
+		curMax++
+		maxOrderByAssignee[iss.AssigneeID] = curMax
+		iss.SortOrder = curMax
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO issues (id, form_id, assignee_id, description, status, sort_order, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, 'rectified', $5, $6, $7)
+		`, iss.ID, formID, iss.AssigneeID, iss.Description, iss.SortOrder, iss.CreatedAt, iss.UpdatedAt); err != nil {
+			return nil, shared.Internal("创建整改项失败", err)
+		}
+
+		for idx, mediaID := range rec.OriginalPhotoIDs {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO issue_photos (issue_id, media_id, sort_order) VALUES ($1, $2, $3)
+			`, iss.ID, mediaID, idx); err != nil {
+				return nil, shared.Internal("关联现场照片失败", err)
+			}
+		}
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO rectifications (issue_id, note, rejected_reason, rejected_at, submitted_at, updated_at)
+			VALUES ($1, $2, '', NULL, $3, $3)
+		`, iss.ID, rec.Note, rec.SubmittedAt); err != nil {
+			return nil, shared.Internal("写入整改反馈失败", err)
+		}
+
+		for idx, mediaID := range rec.RectificationPhotoIDs {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO rectification_photos (issue_id, media_id, sort_order) VALUES ($1, $2, $3)
+			`, iss.ID, mediaID, idx); err != nil {
+				return nil, shared.Internal("关联整改后照片失败", err)
+			}
+		}
+
+		createdIDs = append(createdIDs, iss.ID)
+		if rec.SubmittedAt.After(latest) {
+			latest = rec.SubmittedAt
+		}
+	}
+
+	if !latest.IsZero() {
+		_, _ = tx.Exec(ctx, `UPDATE forms SET updated_at = $2 WHERE id = $1`, formID, latest)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, shared.Internal("提交整改单失败", err)
+	}
+
+	// 按创建顺序回读完整视图
+	out := make([]*form.Issue, 0, len(createdIDs))
+	for _, id := range createdIDs {
+		iss, err := r.GetIssueByID(ctx, formID, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, iss)
+	}
+	return out, nil
+}
+
 func (r *FormRepository) GetFormProgress(ctx context.Context, formID uuid.UUID) (form.Progress, error) {
 	var pending, rectified, rejected int
 	err := r.pool.QueryRow(ctx, `
@@ -733,6 +903,75 @@ func (r *FormRepository) GetFormProgress(ctx context.Context, formID uuid.UUID) 
 		return form.Progress{}, shared.Internal("汇总表单进度失败", err)
 	}
 	return form.ComputeProgress(pending, rectified, rejected), nil
+}
+
+func (r *FormRepository) CountTodaySubmitted(ctx context.Context, formID uuid.UUID, since time.Time) (int, error) {
+	var cnt int
+	err := r.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM issues i
+		JOIN rectifications rec ON rec.issue_id = i.id
+		WHERE i.form_id = $1 AND rec.submitted_at >= $2
+	`, formID, since).Scan(&cnt)
+	if err != nil {
+		return 0, shared.Internal("统计今日新增整改失败", err)
+	}
+	return cnt, nil
+}
+
+func (r *FormRepository) ListRecentActivity(ctx context.Context, formID uuid.UUID, limit int) ([]form.ActivityEvent, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT kind, issue_id, assignee_id, assignee_name, assignee_label, description, reason, occurred_at
+		FROM (
+			SELECT 'submitted' AS kind,
+			       i.id AS issue_id,
+			       i.assignee_id,
+			       a.name AS assignee_name,
+			       a.label AS assignee_label,
+			       i.description,
+			       '' AS reason,
+			       rec.submitted_at AS occurred_at
+			FROM issues i
+			JOIN assignees a ON a.id = i.assignee_id
+			JOIN rectifications rec ON rec.issue_id = i.id
+			WHERE i.form_id = $1 AND rec.submitted_at IS NOT NULL
+			UNION ALL
+			SELECT 'rejected' AS kind,
+			       i.id AS issue_id,
+			       i.assignee_id,
+			       a.name AS assignee_name,
+			       a.label AS assignee_label,
+			       i.description,
+			       rec.rejected_reason AS reason,
+			       rec.rejected_at AS occurred_at
+			FROM issues i
+			JOIN assignees a ON a.id = i.assignee_id
+			JOIN rectifications rec ON rec.issue_id = i.id
+			WHERE i.form_id = $1 AND rec.rejected_at IS NOT NULL
+		) ev
+		ORDER BY occurred_at DESC
+		LIMIT $2
+	`, formID, limit)
+	if err != nil {
+		return nil, shared.Internal("查询最近动态失败", err)
+	}
+	defer rows.Close()
+
+	events := make([]form.ActivityEvent, 0, limit)
+	for rows.Next() {
+		var ev form.ActivityEvent
+		if err := rows.Scan(
+			&ev.Kind, &ev.IssueID, &ev.AssigneeID, &ev.AssigneeName,
+			&ev.AssigneeLabel, &ev.Description, &ev.Reason, &ev.OccurredAt,
+		); err != nil {
+			return nil, shared.Internal("读取最近动态失败", err)
+		}
+		events = append(events, ev)
+	}
+	return events, rows.Err()
 }
 
 func derefString(s *string) string {

@@ -17,10 +17,13 @@ import (
 // PublicFormMeta 分享链接对外公开的表单基础信息（不含口令哈希与内部创建人）。
 type PublicFormMeta struct {
 	ID                       uuid.UUID
+	CollectionMode           form.CollectionMode
 	Title                    string
 	Description              string
 	Status                   form.FormStatus
 	RequireRectificationNote bool
+	MaxItemsPerAssignee      int
+	MaxPhotosPerField        int
 	RequiresPasscode         bool
 	Unlocked                 bool
 }
@@ -45,10 +48,13 @@ func (s *Service) GetFormMeta(ctx context.Context, shareToken, scopeCookie strin
 	unlocked := !f.HasPasscode() || shared.VerifyScopeMAC(s.sessionSecret, f.ID.String(), f.PasscodeHash, scopeCookie)
 	return &PublicFormMeta{
 		ID:                       f.ID,
+		CollectionMode:           f.CollectionMode,
 		Title:                    f.Title,
 		Description:              f.Description,
 		Status:                   f.Status,
 		RequireRectificationNote: f.RequireRectificationNote,
+		MaxItemsPerAssignee:      f.MaxItemsPerAssignee,
+		MaxPhotosPerField:        f.EffectiveMaxPhotos(),
 		RequiresPasscode:         f.HasPasscode(),
 		Unlocked:                 unlocked,
 	}, nil
@@ -131,11 +137,104 @@ func (s *Service) GetAssigneeIssues(ctx context.Context, shareToken, scopeCookie
 	return a, form.ComputeProgress(pending, rectified, rejected), issues, nil
 }
 
-// SubmitItem 单条整改提交项。
+// SubmitItem 单条整改提交项；在 self_report 模式下支持同时更新问题描述与整改前现场照片。
 type SubmitItem struct {
-	IssueID  uuid.UUID
-	Note     string
-	PhotoIDs []uuid.UUID
+	IssueID          uuid.UUID
+	Description      *string
+	OriginalPhotoIDs []uuid.UUID
+	Note             string
+	PhotoIDs         []uuid.UUID
+}
+
+// SelfReportItem 责任人自主新增的单条整改项（包含问题描述、现场照片、整改后照片与可选说明）。
+type SelfReportItem struct {
+	Description           string
+	OriginalPhotoIDs      []uuid.UUID
+	RectificationPhotoIDs []uuid.UUID
+	Note                  string
+}
+
+// CreateSelfReportSubmissions 责任人一次性新增并提交 1 条或多条自主填报整改项（仅 open 表单允许）。
+func (s *Service) CreateSelfReportSubmissions(
+	ctx context.Context,
+	shareToken, scopeCookie string,
+	assigneeID uuid.UUID,
+	items []SelfReportItem,
+) ([]*form.Issue, error) {
+	f, err := s.AuthorizePublicAccess(ctx, shareToken, scopeCookie, false)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.forms.GetAssigneeByID(ctx, f.ID, assigneeID); err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return nil, shared.Validation("请至少添加 1 项整改后再提交")
+	}
+	if len(items) > 20 {
+		return nil, shared.Validation("单次最多同时提交 20 项整改")
+	}
+
+	if f.MaxItemsPerAssignee > 0 {
+		existingCnt, err := s.forms.CountAssigneeIssues(ctx, f.ID, assigneeID)
+		if err != nil {
+			return nil, err
+		}
+		if existingCnt+len(items) > f.MaxItemsPerAssignee {
+			return nil, shared.Validation("已超出本表单每位责任人最多可提交的整改项数限制")
+		}
+	}
+
+	maxPhotos := f.EffectiveMaxPhotos()
+	var allPhotoIDs []uuid.UUID
+	now := time.Now().UTC()
+	records := make([]form.SelfReportRecord, 0, len(items))
+
+	for _, it := range items {
+		desc := strings.TrimSpace(it.Description)
+		if desc == "" {
+			return nil, shared.Validation("请填写问题描述")
+		}
+		if len(it.OriginalPhotoIDs) < 1 {
+			return nil, shared.Validation("请至少上传 1 张问题现场照片")
+		}
+		if len(it.OriginalPhotoIDs) > maxPhotos {
+			return nil, shared.Validation("问题现场照片数量超出表单上限")
+		}
+		if len(it.RectificationPhotoIDs) < 1 {
+			return nil, shared.Validation("请至少上传 1 张整改后照片")
+		}
+		if len(it.RectificationPhotoIDs) > maxPhotos {
+			return nil, shared.Validation("整改后照片数量超出表单上限")
+		}
+		if f.RequireRectificationNote && strings.TrimSpace(it.Note) == "" {
+			return nil, shared.Validation("该表单要求填写整改说明")
+		}
+
+		allPhotoIDs = append(allPhotoIDs, it.OriginalPhotoIDs...)
+		allPhotoIDs = append(allPhotoIDs, it.RectificationPhotoIDs...)
+		records = append(records, form.SelfReportRecord{
+			Issue: &form.Issue{
+				ID:          uuid.New(),
+				FormID:      f.ID,
+				AssigneeID:  assigneeID,
+				Description: desc,
+				Status:      form.IssueStatusRectified,
+				CreatedAt:   now,
+				UpdatedAt:   now,
+			},
+			OriginalPhotoIDs:      it.OriginalPhotoIDs,
+			RectificationPhotoIDs: it.RectificationPhotoIDs,
+			Note:                  strings.TrimSpace(it.Note),
+			SubmittedAt:           now,
+		})
+	}
+
+	if err := s.media.VerifyBelongsToForm(ctx, f.ID, allPhotoIDs); err != nil {
+		return nil, err
+	}
+
+	return s.forms.CreateSelfReportSubmissions(ctx, f.ID, records)
 }
 
 // SubmitRectifications 提交或更新单条或多条整改反馈（仅 open 表单允许）。
@@ -151,11 +250,15 @@ func (s *Service) SubmitRectifications(ctx context.Context, shareToken, scopeCoo
 		return nil, shared.Validation("请至少选择一条问题提交整改")
 	}
 
+	maxPhotos := f.EffectiveMaxPhotos()
 	// 先统一校验所有条目，避免部分提交失败造成混乱
 	var allPhotoIDs []uuid.UUID
 	for _, item := range items {
 		if err := form.ValidateRectificationContent(item.Note, len(item.PhotoIDs), f.RequireRectificationNote); err != nil {
 			return nil, err
+		}
+		if len(item.PhotoIDs) > maxPhotos {
+			return nil, shared.Validation("整改后照片数量超出表单上限")
 		}
 		iss, err := s.forms.GetIssueByID(ctx, f.ID, item.IssueID)
 		if err != nil {
@@ -163,6 +266,19 @@ func (s *Service) SubmitRectifications(ctx context.Context, shareToken, scopeCoo
 		}
 		if iss.AssigneeID != assigneeID {
 			return nil, shared.Forbidden("只能提交当前选中责任人名下的问题")
+		}
+		if item.Description != nil || len(item.OriginalPhotoIDs) > 0 {
+			desc := iss.Description
+			if item.Description != nil {
+				desc = strings.TrimSpace(*item.Description)
+				if desc == "" {
+					return nil, shared.Validation("问题描述不能为空")
+				}
+			}
+			if len(item.OriginalPhotoIDs) > maxPhotos {
+				return nil, shared.Validation("问题现场照片数量超出表单上限")
+			}
+			allPhotoIDs = append(allPhotoIDs, item.OriginalPhotoIDs...)
 		}
 		allPhotoIDs = append(allPhotoIDs, item.PhotoIDs...)
 	}
@@ -173,9 +289,32 @@ func (s *Service) SubmitRectifications(ctx context.Context, shareToken, scopeCoo
 	now := time.Now().UTC()
 	updated := make([]*form.Issue, 0, len(items))
 	for _, item := range items {
-		iss, err := s.forms.UpsertRectification(ctx, f.ID, item.IssueID, strings.TrimSpace(item.Note), item.PhotoIDs, now)
-		if err != nil {
-			return nil, err
+		var iss *form.Issue
+		if item.Description != nil || len(item.OriginalPhotoIDs) > 0 {
+			existing, err := s.forms.GetIssueByID(ctx, f.ID, item.IssueID)
+			if err != nil {
+				return nil, err
+			}
+			desc := existing.Description
+			if item.Description != nil {
+				desc = strings.TrimSpace(*item.Description)
+			}
+			origIDs := item.OriginalPhotoIDs
+			if origIDs == nil {
+				origIDs = make([]uuid.UUID, 0, len(existing.OriginalPhotos))
+				for _, p := range existing.OriginalPhotos {
+					origIDs = append(origIDs, p.MediaID)
+				}
+			}
+			iss, err = s.forms.UpdateSelfReportSubmission(ctx, f.ID, item.IssueID, desc, origIDs, strings.TrimSpace(item.Note), item.PhotoIDs, now)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			iss, err = s.forms.UpsertRectification(ctx, f.ID, item.IssueID, strings.TrimSpace(item.Note), item.PhotoIDs, now)
+			if err != nil {
+				return nil, err
+			}
 		}
 		updated = append(updated, iss)
 	}
