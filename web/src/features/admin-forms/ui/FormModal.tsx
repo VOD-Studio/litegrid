@@ -212,9 +212,11 @@ export function FormModal({ open, onClose, editing, onCreated }: FormModalProps)
 								isSelected={field.state.value}
 								onChange={field.handleChange}
 							>
-								<Switch.Control>
-									<Switch.Thumb />
-								</Switch.Control>
+								<Switch.Content>
+									<Switch.Control>
+										<Switch.Thumb />
+									</Switch.Control>
+								</Switch.Content>
 							</Switch>
 						</div>
 					)}

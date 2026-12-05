@@ -179,9 +179,11 @@ function AdminFormWorkspacePage() {
 						}
 						onChange={toggleSelectAll}
 					>
-						<Checkbox.Control>
-							<Checkbox.Indicator />
-						</Checkbox.Control>
+						<Checkbox.Content>
+							<Checkbox.Control>
+								<Checkbox.Indicator />
+							</Checkbox.Control>
+						</Checkbox.Content>
 					</Checkbox>
 				),
 				cell: ({ row }) => (
@@ -190,9 +192,11 @@ function AdminFormWorkspacePage() {
 						isSelected={selectedAssigneeIds.includes(row.original.assignee.id)}
 						onChange={() => toggleSelectAssignee(row.original.assignee.id)}
 					>
-						<Checkbox.Control>
-							<Checkbox.Indicator />
-						</Checkbox.Control>
+						<Checkbox.Content>
+							<Checkbox.Control>
+								<Checkbox.Indicator />
+							</Checkbox.Control>
+						</Checkbox.Content>
 					</Checkbox>
 				),
 			},
