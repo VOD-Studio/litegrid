@@ -1,0 +1,229 @@
+package handler
+
+import (
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-playground/validator/v10"
+	"github.com/google/uuid"
+
+	appmedia "litegrid-api/internal/application/media"
+	apppub "litegrid-api/internal/application/publicform"
+	"litegrid-api/internal/interfaces/http/response"
+)
+
+// PublicHandler 处理免登录分享链接（Share Link）的公开访问、口令解锁与整改提交。
+type PublicHandler struct {
+	pubSvc       *apppub.Service
+	mediaSvc     *appmedia.Service
+	validate     *validator.Validate
+	cookieSecure bool
+}
+
+func NewPublicHandler(pubSvc *apppub.Service, mediaSvc *appmedia.Service, cookieSecure bool) *PublicHandler {
+	return &PublicHandler{
+		pubSvc:       pubSvc,
+		mediaSvc:     mediaSvc,
+		validate:     validator.New(),
+		cookieSecure: cookieSecure,
+	}
+}
+
+func publicScopeCookieName(shareToken string) string {
+	if len(shareToken) > 16 {
+		shareToken = shareToken[:16]
+	}
+	return "litegrid_form_" + shareToken
+}
+
+func readScopeCookie(r *http.Request, shareToken string) string {
+	c, err := r.Cookie(publicScopeCookieName(shareToken))
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+func publicMediaPrefix(shareToken string) string {
+	return fmt.Sprintf("/api/v1/public/forms/%s/media", shareToken)
+}
+
+type publicFormMetaDTO struct {
+	ID                       uuid.UUID `json:"id"`
+	Title                    string    `json:"title"`
+	Description              string    `json:"description"`
+	Status                   string    `json:"status"`
+	RequireRectificationNote bool      `json:"require_rectification_note"`
+	RequiresPasscode         bool      `json:"requires_passcode"`
+	Unlocked                 bool      `json:"unlocked"`
+}
+
+func toPublicMetaDTO(m *apppub.PublicFormMeta) publicFormMetaDTO {
+	return publicFormMetaDTO{
+		ID:                       m.ID,
+		Title:                    m.Title,
+		Description:              m.Description,
+		Status:                   string(m.Status),
+		RequireRectificationNote: m.RequireRectificationNote,
+		RequiresPasscode:         m.RequiresPasscode,
+		Unlocked:                 m.Unlocked,
+	}
+}
+
+func (h *PublicHandler) GetFormMeta(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	meta, err := h.pubSvc.GetFormMeta(r.Context(), token, readScopeCookie(r, token))
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, toPublicMetaDTO(meta))
+}
+
+type unlockRequest struct {
+	Passcode string `json:"passcode" validate:"required"`
+}
+
+func (h *PublicHandler) Unlock(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	var req unlockRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	_, mac, err := h.pubSvc.VerifyPasscode(r.Context(), token, req.Passcode)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	if mac != "" {
+		http.SetCookie(w, &http.Cookie{
+			Name:     publicScopeCookieName(token),
+			Value:    mac,
+			Path:     "/",
+			Expires:  time.Now().UTC().Add(30 * 24 * time.Hour),
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+			Secure:   h.cookieSecure,
+		})
+	}
+	meta, err := h.pubSvc.GetFormMeta(r.Context(), token, mac)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, toPublicMetaDTO(meta))
+}
+
+func (h *PublicHandler) ListAssignees(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	list, err := h.pubSvc.ListAssignees(r.Context(), token, readScopeCookie(r, token))
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	items := make([]AssigneeProgressDTO, 0, len(list))
+	for _, ap := range list {
+		items = append(items, ToAssigneeProgressDTO(ap))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *PublicHandler) GetAssigneeIssues(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	assigneeID, err := parseUUIDParam(r, "assigneeId", "责任人 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	a, prog, issues, err := h.pubSvc.GetAssigneeIssues(r.Context(), token, readScopeCookie(r, token), assigneeID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	prefix := publicMediaPrefix(token)
+	dtos := make([]IssueDTO, 0, len(issues))
+	for _, iss := range issues {
+		dtos = append(dtos, ToIssueDTO(iss, prefix))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{
+		"assignee": ToAssigneeDTO(a),
+		"progress": ToProgressDTO(prog),
+		"issues":   dtos,
+	})
+}
+
+func (h *PublicHandler) UploadMedia(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	f, err := h.pubSvc.AuthorizePublicAccess(r.Context(), token, readScopeCookie(r, token), false)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	mf, err := handleMultipartUpload(r, h.mediaSvc, f.ID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusCreated, ToMediaDTO(mf, publicMediaPrefix(token)))
+}
+
+func (h *PublicHandler) ServeMedia(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	f, err := h.pubSvc.AuthorizePublicAccess(r.Context(), token, readScopeCookie(r, token), true)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	mediaID, err := parseUUIDParam(r, "mediaId", "图片 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	serveFormMedia(w, r, h.mediaSvc, f.ID, mediaID)
+}
+
+type submitRectificationItem struct {
+	IssueID  uuid.UUID   `json:"issue_id" validate:"required"`
+	Note     string      `json:"note" validate:"max=2000"`
+	PhotoIDs []uuid.UUID `json:"photo_ids" validate:"required,min=1,max=9"`
+}
+
+type submitRectificationsRequest struct {
+	Items []submitRectificationItem `json:"items" validate:"required,min=1,dive"`
+}
+
+func (h *PublicHandler) SubmitRectifications(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	assigneeID, err := parseUUIDParam(r, "assigneeId", "责任人 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req submitRectificationsRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	items := make([]apppub.SubmitItem, 0, len(req.Items))
+	for _, it := range req.Items {
+		items = append(items, apppub.SubmitItem{
+			IssueID:  it.IssueID,
+			Note:     it.Note,
+			PhotoIDs: it.PhotoIDs,
+		})
+	}
+	updated, err := h.pubSvc.SubmitRectifications(r.Context(), token, readScopeCookie(r, token), assigneeID, items)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	prefix := publicMediaPrefix(token)
+	dtos := make([]IssueDTO, 0, len(updated))
+	for _, iss := range updated {
+		dtos = append(dtos, ToIssueDTO(iss, prefix))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"issues": dtos})
+}

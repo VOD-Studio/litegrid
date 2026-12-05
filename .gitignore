@@ -1,0 +1,21 @@
+# OS & editors
+.DS_Store
+.idea/
+.vscode/
+
+# Environment & local data
+.env
+.env.local
+data/
+*.log
+
+# Go
+api/bin/
+api/coverage.out
+
+# Node / Frontend
+web/node_modules/
+web/dist/
+web/coverage/
+web/playwright-report/
+web/test-results/

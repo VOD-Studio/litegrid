@@ -1,0 +1,461 @@
+package form
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
+
+	"litegrid-api/internal/domain/form"
+	"litegrid-api/internal/domain/media"
+	"litegrid-api/internal/domain/shared"
+)
+
+// Service 编排后台管理端的 Form、Assignee、Issue、Progress 与退回用例。
+type Service struct {
+	forms form.Repository
+	media media.Repository
+}
+
+func NewService(forms form.Repository, mediaRepo media.Repository) *Service {
+	return &Service{forms: forms, media: mediaRepo}
+}
+
+// CreateFormInput 创建表单输入。
+type CreateFormInput struct {
+	Title                    string
+	Description              string
+	Status                   form.FormStatus
+	RequireRectificationNote bool
+	Passcode                 string
+	CreatedBy                uuid.UUID
+}
+
+// CreateForm 创建新的整改表单并生成高熵 Share Link 令牌。
+func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.Form, error) {
+	title := strings.TrimSpace(in.Title)
+	if title == "" {
+		return nil, shared.Validation("表单标题不能为空")
+	}
+	status := in.Status
+	if status == "" {
+		status = form.FormStatusOpen
+	}
+	if !form.ValidFormStatus(status) {
+		return nil, shared.Validation("无效的表单状态")
+	}
+	passcodeHash, err := hashOptionalPasscode(in.Passcode)
+	if err != nil {
+		return nil, err
+	}
+	token, err := shared.NewHighEntropyToken(24)
+	if err != nil {
+		return nil, shared.Internal("生成分享令牌失败", err)
+	}
+	now := time.Now().UTC()
+	f := &form.Form{
+		ID:                       uuid.New(),
+		Kind:                     form.FormKindRectification,
+		Title:                    title,
+		Description:              strings.TrimSpace(in.Description),
+		Status:                   status,
+		RequireRectificationNote: in.RequireRectificationNote,
+		ShareToken:               token,
+		PasscodeHash:             passcodeHash,
+		CreatedBy:                in.CreatedBy,
+		CreatedAt:                now,
+		UpdatedAt:                now,
+	}
+	if err := s.forms.CreateForm(ctx, f); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+func (s *Service) ListForms(ctx context.Context, filter form.FormListFilter) ([]*form.FormSummary, error) {
+	return s.forms.ListFormSummaries(ctx, filter)
+}
+
+func (s *Service) GetForm(ctx context.Context, id uuid.UUID) (*form.Form, form.Progress, error) {
+	f, err := s.forms.GetFormByID(ctx, id)
+	if err != nil {
+		return nil, form.Progress{}, err
+	}
+	prog, err := s.forms.GetFormProgress(ctx, id)
+	if err != nil {
+		return nil, form.Progress{}, err
+	}
+	return f, prog, nil
+}
+
+// UpdateFormInput 更新表单基础配置输入。
+type UpdateFormInput struct {
+	Title                    *string
+	Description              *string
+	Status                   *form.FormStatus
+	RequireRectificationNote *bool
+	// Passcode 为 nil 表示不修改；为空字符串表示清除口令；非空表示设置新口令（4-16 字符）
+	Passcode *string
+}
+
+func (s *Service) UpdateForm(ctx context.Context, id uuid.UUID, in UpdateFormInput) (*form.Form, error) {
+	f, err := s.forms.GetFormByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if in.Title != nil {
+		trimmed := strings.TrimSpace(*in.Title)
+		if trimmed == "" {
+			return nil, shared.Validation("表单标题不能为空")
+		}
+		f.Title = trimmed
+	}
+	if in.Description != nil {
+		f.Description = strings.TrimSpace(*in.Description)
+	}
+	if in.Status != nil {
+		if !form.ValidFormStatus(*in.Status) {
+			return nil, shared.Validation("无效的表单状态")
+		}
+		f.Status = *in.Status
+	}
+	if in.RequireRectificationNote != nil {
+		f.RequireRectificationNote = *in.RequireRectificationNote
+	}
+	if in.Passcode != nil {
+		hash, err := hashOptionalPasscode(*in.Passcode)
+		if err != nil {
+			return nil, err
+		}
+		f.PasscodeHash = hash
+	}
+	f.UpdatedAt = time.Now().UTC()
+	if err := s.forms.UpdateForm(ctx, f); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// RotateShareLink 重置表单的 Share Link 令牌，使旧链接立即失效。
+func (s *Service) RotateShareLink(ctx context.Context, id uuid.UUID) (*form.Form, error) {
+	f, err := s.forms.GetFormByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	token, err := shared.NewHighEntropyToken(24)
+	if err != nil {
+		return nil, shared.Internal("生成新分享令牌失败", err)
+	}
+	f.ShareToken = token
+	f.UpdatedAt = time.Now().UTC()
+	if err := s.forms.UpdateForm(ctx, f); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+func (s *Service) DeleteForm(ctx context.Context, id uuid.UUID) error {
+	return s.forms.DeleteForm(ctx, id)
+}
+
+// ============================================================
+// Assignee 名单管理
+// ============================================================
+
+func (s *Service) ListAssignees(ctx context.Context, formID uuid.UUID) ([]*form.Assignee, error) {
+	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
+		return nil, err
+	}
+	return s.forms.ListAssignees(ctx, formID)
+}
+
+func (s *Service) CreateAssignee(ctx context.Context, formID uuid.UUID, name, label string) (*form.Assignee, error) {
+	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
+		return nil, err
+	}
+	name = strings.TrimSpace(name)
+	label = strings.TrimSpace(label)
+	if name == "" {
+		return nil, shared.Validation("责任人姓名不能为空")
+	}
+	a := &form.Assignee{
+		ID:        uuid.New(),
+		FormID:    formID,
+		Name:      name,
+		Label:     label,
+		CreatedAt: time.Now().UTC(),
+	}
+	created, skipped, err := s.forms.CreateAssigneesBatch(ctx, formID, []form.Assignee{*a})
+	if err != nil {
+		return nil, err
+	}
+	if skipped > 0 || len(created) == 0 {
+		return nil, shared.Conflict("该表单内已存在相同姓名与标签的责任人，请补充区分标签")
+	}
+	return created[0], nil
+}
+
+// BatchPasteAssignees 解析多行粘贴文本并批量导入责任人，支持「姓名」「姓名,标签」「姓名\t标签」「姓名（标签）」。
+func (s *Service) BatchPasteAssignees(ctx context.Context, formID uuid.UUID, rawText string) ([]*form.Assignee, int, error) {
+	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
+		return nil, 0, err
+	}
+	items := ParseAssigneeLines(rawText)
+	if len(items) == 0 {
+		return nil, 0, shared.Validation("请至少输入一位有效的责任人姓名")
+	}
+	return s.forms.CreateAssigneesBatch(ctx, formID, items)
+}
+
+// CopyAssigneesFromForm 从历史表单一键复制责任人名单到当前表单（已存在则自动跳过）。
+func (s *Service) CopyAssigneesFromForm(ctx context.Context, targetFormID, sourceFormID uuid.UUID) ([]*form.Assignee, int, error) {
+	if targetFormID == sourceFormID {
+		return nil, 0, shared.Validation("不能从当前表单自身复制名单")
+	}
+	if _, err := s.forms.GetFormByID(ctx, targetFormID); err != nil {
+		return nil, 0, err
+	}
+	if _, err := s.forms.GetFormByID(ctx, sourceFormID); err != nil {
+		return nil, 0, err
+	}
+	sourceList, err := s.forms.ListAssignees(ctx, sourceFormID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(sourceList) == 0 {
+		return []*form.Assignee{}, 0, nil
+	}
+	items := make([]form.Assignee, 0, len(sourceList))
+	for _, a := range sourceList {
+		items = append(items, form.Assignee{Name: a.Name, Label: a.Label})
+	}
+	return s.forms.CreateAssigneesBatch(ctx, targetFormID, items)
+}
+
+func (s *Service) UpdateAssignee(ctx context.Context, formID, assigneeID uuid.UUID, name, label string) (*form.Assignee, error) {
+	a, err := s.forms.GetAssigneeByID(ctx, formID, assigneeID)
+	if err != nil {
+		return nil, err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, shared.Validation("责任人姓名不能为空")
+	}
+	a.Name = name
+	a.Label = strings.TrimSpace(label)
+	if err := s.forms.UpdateAssignee(ctx, a); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (s *Service) DeleteAssignee(ctx context.Context, formID, assigneeID uuid.UUID, force bool) error {
+	if !force {
+		cnt, err := s.forms.CountAssigneeIssues(ctx, formID, assigneeID)
+		if err != nil {
+			return err
+		}
+		if cnt > 0 {
+			return shared.Conflict("该责任人名下存在问题项，请确认强制删除或先转移问题")
+		}
+	}
+	return s.forms.DeleteAssignee(ctx, formID, assigneeID)
+}
+
+func (s *Service) ListAssigneeProgress(ctx context.Context, formID uuid.UUID) (form.Progress, []*form.AssigneeProgress, error) {
+	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
+		return form.Progress{}, nil, err
+	}
+	overall, err := s.forms.GetFormProgress(ctx, formID)
+	if err != nil {
+		return form.Progress{}, nil, err
+	}
+	list, err := s.forms.ListAssigneeProgress(ctx, formID)
+	if err != nil {
+		return form.Progress{}, nil, err
+	}
+	return overall, list, nil
+}
+
+// ============================================================
+// Issue 管理与退回重改
+// ============================================================
+
+// CreateIssueInput 创建问题项输入；支持指定已有 AssigneeID 或直接内联建新责任人。
+type CreateIssueInput struct {
+	AssigneeID       *uuid.UUID
+	NewAssigneeName  string
+	NewAssigneeLabel string
+	Description      string
+	PhotoIDs         []uuid.UUID
+}
+
+func (s *Service) CreateIssue(ctx context.Context, formID uuid.UUID, in CreateIssueInput) (*form.Issue, error) {
+	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
+		return nil, err
+	}
+	desc := strings.TrimSpace(in.Description)
+	if err := form.ValidateIssueContent(desc, len(in.PhotoIDs)); err != nil {
+		return nil, err
+	}
+	if err := s.media.VerifyBelongsToForm(ctx, formID, in.PhotoIDs); err != nil {
+		return nil, err
+	}
+
+	var assigneeID uuid.UUID
+	if in.AssigneeID != nil && *in.AssigneeID != uuid.Nil {
+		a, err := s.forms.GetAssigneeByID(ctx, formID, *in.AssigneeID)
+		if err != nil {
+			return nil, err
+		}
+		assigneeID = a.ID
+	} else if strings.TrimSpace(in.NewAssigneeName) != "" {
+		a, err := s.CreateAssignee(ctx, formID, in.NewAssigneeName, in.NewAssigneeLabel)
+		if err != nil {
+			// 若内联新建撞到同名同标签，直接复用该责任人，方便手机现场连续录问题
+			if existing, lookupErr := s.findAssigneeByNameLabel(ctx, formID, in.NewAssigneeName, in.NewAssigneeLabel); lookupErr == nil && existing != nil {
+				assigneeID = existing.ID
+			} else {
+				return nil, err
+			}
+		} else {
+			assigneeID = a.ID
+		}
+	} else {
+		return nil, shared.Validation("请选择责任人或填写新责任人姓名")
+	}
+
+	now := time.Now().UTC()
+	issue := &form.Issue{
+		ID:          uuid.New(),
+		FormID:      formID,
+		AssigneeID:  assigneeID,
+		Description: desc,
+		Status:      form.IssueStatusPending,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := s.forms.CreateIssue(ctx, issue, in.PhotoIDs); err != nil {
+		return nil, err
+	}
+	return s.forms.GetIssueByID(ctx, formID, issue.ID)
+}
+
+func (s *Service) ListIssues(ctx context.Context, formID uuid.UUID, filter form.IssueListFilter) ([]*form.Issue, error) {
+	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
+		return nil, err
+	}
+	return s.forms.ListIssues(ctx, formID, filter)
+}
+
+// UpdateIssueInput 更新问题项输入。
+type UpdateIssueInput struct {
+	AssigneeID  uuid.UUID
+	Description string
+	PhotoIDs    []uuid.UUID
+}
+
+func (s *Service) UpdateIssue(ctx context.Context, formID, issueID uuid.UUID, in UpdateIssueInput) (*form.Issue, error) {
+	iss, err := s.forms.GetIssueByID(ctx, formID, issueID)
+	if err != nil {
+		return nil, err
+	}
+	desc := strings.TrimSpace(in.Description)
+	if err := form.ValidateIssueContent(desc, len(in.PhotoIDs)); err != nil {
+		return nil, err
+	}
+	if in.AssigneeID != uuid.Nil && in.AssigneeID != iss.AssigneeID {
+		if _, err := s.forms.GetAssigneeByID(ctx, formID, in.AssigneeID); err != nil {
+			return nil, err
+		}
+		iss.AssigneeID = in.AssigneeID
+	}
+	if err := s.media.VerifyBelongsToForm(ctx, formID, in.PhotoIDs); err != nil {
+		return nil, err
+	}
+	iss.Description = desc
+	iss.UpdatedAt = time.Now().UTC()
+	if err := s.forms.UpdateIssue(ctx, iss, in.PhotoIDs); err != nil {
+		return nil, err
+	}
+	return s.forms.GetIssueByID(ctx, formID, issueID)
+}
+
+func (s *Service) DeleteIssue(ctx context.Context, formID, issueID uuid.UUID) error {
+	return s.forms.DeleteIssue(ctx, formID, issueID)
+}
+
+// RejectIssue 管理员将已整改问题退回重改，保留原整改照片并记录可选退回原因。
+func (s *Service) RejectIssue(ctx context.Context, formID, issueID uuid.UUID, reason string) (*form.Issue, error) {
+	return s.forms.RejectRectification(ctx, formID, issueID, strings.TrimSpace(reason), time.Now().UTC())
+}
+
+func (s *Service) findAssigneeByNameLabel(ctx context.Context, formID uuid.UUID, name, label string) (*form.Assignee, error) {
+	list, err := s.forms.ListAssignees(ctx, formID)
+	if err != nil {
+		return nil, err
+	}
+	name = strings.TrimSpace(name)
+	label = strings.TrimSpace(label)
+	for _, a := range list {
+		if a.Name == name && a.Label == label {
+			return a, nil
+		}
+	}
+	return nil, nil
+}
+
+// ParseAssigneeLines 解析多行粘贴的责任人名单。
+func ParseAssigneeLines(raw string) []form.Assignee {
+	var items []form.Assignee
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var name, label string
+		switch {
+		case strings.Contains(line, "\t"):
+			parts := strings.SplitN(line, "\t", 2)
+			name, label = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		case strings.Contains(line, ","):
+			parts := strings.SplitN(line, ",", 2)
+			name, label = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		case strings.Contains(line, "，"):
+			parts := strings.SplitN(line, "，", 2)
+			name, label = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		case strings.Contains(line, "（") && strings.HasSuffix(line, "）"):
+			idx := strings.Index(line, "（")
+			name = strings.TrimSpace(line[:idx])
+			label = strings.TrimSpace(strings.TrimSuffix(line[idx+len("（"):], "）"))
+		case strings.Contains(line, "(") && strings.HasSuffix(line, ")"):
+			idx := strings.Index(line, "(")
+			name = strings.TrimSpace(line[:idx])
+			label = strings.TrimSpace(strings.TrimSuffix(line[idx+1:], ")"))
+		default:
+			name = line
+		}
+		if name != "" {
+			items = append(items, form.Assignee{Name: name, Label: label})
+		}
+	}
+	return items
+}
+
+func hashOptionalPasscode(passcode string) (string, error) {
+	trimmed := strings.TrimSpace(passcode)
+	if trimmed == "" {
+		return "", nil
+	}
+	if len([]rune(trimmed)) < 4 || len([]rune(trimmed)) > 16 {
+		return "", shared.Validation("访问口令长度应为 4 至 16 位")
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(trimmed), bcrypt.DefaultCost)
+	if err != nil {
+		return "", shared.Internal("加密访问口令失败", err)
+	}
+	return string(hash), nil
+}

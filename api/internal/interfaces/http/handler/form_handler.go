@@ -1,0 +1,569 @@
+package handler
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-playground/validator/v10"
+	"github.com/google/uuid"
+
+	appform "litegrid-api/internal/application/form"
+	appmedia "litegrid-api/internal/application/media"
+	"litegrid-api/internal/domain/form"
+	"litegrid-api/internal/domain/media"
+	"litegrid-api/internal/domain/shared"
+	"litegrid-api/internal/interfaces/http/response"
+	"litegrid-api/internal/middleware"
+)
+
+// FormHandler 处理后台 Form、Assignee、Issue、Progress 与管理员图片接口。
+type FormHandler struct {
+	formSvc  *appform.Service
+	mediaSvc *appmedia.Service
+	validate *validator.Validate
+}
+
+func NewFormHandler(formSvc *appform.Service, mediaSvc *appmedia.Service) *FormHandler {
+	return &FormHandler{
+		formSvc:  formSvc,
+		mediaSvc: mediaSvc,
+		validate: validator.New(),
+	}
+}
+
+func adminMediaPrefix(formID uuid.UUID) string {
+	return fmt.Sprintf("/api/v1/admin/forms/%s/media", formID.String())
+}
+
+// ============================================================
+// Form CRUD
+// ============================================================
+
+func (h *FormHandler) ListForms(w http.ResponseWriter, r *http.Request) {
+	statusParam := form.FormStatus(r.URL.Query().Get("status"))
+	if statusParam != "" && !form.ValidFormStatus(statusParam) {
+		response.RespondError(w, r, shared.Validation("无效的状态筛选值"))
+		return
+	}
+	summaries, err := h.formSvc.ListForms(r.Context(), form.FormListFilter{
+		Query:  r.URL.Query().Get("q"),
+		Status: statusParam,
+	})
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	items := make([]FormSummaryDTO, 0, len(summaries))
+	for _, s := range summaries {
+		items = append(items, ToFormSummaryDTO(s))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type createFormRequest struct {
+	Title                    string `json:"title" validate:"required,max=120"`
+	Description              string `json:"description" validate:"max=2000"`
+	Status                   string `json:"status" validate:"omitempty,oneof=draft open closed"`
+	RequireRectificationNote bool   `json:"require_rectification_note"`
+	Passcode                 string `json:"passcode" validate:"max=16"`
+}
+
+func (h *FormHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
+	var req createFormRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	actor := middleware.CurrentAdmin(r.Context())
+	f, err := h.formSvc.CreateForm(r.Context(), appform.CreateFormInput{
+		Title:                    req.Title,
+		Description:              req.Description,
+		Status:                   form.FormStatus(req.Status),
+		RequireRectificationNote: req.RequireRectificationNote,
+		Passcode:                 req.Passcode,
+		CreatedBy:                actor.ID,
+	})
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusCreated, ToFormDTO(f))
+}
+
+func (h *FormHandler) GetForm(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	f, prog, err := h.formSvc.GetForm(r.Context(), formID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{
+		"form":     ToFormDTO(f),
+		"progress": ToProgressDTO(prog),
+	})
+}
+
+type updateFormRequest struct {
+	Title                    *string `json:"title" validate:"omitempty,max=120"`
+	Description              *string `json:"description" validate:"omitempty,max=2000"`
+	Status                   *string `json:"status" validate:"omitempty,oneof=draft open closed"`
+	RequireRectificationNote *bool   `json:"require_rectification_note"`
+	Passcode                 *string `json:"passcode" validate:"omitempty,max=16"`
+}
+
+func (h *FormHandler) UpdateForm(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req updateFormRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var st *form.FormStatus
+	if req.Status != nil {
+		v := form.FormStatus(*req.Status)
+		st = &v
+	}
+	f, err := h.formSvc.UpdateForm(r.Context(), formID, appform.UpdateFormInput{
+		Title:                    req.Title,
+		Description:              req.Description,
+		Status:                   st,
+		RequireRectificationNote: req.RequireRectificationNote,
+		Passcode:                 req.Passcode,
+	})
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToFormDTO(f))
+}
+
+func (h *FormHandler) RotateShareLink(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	f, err := h.formSvc.RotateShareLink(r.Context(), formID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToFormDTO(f))
+}
+
+func (h *FormHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	if err := h.formSvc.DeleteForm(r.Context(), formID); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ============================================================
+// Assignee 名单与 Progress 进度
+// ============================================================
+
+func (h *FormHandler) ListAssignees(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	list, err := h.formSvc.ListAssignees(r.Context(), formID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	items := make([]AssigneeDTO, 0, len(list))
+	for _, a := range list {
+		items = append(items, ToAssigneeDTO(a))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type assigneeRequest struct {
+	Name  string `json:"name" validate:"required,max=64"`
+	Label string `json:"label" validate:"max=64"`
+}
+
+func (h *FormHandler) CreateAssignee(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req assigneeRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	a, err := h.formSvc.CreateAssignee(r.Context(), formID, req.Name, req.Label)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusCreated, ToAssigneeDTO(a))
+}
+
+type batchAssigneesRequest struct {
+	RawText string `json:"raw_text" validate:"required"`
+}
+
+func (h *FormHandler) BatchPasteAssignees(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req batchAssigneesRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	created, skipped, err := h.formSvc.BatchPasteAssignees(r.Context(), formID, req.RawText)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	dtos := make([]AssigneeDTO, 0, len(created))
+	for _, a := range created {
+		dtos = append(dtos, ToAssigneeDTO(a))
+	}
+	response.WriteJSON(w, http.StatusCreated, map[string]any{"created": dtos, "skipped": skipped})
+}
+
+type copyAssigneesRequest struct {
+	SourceFormID string `json:"source_form_id" validate:"required,uuid"`
+}
+
+func (h *FormHandler) CopyAssignees(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req copyAssigneesRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	srcID, err := uuid.Parse(req.SourceFormID)
+	if err != nil {
+		response.RespondError(w, r, shared.BadRequest("无效的来源表单 ID"))
+		return
+	}
+	created, skipped, err := h.formSvc.CopyAssigneesFromForm(r.Context(), formID, srcID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	dtos := make([]AssigneeDTO, 0, len(created))
+	for _, a := range created {
+		dtos = append(dtos, ToAssigneeDTO(a))
+	}
+	response.WriteJSON(w, http.StatusCreated, map[string]any{"created": dtos, "skipped": skipped})
+}
+
+func (h *FormHandler) UpdateAssignee(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	assigneeID, err := parseUUIDParam(r, "assigneeId", "责任人 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req assigneeRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	a, err := h.formSvc.UpdateAssignee(r.Context(), formID, assigneeID, req.Name, req.Label)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToAssigneeDTO(a))
+}
+
+func (h *FormHandler) DeleteAssignee(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	assigneeID, err := parseUUIDParam(r, "assigneeId", "责任人 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	force := r.URL.Query().Get("force") == "true"
+	if err := h.formSvc.DeleteAssignee(r.Context(), formID, assigneeID, force); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *FormHandler) GetProgress(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	overall, list, err := h.formSvc.ListAssigneeProgress(r.Context(), formID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	items := make([]AssigneeProgressDTO, 0, len(list))
+	for _, ap := range list {
+		items = append(items, ToAssigneeProgressDTO(ap))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{
+		"overall":   ToProgressDTO(overall),
+		"assignees": items,
+	})
+}
+
+// ============================================================
+// Issue 管理与退回重改
+// ============================================================
+
+func (h *FormHandler) ListIssues(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var assigneeID *uuid.UUID
+	if raw := r.URL.Query().Get("assignee_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			response.RespondError(w, r, shared.BadRequest("无效的责任人筛选 ID"))
+			return
+		}
+		assigneeID = &id
+	}
+	statusParam := form.IssueStatus(r.URL.Query().Get("status"))
+	if statusParam != "" && !form.ValidIssueStatus(statusParam) {
+		response.RespondError(w, r, shared.Validation("无效的问题状态筛选"))
+		return
+	}
+	issues, err := h.formSvc.ListIssues(r.Context(), formID, form.IssueListFilter{
+		AssigneeID: assigneeID,
+		Status:     statusParam,
+		Query:      r.URL.Query().Get("q"),
+	})
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	prefix := adminMediaPrefix(formID)
+	items := make([]IssueDTO, 0, len(issues))
+	for _, iss := range issues {
+		items = append(items, ToIssueDTO(iss, prefix))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type createIssueRequest struct {
+	AssigneeID       *uuid.UUID  `json:"assignee_id"`
+	NewAssigneeName  string      `json:"new_assignee_name" validate:"max=64"`
+	NewAssigneeLabel string      `json:"new_assignee_label" validate:"max=64"`
+	Description      string      `json:"description" validate:"max=2000"`
+	PhotoIDs         []uuid.UUID `json:"photo_ids" validate:"max=9"`
+}
+
+func (h *FormHandler) CreateIssue(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req createIssueRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	iss, err := h.formSvc.CreateIssue(r.Context(), formID, appform.CreateIssueInput{
+		AssigneeID:       req.AssigneeID,
+		NewAssigneeName:  req.NewAssigneeName,
+		NewAssigneeLabel: req.NewAssigneeLabel,
+		Description:      req.Description,
+		PhotoIDs:         req.PhotoIDs,
+	})
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusCreated, ToIssueDTO(iss, adminMediaPrefix(formID)))
+}
+
+type updateIssueRequest struct {
+	AssigneeID  uuid.UUID   `json:"assignee_id"`
+	Description string      `json:"description" validate:"max=2000"`
+	PhotoIDs    []uuid.UUID `json:"photo_ids" validate:"max=9"`
+}
+
+func (h *FormHandler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	issueID, err := parseUUIDParam(r, "issueId", "问题 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req updateIssueRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	iss, err := h.formSvc.UpdateIssue(r.Context(), formID, issueID, appform.UpdateIssueInput{
+		AssigneeID:  req.AssigneeID,
+		Description: req.Description,
+		PhotoIDs:    req.PhotoIDs,
+	})
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToIssueDTO(iss, adminMediaPrefix(formID)))
+}
+
+func (h *FormHandler) DeleteIssue(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	issueID, err := parseUUIDParam(r, "issueId", "问题 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	if err := h.formSvc.DeleteIssue(r.Context(), formID, issueID); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type rejectIssueRequest struct {
+	Reason string `json:"reason" validate:"max=500"`
+}
+
+func (h *FormHandler) RejectIssue(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	issueID, err := parseUUIDParam(r, "issueId", "问题 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req rejectIssueRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	iss, err := h.formSvc.RejectIssue(r.Context(), formID, issueID, req.Reason)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToIssueDTO(iss, adminMediaPrefix(formID)))
+}
+
+// ============================================================
+// 管理员图片上传与受控读取
+// ============================================================
+
+func (h *FormHandler) UploadMedia(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	if _, _, err := h.formSvc.GetForm(r.Context(), formID); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	mf, err := handleMultipartUpload(r, h.mediaSvc, formID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusCreated, ToMediaDTO(mf, adminMediaPrefix(formID)))
+}
+
+func (h *FormHandler) ServeMedia(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	mediaID, err := parseUUIDParam(r, "mediaId", "图片 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	serveFormMedia(w, r, h.mediaSvc, formID, mediaID)
+}
+
+func parseUUIDParam(r *http.Request, param, label string) (uuid.UUID, error) {
+	id, err := uuid.Parse(chi.URLParam(r, param))
+	if err != nil {
+		return uuid.Nil, shared.BadRequest("无效的" + label)
+	}
+	return id, nil
+}
+
+func handleMultipartUpload(r *http.Request, mediaSvc *appmedia.Service, formID uuid.UUID) (*media.MediaFile, error) {
+	if err := r.ParseMultipartForm(24 << 20); err != nil {
+		return nil, shared.BadRequest("解析上传表单失败")
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		return nil, shared.Validation("请选择要上传的图片文件")
+	}
+	defer func() { _ = file.Close() }()
+	return mediaSvc.UploadImage(r.Context(), formID, header.Filename, file)
+}
+
+func serveFormMedia(w http.ResponseWriter, r *http.Request, mediaSvc *appmedia.Service, formID, mediaID uuid.UUID) {
+	thumb := r.URL.Query().Get("variant") == "thumb"
+	mf, rc, err := mediaSvc.OpenForForm(r.Context(), formID, mediaID, thumb)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	defer func() { _ = rc.Close() }()
+
+	w.Header().Set("Content-Type", mf.MimeType)
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, rc)
+}
