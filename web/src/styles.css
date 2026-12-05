@@ -13,6 +13,39 @@
 		background-color: #f4f5f7;
 		color: #111827;
 	}
+
+	th {
+		white-space: nowrap;
+	}
+}
+
+/* HeroUI v3 中文 CJK 排版修正：
+ * HeroUI 默认假设英文单词不会在字符间断行，中文逐字可断行会导致 Tabs/Chip/Select/Table 出现竖排折行。
+ */
+@layer components {
+	.tabs__list-container {
+		max-width: 100%;
+	}
+
+	.tabs__tab {
+		white-space: nowrap;
+		flex-shrink: 0;
+		gap: 0.375rem;
+	}
+
+	.tabs[data-orientation="horizontal"] .tabs__tab {
+		width: auto;
+	}
+
+	.chip {
+		white-space: nowrap;
+	}
+
+	.select__value {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
 }
 
 /* 移动端底部安全区适配 */
