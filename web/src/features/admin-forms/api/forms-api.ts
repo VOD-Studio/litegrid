@@ -241,6 +241,30 @@ export function useCreateIssue(formId: string) {
 	});
 }
 
+export function useCreateIssuesBatch(formId: string) {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (body: {
+			target_scope: "all" | "selected";
+			assignee_ids?: string[];
+			new_assignee_name?: string;
+			new_assignee_label?: string;
+			issues: Array<{ description: string; photo_ids: string[] }>;
+		}) =>
+			apiRequest<{ created_count: number; assignee_count: number; issue_count: number }>(
+				`/api/v1/admin/forms/${formId}/issues/batch`,
+				{
+					method: "POST",
+					body: JSON.stringify(body),
+				},
+			),
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: ["admin", "forms", formId] });
+			void qc.invalidateQueries({ queryKey: formKeys.all });
+		},
+	});
+}
+
 export function useUpdateIssue(formId: string) {
 	const qc = useQueryClient();
 	return useMutation({

@@ -13,6 +13,14 @@ if (typeof globalThis.CSS === "undefined") {
 	globalThis.CSS.escape = (v: string) => v.replace(/([^\w-])/g, "\\$1");
 }
 
+if (typeof globalThis.ResizeObserver === "undefined") {
+	globalThis.ResizeObserver = class ResizeObserver {
+		observe() {}
+		unobserve() {}
+		disconnect() {}
+	};
+}
+
 afterEach(() => {
 	cleanup();
 });
