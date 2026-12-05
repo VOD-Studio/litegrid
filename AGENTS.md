@@ -4,8 +4,8 @@
 
 ## 架构与代码边界
 
-- **后端**：Go、Chi、PostgreSQL（按需接入 Redis），请求校验使用 `go-playground/validator/v10`。
-- **前端**：React 19、Vite、TanStack 全家桶（Router / Query / Form / Table）、HeroUI、Zod、Tailwind CSS、Zustand、Biome。前端只用 `pnpm`，不用 npm 或 yarn。
+- **后端**：Go、Chi、PostgreSQL（v1 不引入 Redis，见 ADR-0003），请求校验使用 `go-playground/validator/v10`。
+- **前端**：纯 SPA（不上 SSR，见 ADR-0003），React 19、Vite、TanStack 全家桶（Router / Query / Form / Table）、HeroUI、Zod、Tailwind CSS、Zustand、Biome。前端只用 `pnpm`，不用 npm 或 yarn。
 
 ### 架构耦合约束
 

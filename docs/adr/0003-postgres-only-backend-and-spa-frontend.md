@@ -1,0 +1,3 @@
+# 0003: PostgreSQL-only backend and pure SPA frontend (no Redis or SSR in v1)
+
+Although `litegrid` follows `violet`'s DDD backend and FSD frontend architecture, v1 intentionally omits Redis and `@tanstack/react-start` SSR: the backend runs on Go + Chi + PostgreSQL only (using DB-backed sessions/export jobs and in-process rate limiting), and the frontend is a pure Vite + React 19 + TanStack Router SPA. Because `litegrid` has no public SEO storefront and targets lightweight self-hosted deployment, this removes both Redis and a Node SSR runtime from operations while leaving clean adapter/router boundaries if multi-instance scaling is ever needed.
