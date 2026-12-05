@@ -1,4 +1,4 @@
-.PHONY: help dev dev-db dev-db-down api-dev api-migrate api-test api-lint web-dev web-lint web-typecheck web-test web-build
+.PHONY: help dev dev-db dev-db-down api-dev api-migrate api-seed api-test api-lint web-dev web-lint web-typecheck web-test web-build
 
 DATABASE_URL ?= postgres://litegrid:litegrid@127.0.0.1:5433/litegrid?sslmode=disable
 TEST_DATABASE_URL ?= postgres://litegrid:litegrid@127.0.0.1:5433/litegrid_test?sslmode=disable
@@ -19,6 +19,9 @@ dev-db-down: ## 停止本地开发 PostgreSQL
 
 api-migrate: ## 执行后端数据库迁移
 	cd api && DATABASE_URL="$(DATABASE_URL)" go run ./cmd/migrate
+
+api-seed: ## 写入示范整改表单、责任人与模拟整改数据
+	cd api && DATABASE_URL="$(DATABASE_URL)" go run ./cmd/seed
 
 api-dev: ## 启动后端 API 服务（默认 :8080）
 	cd api && DATABASE_URL="$(DATABASE_URL)" go run ./cmd/server
