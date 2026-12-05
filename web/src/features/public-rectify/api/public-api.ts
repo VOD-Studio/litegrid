@@ -68,9 +68,40 @@ export function usePublicAssigneeIssues(
 export function useSubmitRectifications(token: string, assigneeId: string) {
 	const qc = useQueryClient();
 	return useMutation({
-		mutationFn: (items: Array<{ issue_id: string; note: string; photo_ids: string[] }>) =>
+		mutationFn: (
+			items: Array<{
+				issue_id: string;
+				description?: string;
+				original_photo_ids?: string[];
+				note: string;
+				photo_ids: string[];
+			}>,
+		) =>
 			apiRequest<{ issues: IssueDTO[] }>(
 				`/api/v1/public/forms/${token}/assignees/${assigneeId}/rectifications`,
+				{ method: "POST", body: JSON.stringify({ items }) },
+			),
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: publicKeys.issues(token, assigneeId) });
+			void qc.invalidateQueries({ queryKey: publicKeys.assignees(token) });
+		},
+	});
+}
+
+/** 责任人自主新增并提交 1 条或多条整改项（self_report 模式 C4）。 */
+export function useCreateSelfReportSubmissions(token: string, assigneeId: string) {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (
+			items: Array<{
+				description: string;
+				original_photo_ids: string[];
+				rectification_photo_ids: string[];
+				note: string;
+			}>,
+		) =>
+			apiRequest<{ issues: IssueDTO[] }>(
+				`/api/v1/public/forms/${token}/assignees/${assigneeId}/submissions`,
 				{ method: "POST", body: JSON.stringify({ items }) },
 			),
 		onSuccess: () => {
