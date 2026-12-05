@@ -56,7 +56,9 @@
 }
 
 .lg-admin-rail__btn {
-	transition: background-color 160ms ease-out, color 160ms ease-out;
+	transition:
+		background-color 160ms ease-out,
+		color 160ms ease-out;
 }
 
 .lg-admin-rail__btn:hover {

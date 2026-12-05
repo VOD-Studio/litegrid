@@ -80,9 +80,14 @@ function AdminAccountsPage() {
 
 	return (
 		<PageShell
+			title="管理员账号"
 			description="所有管理员共享后台表单与导出工作台；禁用账号将立即使其现有会话失效。"
 			action={
-				<Button size="sm" variant="primary" onPress={() => setCreateOpen(true)}>
+				<Button
+					size="sm"
+					onPress={() => setCreateOpen(true)}
+					className="bg-zinc-900 text-white hover:bg-zinc-800"
+				>
 					<Plus className="size-4" />
 					新建管理员
 				</Button>

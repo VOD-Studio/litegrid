@@ -1,14 +1,12 @@
 import type { FormStatus, IssueStatus, ProgressState } from "@entities/form/model/types";
 import { cn } from "@shared/lib/cn";
 
-const FORM_STATUS_META: Record<
-	FormStatus,
-	{ label: string; dotClass: string; textClass: string }
-> = {
-	draft: { label: "草稿", dotClass: "bg-zinc-400", textClass: "text-zinc-600" },
-	open: { label: "收集中", dotClass: "bg-emerald-500", textClass: "text-emerald-700" },
-	closed: { label: "已关闭", dotClass: "bg-zinc-400", textClass: "text-zinc-500" },
-};
+const FORM_STATUS_META: Record<FormStatus, { label: string; dotClass: string; textClass: string }> =
+	{
+		draft: { label: "草稿", dotClass: "bg-zinc-400", textClass: "text-zinc-600" },
+		open: { label: "收集中", dotClass: "bg-emerald-500", textClass: "text-emerald-700" },
+		closed: { label: "已关闭", dotClass: "bg-zinc-400", textClass: "text-zinc-500" },
+	};
 
 const ISSUE_STATUS_META: Record<
 	IssueStatus,

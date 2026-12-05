@@ -19,6 +19,8 @@ export function AdminHeaderActionSlotProvider({
 }
 
 export interface PageShellProps {
+	/** 页面标题 */
+	title?: string;
 	/** 副标题描述 */
 	description?: string;
 	/** 标题区右侧主操作按钮 */
@@ -31,13 +33,13 @@ export interface PageShellProps {
 
 /**
  * 后台页面统一内容壳（参考 violet PageShell）：
- * 统一副标题、顶栏 Portal 操作对齐、sticky 工具栏与内部独立滚动区。
+ * 统一标题、副标题、顶栏 Portal 操作对齐、sticky 工具栏与内部独立滚动区。
  */
-export function PageShell({ description, action, sticky, children }: PageShellProps) {
+export function PageShell({ title, description, action, sticky, children }: PageShellProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const [scrolled, setScrolled] = useState(false);
 	const headerSlot = useContext(AdminHeaderActionSlotContext);
-	const portalAction = Boolean(action && headerSlot && !description);
+	const portalAction = Boolean(action && headerSlot && !description && !title);
 
 	useEffect(() => {
 		const el = scrollRef.current;
@@ -54,15 +56,24 @@ export function PageShell({ description, action, sticky, children }: PageShellPr
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			{portaled}
-			{(description || inlineAction || sticky) && (
+			{(title || description || inlineAction || sticky) && (
 				<div
-					className={`relative z-10 shrink-0 bg-white px-4 pt-2 pb-3 transition-shadow md:px-8 ${
+					className={`relative z-10 shrink-0 bg-white px-5 pt-6 pb-3 transition-shadow md:px-8 ${
 						scrolled ? "border-b border-zinc-200/80 shadow-xs" : ""
 					}`}
 				>
-					{(description || inlineAction) && (
-						<div className="flex flex-col gap-2.5 pb-2 sm:flex-row sm:items-center sm:justify-between">
-							{description && <p className="text-sm text-zinc-500">{description}</p>}
+					{(title || description || inlineAction) && (
+						<div className="flex flex-col gap-2 pb-2 sm:flex-row sm:items-start sm:justify-between">
+							<div className="space-y-1">
+								{title && (
+									<h1 className="text-xl font-semibold tracking-tight text-zinc-950">
+										{title}
+									</h1>
+								)}
+								{description && (
+									<p className="text-xs text-zinc-500">{description}</p>
+								)}
+							</div>
 							{inlineAction && (
 								<div className="flex flex-wrap items-center gap-2 sm:ml-auto">
 									{inlineAction}

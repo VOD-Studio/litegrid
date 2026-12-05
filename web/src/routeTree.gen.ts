@@ -16,6 +16,8 @@ import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAccountsRouteImport } from './routes/admin.accounts'
 import { Route as FTokenRouteImport } from './routes/f.$token'
 import { Route as AdminFormsFormIdRouteImport } from './routes/admin.forms.$formId'
+import { Route as AdminFormsNewRouteImport } from './routes/admin.forms.new'
+import { Route as AdminFormsFormIdSetupRouteImport } from './routes/admin.forms.$formId_.setup'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -52,6 +54,16 @@ const AdminFormsFormIdRoute = AdminFormsFormIdRouteImport.update({
   path: '/forms/$formId',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminFormsNewRoute = AdminFormsNewRouteImport.update({
+  id: '/forms/new',
+  path: '/forms/new',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminFormsFormIdSetupRoute = AdminFormsFormIdSetupRouteImport.update({
+  id: '/forms/$formId_/setup',
+  path: '/forms/$formId/setup',
+  getParentRoute: () => AdminRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -61,6 +73,8 @@ export interface FileRoutesByFullPath {
   '/f/$token': typeof FTokenRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/forms/$formId': typeof AdminFormsFormIdRoute
+  '/admin/forms/new': typeof AdminFormsNewRoute
+  '/admin/forms/$formId/setup': typeof AdminFormsFormIdSetupRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -69,6 +83,8 @@ export interface FileRoutesByTo {
   '/f/$token': typeof FTokenRoute
   '/admin': typeof AdminIndexRoute
   '/admin/forms/$formId': typeof AdminFormsFormIdRoute
+  '/admin/forms/new': typeof AdminFormsNewRoute
+  '/admin/forms/$formId/setup': typeof AdminFormsFormIdSetupRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -79,6 +95,8 @@ export interface FileRoutesById {
   '/f/$token': typeof FTokenRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/forms/$formId': typeof AdminFormsFormIdRoute
+  '/admin/forms/new': typeof AdminFormsNewRoute
+  '/admin/forms/$formId_/setup': typeof AdminFormsFormIdSetupRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -90,6 +108,8 @@ export interface FileRouteTypes {
     | '/f/$token'
     | '/admin/'
     | '/admin/forms/$formId'
+    | '/admin/forms/new'
+    | '/admin/forms/$formId/setup'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -98,6 +118,8 @@ export interface FileRouteTypes {
     | '/f/$token'
     | '/admin'
     | '/admin/forms/$formId'
+    | '/admin/forms/new'
+    | '/admin/forms/$formId/setup'
   id:
     | '__root__'
     | '/'
@@ -107,6 +129,8 @@ export interface FileRouteTypes {
     | '/f/$token'
     | '/admin/'
     | '/admin/forms/$formId'
+    | '/admin/forms/new'
+    | '/admin/forms/$formId_/setup'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -167,6 +191,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminFormsFormIdRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/forms/new': {
+      id: '/admin/forms/new'
+      path: '/forms/new'
+      fullPath: '/admin/forms/new'
+      preLoaderRoute: typeof AdminFormsNewRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/forms/$formId_/setup': {
+      id: '/admin/forms/$formId_/setup'
+      path: '/forms/$formId/setup'
+      fullPath: '/admin/forms/$formId/setup'
+      preLoaderRoute: typeof AdminFormsFormIdSetupRouteImport
+      parentRoute: typeof AdminRoute
+    }
   }
 }
 
@@ -174,12 +212,16 @@ interface AdminRouteChildren {
   AdminAccountsRoute: typeof AdminAccountsRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminFormsFormIdRoute: typeof AdminFormsFormIdRoute
+  AdminFormsNewRoute: typeof AdminFormsNewRoute
+  AdminFormsFormIdSetupRoute: typeof AdminFormsFormIdSetupRoute
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
   AdminAccountsRoute: AdminAccountsRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminFormsFormIdRoute: AdminFormsFormIdRoute,
+  AdminFormsNewRoute: AdminFormsNewRoute,
+  AdminFormsFormIdSetupRoute: AdminFormsFormIdSetupRoute,
 }
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)

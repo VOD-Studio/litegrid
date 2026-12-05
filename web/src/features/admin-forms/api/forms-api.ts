@@ -1,8 +1,9 @@
 import type {
 	AssigneeDTO,
-	AssigneeProgressDTO,
+	CollectionMode,
 	ExportJobDTO,
 	FormDTO,
+	FormProgressOverviewDTO,
 	FormStatus,
 	FormSummaryDTO,
 	IssueDTO,
@@ -52,10 +53,13 @@ export function useCreateForm() {
 	const qc = useQueryClient();
 	return useMutation({
 		mutationFn: (body: {
+			collection_mode?: CollectionMode;
 			title: string;
 			description: string;
 			status: FormStatus;
 			require_rectification_note: boolean;
+			max_items_per_assignee?: number;
+			max_photos_per_field?: number;
 			passcode: string;
 		}) =>
 			apiRequest<FormDTO>("/api/v1/admin/forms", {
@@ -72,10 +76,13 @@ export function useUpdateForm(formId: string) {
 	const qc = useQueryClient();
 	return useMutation({
 		mutationFn: (body: {
+			collection_mode?: CollectionMode;
 			title?: string;
 			description?: string;
 			status?: FormStatus;
 			require_rectification_note?: boolean;
+			max_items_per_assignee?: number;
+			max_photos_per_field?: number;
 			passcode?: string;
 		}) =>
 			apiRequest<FormDTO>(`/api/v1/admin/forms/${formId}`, {
@@ -116,9 +123,7 @@ export function useAdminProgress(formId: string) {
 	return useQuery({
 		queryKey: formKeys.progress(formId),
 		queryFn: () =>
-			apiRequest<{ overall: ProgressDTO; assignees: AssigneeProgressDTO[] }>(
-				`/api/v1/admin/forms/${formId}/progress`,
-			),
+			apiRequest<FormProgressOverviewDTO>(`/api/v1/admin/forms/${formId}/progress`),
 		enabled: Boolean(formId),
 		refetchOnWindowFocus: true,
 		refetchInterval: 30_000,
