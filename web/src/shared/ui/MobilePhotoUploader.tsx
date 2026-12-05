@@ -42,6 +42,8 @@ export interface MobilePhotoUploaderProps {
 	disabled?: boolean;
 	/** 紧凑模式（用于抽屉或窄卡片） */
 	compact?: boolean;
+	/** 方形格子模式（C4 移动端整改单：缩略图与拍照/相册方块同排展示） */
+	squareTiles?: boolean;
 }
 
 /**
@@ -56,6 +58,7 @@ export function MobilePhotoUploader({
 	maxCount = 9,
 	disabled = false,
 	compact = false,
+	squareTiles = false,
 }: MobilePhotoUploaderProps) {
 	const cameraInputRef = useRef<HTMLInputElement>(null);
 	const albumInputRef = useRef<HTMLInputElement>(null);
@@ -172,21 +175,56 @@ export function MobilePhotoUploader({
 		alt: `照片 ${i + 1}`,
 	}));
 
+	const hiddenInputs = canAddMore ? (
+		<>
+			{/* 显式拍照入口：capture="environment" 直拉后置相机 */}
+			<input
+				ref={cameraInputRef}
+				type="file"
+				accept="image/*"
+				capture="environment"
+				className="hidden"
+				aria-label="拍照上传输入"
+				onChange={(e) => {
+					handleFilesSelected(e.target.files);
+					e.target.value = "";
+				}}
+			/>
+			{/* 显式相册入口：不加 capture，兼容 Android 微信多选相册 */}
+			<input
+				ref={albumInputRef}
+				type="file"
+				accept="image/*"
+				multiple
+				className="hidden"
+				aria-label="相册选择输入"
+				onChange={(e) => {
+					handleFilesSelected(e.target.files);
+					e.target.value = "";
+				}}
+			/>
+		</>
+	) : null;
+
 	return (
 		<div className="space-y-2.5">
-			{value.length > 0 && (
+			{hiddenInputs}
+
+			{(value.length > 0 || (squareTiles && canAddMore)) && (
 				<div
 					className={cn(
 						"grid gap-2",
-						compact
-							? "grid-cols-3 sm:grid-cols-4"
-							: "grid-cols-3 sm:grid-cols-4 md:grid-cols-5",
+						squareTiles
+							? "grid-cols-3"
+							: compact
+								? "grid-cols-3 sm:grid-cols-4"
+								: "grid-cols-3 sm:grid-cols-4 md:grid-cols-5",
 					)}
 				>
 					{value.map((item, idx) => (
 						<div
 							key={item.localId}
-							className="group relative aspect-square overflow-hidden rounded-xl border border-border bg-default/40"
+							className="group relative aspect-square overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100"
 						>
 							<button
 								type="button"
@@ -202,7 +240,7 @@ export function MobilePhotoUploader({
 										loading="lazy"
 									/>
 								) : (
-									<div className="flex size-full items-center justify-center text-xs text-muted">
+									<div className="flex size-full items-center justify-center text-xs text-zinc-400">
 										照片 {idx + 1}
 									</div>
 								)}
@@ -242,7 +280,7 @@ export function MobilePhotoUploader({
 								<button
 									type="button"
 									onClick={() => removeItem(item.localId)}
-									className="absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-full bg-black/65 text-white shadow-xs transition hover:bg-danger"
+									className="absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-full bg-black/65 text-white shadow-xs transition hover:bg-rose-600"
 									aria-label={`删除第 ${idx + 1} 张照片`}
 								>
 									<Trash2 className="size-3.5" />
@@ -250,38 +288,32 @@ export function MobilePhotoUploader({
 							)}
 						</div>
 					))}
+
+					{squareTiles && canAddMore && (
+						<>
+							<button
+								type="button"
+								onClick={() => cameraInputRef.current?.click()}
+								className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 text-zinc-600 transition hover:border-zinc-500 hover:bg-zinc-100 active:scale-[0.98]"
+							>
+								<Camera className="size-5 text-zinc-500" />
+								<span className="text-xs font-medium whitespace-nowrap">拍照</span>
+							</button>
+							<button
+								type="button"
+								onClick={() => albumInputRef.current?.click()}
+								className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 text-zinc-600 transition hover:border-zinc-500 hover:bg-zinc-100 active:scale-[0.98]"
+							>
+								<ImagePlus className="size-5 text-zinc-500" />
+								<span className="text-xs font-medium whitespace-nowrap">相册</span>
+							</button>
+						</>
+					)}
 				</div>
 			)}
 
-			{canAddMore && (
+			{!squareTiles && canAddMore && (
 				<div className="space-y-1.5">
-					{/* 显式拍照入口：capture="environment" 直拉后置相机 */}
-					<input
-						ref={cameraInputRef}
-						type="file"
-						accept="image/*"
-						capture="environment"
-						className="hidden"
-						aria-label="拍照上传输入"
-						onChange={(e) => {
-							handleFilesSelected(e.target.files);
-							e.target.value = "";
-						}}
-					/>
-					{/* 显式相册入口：不加 capture，兼容 Android 微信多选相册 */}
-					<input
-						ref={albumInputRef}
-						type="file"
-						accept="image/*"
-						multiple
-						className="hidden"
-						aria-label="相册选择输入"
-						onChange={(e) => {
-							handleFilesSelected(e.target.files);
-							e.target.value = "";
-						}}
-					/>
-
 					<div className="grid grid-cols-2 gap-2.5">
 						<Button
 							variant="secondary"

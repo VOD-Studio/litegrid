@@ -1,6 +1,9 @@
 /** 表单生命周期状态 */
 export type FormStatus = "draft" | "open" | "closed";
 
+/** 表单收集模式：self_report（所有人填同一份表单）或 assigned（先指派问题） */
+export type CollectionMode = "self_report" | "assigned";
+
 /** 问题项整改状态 */
 export type IssueStatus = "pending" | "rectified" | "rejected";
 
@@ -21,10 +24,13 @@ export interface ProgressDTO {
 export interface FormDTO {
 	id: string;
 	kind: "rectification";
+	collection_mode: CollectionMode;
 	title: string;
 	description: string;
 	status: FormStatus;
 	require_rectification_note: boolean;
+	max_items_per_assignee: number;
+	max_photos_per_field: number;
 	share_token: string;
 	has_passcode: boolean;
 	created_by: string;
@@ -35,8 +41,30 @@ export interface FormDTO {
 /** 后台表单列表项（含进度与人数汇总） */
 export interface FormSummaryDTO extends FormDTO {
 	assignee_count: number;
+	submitted_assignee_count: number;
 	progress: ProgressDTO;
 	latest_submitted_at: string | null;
+}
+
+/** 表单最近动态条目 */
+export interface ActivityEventDTO {
+	kind: "submitted" | "rejected";
+	issue_id: string;
+	assignee_id: string;
+	assignee_name: string;
+	assignee_label: string;
+	description: string;
+	reason?: string;
+	occurred_at: string;
+}
+
+/** 后台表单概览进度响应 */
+export interface FormProgressOverviewDTO {
+	overall: ProgressDTO;
+	assignees: AssigneeProgressDTO[];
+	submitted_assignee_count: number;
+	today_submitted_count: number;
+	recent_activity: ActivityEventDTO[];
 }
 
 /** 责任人实体 */
@@ -130,10 +158,13 @@ export interface ExportJobDTO {
 /** 公开分享链接表单元信息 */
 export interface PublicFormMetaDTO {
 	id: string;
+	collection_mode: CollectionMode;
 	title: string;
 	description: string;
 	status: FormStatus;
 	require_rectification_note: boolean;
+	max_items_per_assignee: number;
+	max_photos_per_field: number;
 	requires_passcode: boolean;
 	unlocked: boolean;
 }

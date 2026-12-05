@@ -10,8 +10,9 @@
 		font-family:
 			-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
 			"Segoe UI", Roboto, sans-serif;
-		background-color: #f4f5f7;
-		color: #111827;
+		background-color: #f3f4f6;
+		color: #18181b;
+		-webkit-font-smoothing: antialiased;
 	}
 
 	th {
@@ -46,6 +47,26 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
+}
+
+/* 后台双栏侧栏（参照 violet 深色图标轨 + 浅灰分区面板 + 白色圆角工作区） */
+.lg-admin-rail {
+	background: #18181b;
+	color: rgba(255, 255, 255, 0.62);
+}
+
+.lg-admin-rail__btn {
+	transition: background-color 160ms ease-out, color 160ms ease-out;
+}
+
+.lg-admin-rail__btn:hover {
+	background: rgba(255, 255, 255, 0.08);
+	color: #ffffff;
+}
+
+.lg-admin-rail__btn[data-active="true"] {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
 }
 
 /* 移动端底部安全区适配 */
