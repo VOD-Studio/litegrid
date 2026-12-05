@@ -1,0 +1,50 @@
+{
+	"name": "litegrid-web",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "pnpm generate-routes && vite --port 5173",
+		"generate-routes": "tsr generate",
+		"build": "pnpm generate-routes && vite build",
+		"preview": "vite preview",
+		"typecheck": "pnpm generate-routes && tsc --noEmit",
+		"lint": "biome lint",
+		"format": "biome format --write",
+		"check": "biome check",
+		"test": "pnpm generate-routes && vitest run"
+	},
+	"dependencies": {
+		"@heroui/react": "^3.2.8",
+		"@heroui/styles": "^3.2.8",
+		"@tanstack/react-form": "^1.33.6",
+		"@tanstack/react-query": "^5.108.4",
+		"@tanstack/react-router": "^1.170.46",
+		"@tanstack/react-table": "^8.21.3",
+		"lucide-react": "^1.23.0",
+		"qrcode.react": "^4.2.0",
+		"react": "^19.2.0",
+		"react-aria-components": "^1.22.1",
+		"react-dom": "^19.2.0",
+		"sonner": "^2.0.7",
+		"zod": "^4.6.7",
+		"zustand": "^5.0.14"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.5.2",
+		"@tailwindcss/vite": "^4.1.18",
+		"@tanstack/router-cli": "^1.168.1",
+		"@tanstack/router-plugin": "^1.168.1",
+		"@testing-library/dom": "^10.4.1",
+		"@testing-library/react": "^16.3.0",
+		"@testing-library/user-event": "^14.6.1",
+		"@types/node": "^22.10.2",
+		"@types/react": "^19.2.0",
+		"@types/react-dom": "^19.2.0",
+		"@vitejs/plugin-react": "^6.0.1",
+		"jsdom": "^28.1.0",
+		"tailwindcss": "^4.1.18",
+		"typescript": "^5.9.3",
+		"vite": "^8.0.0",
+		"vitest": "^4.1.5"
+	}
+}

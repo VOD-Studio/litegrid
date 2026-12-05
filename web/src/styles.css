@@ -1,0 +1,21 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+
+@layer base {
+	:root {
+		color-scheme: light;
+	}
+
+	body {
+		font-family:
+			-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+			"Segoe UI", Roboto, sans-serif;
+		background-color: #f4f5f7;
+		color: #111827;
+	}
+}
+
+/* 移动端底部安全区适配 */
+.safe-bottom {
+	padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
