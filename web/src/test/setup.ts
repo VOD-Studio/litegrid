@@ -1,6 +1,18 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
+// JSDOM 缺少 CSS.escape，补齐以兼容 React Aria / HeroUI Modal 焦点与选择器逻辑
+if (typeof globalThis.CSS === "undefined") {
+	Object.defineProperty(globalThis, "CSS", {
+		value: {
+			escape: (v: string) => v.replace(/([^\w-])/g, "\\$1"),
+		},
+		configurable: true,
+	});
+} else if (typeof globalThis.CSS.escape !== "function") {
+	globalThis.CSS.escape = (v: string) => v.replace(/([^\w-])/g, "\\$1");
+}
+
 afterEach(() => {
 	cleanup();
 });
