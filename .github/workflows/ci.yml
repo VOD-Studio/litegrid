@@ -1,0 +1,642 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# PR 按变更侧增量验收且同 PR 新 push 自动取消旧运行；main 全量验收并产出不可变镜像清单。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  runner:
+    name: Pick runner
+    uses: ./.github/workflows/pick-runner.yml
+    secrets: inherit
+
+  changes:
+    name: Detect Changes
+    needs: runner
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 5
+    outputs:
+      api: ${{ steps.scope.outputs.full == 'true' && 'true' || steps.filter.outputs.api }}
+      web: ${{ steps.scope.outputs.full == 'true' && 'true' || steps.filter.outputs.web }}
+      api_image: ${{ (steps.scope.outputs.full == 'true' || steps.filter.outputs.api_image == 'true') && 'true' || 'false' }}
+      web_image: ${{ (steps.scope.outputs.full == 'true' || steps.filter.outputs.web_image == 'true') && 'true' || 'false' }}
+      infrastructure: ${{ steps.scope.outputs.full == 'true' && 'true' || steps.filter.outputs.infrastructure }}
+      publish_images: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Resolve validation scope
+        id: scope
+        env:
+          FULL: ${{ github.event_name != 'pull_request' && 'true' || 'false' }}
+        run: echo "full=$FULL" >> "$GITHUB_OUTPUT"
+
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        if: steps.scope.outputs.full != 'true'
+        id: filter
+        with:
+          initial-fetch-depth: '20'
+          # 保留正向规则 OR，同时让否定排除项生效；默认 some 会把否定规则也当作 OR
+          predicate-quantifier: some-with-excludes
+          filters: |
+            'api':
+              - 'api/**'
+              - '!api/README.md'
+              - '.github/workflows/ci.yml'
+            'api_image':
+              - 'api/Dockerfile'
+              - 'api/.dockerignore'
+              - 'api/go.mod'
+              - 'api/go.sum'
+              - '.github/workflows/ci.yml'
+            'web':
+              - 'web/**'
+              - '!web/README.md'
+              - '.github/workflows/ci.yml'
+              - '.github/actions/setup-web/**'
+            'web_image':
+              - 'web/Dockerfile'
+              - 'web/.dockerignore'
+              - 'web/package.json'
+              - 'web/pnpm-lock.yaml'
+              - 'web/pnpm-workspace.yaml'
+              - '.github/workflows/ci.yml'
+            'infrastructure':
+              - '.github/workflows/**'
+              - '.github/actions/**'
+              - 'scripts/**'
+              - 'deploy/**'
+              - 'docker-compose*.yml'
+              - '.env*.example'
+              - 'Makefile'
+
+  # ============================================================
+  # 后端检查（Go）
+  # ============================================================
+  backend-lint:
+    name: Backend lint
+    needs: [changes, runner]
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: api/go.mod
+          check-latest: true
+          cache-dependency-path: api/go.sum
+
+      - name: Check gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::以下 Go 文件未按 gofmt 格式化:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      # govet 已在 api/.golangci.yml 启用；skip-cache 避免 go.sum 变化引发 staticcheck 误报
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.12.2
+          working-directory: api
+          args: --timeout 5m
+          skip-cache: true
+
+  backend-build:
+    name: Backend build
+    needs: [changes, runner]
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
+
+      - name: Go build
+        run: go build ./...
+
+  backend-test:
+    name: Backend tests
+    needs: [changes, runner]
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: litegrid_ci
+          POSTGRES_PASSWORD: litegrid_ci
+          POSTGRES_DB: litegrid_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=1073741824
+          --health-cmd "pg_isready -U litegrid_ci -d litegrid_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: api/go.mod
+          check-latest: true
+          cache-dependency-path: api/go.sum
+
+      - name: Go unit & router integration tests
+        env:
+          TEST_DATABASE_URL: postgres://litegrid_ci:litegrid_ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/litegrid_test?sslmode=disable
+        run: go test -race -p 1 -count=1 -v ./...
+
+  backend-image:
+    name: Backend image
+    needs: [changes, runner]
+    if: needs.changes.outputs.api == 'true' && needs.changes.outputs.api_image == 'true'
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 20
+    permissions:
+      actions: write   # buildx type=gha 缓存读写；workflow 级仅 contents:read 会将 actions 收为 none
+      contents: read
+      packages: write
+    env:
+      APK_MIRROR: ${{ contains(fromJSON(needs.runner.outputs.labels), 'self-hosted') && 'mirrors.aliyun.com' || 'dl-cdn.alpinelinux.org' }}
+      GOPROXY: ${{ contains(fromJSON(needs.runner.outputs.labels), 'self-hosted') && 'https://goproxy.cn,direct' || 'https://proxy.golang.org,direct' }}
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        if: needs.changes.outputs.publish_images == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build & push API image
+        id: image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ./api
+          platforms: linux/amd64
+          push: ${{ needs.changes.outputs.publish_images == 'true' }}
+          tags: ghcr.io/vod-studio/litegrid-api:sha-${{ github.sha }}
+          build-args: |
+            APK_MIRROR=${{ env.APK_MIRROR }}
+            GOPROXY=${{ env.GOPROXY }}
+          cache-from: type=gha,scope=litegrid-api
+          cache-to: ${{ needs.changes.outputs.publish_images == 'true' && 'type=gha,mode=max,scope=litegrid-api' || '' }}
+
+  backend:
+    name: Backend (Go)
+    needs: [changes, runner, backend-lint, backend-build, backend-test, backend-image]
+    if: ${{ !cancelled() && needs.changes.outputs.api == 'true' }}
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts/ci/check-job-group.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Require backend jobs
+        env:
+          CI_NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 scripts/ci/check-job-group.py --optional backend-image <<< "$CI_NEEDS_JSON"
+
+  # ============================================================
+  # 前端检查（React / TypeScript / pnpm）
+  # ============================================================
+  web-lint:
+    name: Web lint
+    needs: [changes, runner]
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-web
+
+      - name: Biome check
+        run: pnpm check
+
+      - name: Check routeTree.gen.ts is up to date
+        run: |
+          pnpm generate-routes
+          if ! git diff --exit-code -- src/routeTree.gen.ts; then
+            echo "::error::web/src/routeTree.gen.ts 已过期，请运行 pnpm --dir web generate-routes 并提交"
+            exit 1
+          fi
+
+  web-typecheck:
+    name: Web typecheck
+    needs: [changes, runner]
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-web
+
+      - name: TypeScript check
+        run: pnpm typecheck
+
+  web-test:
+    name: Web tests
+    needs: [changes, runner]
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-web
+
+      - name: Vitest
+        run: pnpm test
+
+  web-build:
+    name: Web build
+    needs: [changes, runner]
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-web
+
+      - name: Vite build
+        run: pnpm build
+
+  web-image:
+    name: Web image
+    needs: [changes, runner]
+    if: needs.changes.outputs.web == 'true' && needs.changes.outputs.web_image == 'true'
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 20
+    permissions:
+      actions: write   # buildx type=gha 缓存读写
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        if: needs.changes.outputs.publish_images == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build & push Web image
+        id: image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ./web
+          platforms: linux/amd64
+          push: ${{ needs.changes.outputs.publish_images == 'true' }}
+          tags: ghcr.io/vod-studio/litegrid-web:sha-${{ github.sha }}
+          cache-from: type=gha,scope=litegrid-web
+          cache-to: ${{ needs.changes.outputs.publish_images == 'true' && 'type=gha,mode=max,scope=litegrid-web' || '' }}
+
+  frontend:
+    name: Frontend (React)
+    needs: [changes, runner, web-lint, web-typecheck, web-test, web-build, web-image]
+    if: ${{ !cancelled() && needs.changes.outputs.web == 'true' }}
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts/ci/check-job-group.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Require frontend jobs
+        env:
+          CI_NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 scripts/ci/check-job-group.py --optional web-image <<< "$CI_NEEDS_JSON"
+
+  # ============================================================
+  # 依赖漏洞扫描（仅告警不阻断；工具自身报错时失败）
+  # ============================================================
+  dependency-scan:
+    name: Dependency Scan
+    needs: [changes, runner]
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.web == 'true'
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        if: needs.changes.outputs.api == 'true'
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: api/go.mod
+          check-latest: true
+          cache-dependency-path: api/go.sum
+
+      - name: Install govulncheck
+        if: needs.changes.outputs.api == 'true'
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+
+      - name: govulncheck (Go)
+        if: needs.changes.outputs.api == 'true'
+        working-directory: api
+        run: |
+          set +e
+          output=$(govulncheck ./... 2>&1)
+          code=$?
+          echo "$output"
+          set -e
+          [ "$code" -eq 0 ] && exit 0
+          if ! echo "$output" | grep -qE "Vulnerability #[0-9]|Fixed in:"; then
+            echo "::error::govulncheck 执行失败(exit ${code})，输出无漏洞报告特征，疑为工具自身错误"
+            exit 1
+          fi
+          {
+            echo '### govulncheck'
+            echo
+            echo '```'
+            echo "$output" | grep -E "^Vulnerability #|Module:|Fixed in:"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          fixable=$(echo "$output" | grep "Fixed in:" | grep -v "N/A" || true)
+          if [ -n "$fixable" ]; then
+            echo "::warning::发现可修复的可达漏洞（仅告警不阻断）: $(echo "$fixable" | sed 's/^ *Fixed in: //' | sort -u | paste -sd ' ' -)"
+          else
+            echo "::warning::所有可达漏洞均为 Fixed-in-N/A，降级为 advisory"
+          fi
+
+      - name: Setup pnpm
+        if: needs.changes.outputs.web == 'true'
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: "11.9.0"
+
+      - name: pnpm audit (frontend production deps)
+        if: needs.changes.outputs.web == 'true'
+        working-directory: web
+        run: |
+          if pnpm audit --prod --audit-level=high > "$RUNNER_TEMP/audit.txt" 2>&1; then
+            cat "$RUNNER_TEMP/audit.txt"
+            exit 0
+          fi
+          cat "$RUNNER_TEMP/audit.txt"
+          counts=$(grep -E "vulnerabilities found|Severity:" "$RUNNER_TEMP/audit.txt" | paste -sd ' ' - || true)
+          echo "::warning::前端生产依赖存在 high 及以上漏洞（仅告警不阻断）: ${counts:-审计未能完成}"
+          {
+            echo '### pnpm audit (production)'
+            echo
+            echo "${counts:-审计未能完成}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ============================================================
+  # 基础设施、工作流与 PR 标题校验
+  # ============================================================
+  infrastructure:
+    name: Infrastructure
+    needs: [changes, runner]
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check PR title follows Conventional Commits
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          title = os.environ["PR_TITLE"].strip()
+          pattern = re.compile(r"^(feat|fix|chore|refactor|docs|test|ci|build|perf|style)(\([a-z0-9._/-]+\))?!?: .+")
+          if not pattern.match(title):
+              print(f"::error::PR 标题须符合 Conventional Commits（<type>(<scope>): <subject>），当前: {title!r}", file=sys.stderr)
+              sys.exit(1)
+          print(f"PR title OK: {title}")
+          PY
+
+      - name: Setup Go for actionlint
+        if: needs.changes.outputs.infrastructure == 'true'
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: api/go.mod
+          cache: false
+
+      - name: Install actionlint & shellcheck
+        if: needs.changes.outputs.infrastructure == 'true'
+        env:
+          SHELLCHECK_VERSION: '0.11.0'
+        run: |
+          tool_dir="$RUNNER_TEMP/workflow-tools"
+          mkdir -p "$tool_dir"
+          GOBIN="$tool_dir" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            curl -fsSL --retry 3 \
+              "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" \
+              -o "$tool_dir/shellcheck.tar.xz"
+            echo "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198  $tool_dir/shellcheck.tar.xz" | sha256sum -c -
+            tar -xJf "$tool_dir/shellcheck.tar.xz" -C "$tool_dir" --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          fi
+          echo "$tool_dir" >> "$GITHUB_PATH"
+
+      - name: Validate GitHub Actions workflows
+        if: needs.changes.outputs.infrastructure == 'true'
+        run: |
+          printf 'self-hosted-runner:\n  labels: [rua, omarchy]\n' > "$RUNNER_TEMP/actionlint.yaml"
+          actionlint -config-file "$RUNNER_TEMP/actionlint.yaml" -oneline
+
+      - name: Validate shell scripts
+        if: needs.changes.outputs.infrastructure == 'true'
+        run: |
+          while IFS= read -r -d '' script; do
+            bash -n "$script"
+            shellcheck "$script"
+          done < <(find scripts -type f -name '*.sh' -print0)
+
+      - name: Run CI & deploy script unit tests
+        if: needs.changes.outputs.infrastructure == 'true'
+        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+
+      - name: Validate production Compose config
+        if: needs.changes.outputs.infrastructure == 'true'
+        env:
+          POSTGRES_PASSWORD: ci-only-placeholder-password
+          SESSION_SECRET: ci-only-placeholder-session-secret-32bytes
+          CORS_ORIGINS: https://ci.example.invalid
+          BOOTSTRAP_ADMIN_PASSWORD: ci-only-placeholder-admin-password
+          LETSENCRYPT_EMAIL: ci@example.invalid
+          API_IMAGE: ghcr.io/vod-studio/litegrid-api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          WEB_IMAGE: ghcr.io/vod-studio/litegrid-web@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+        run: docker compose -f docker-compose.yml -f deploy/compose/docker-compose.ci.yml config --quiet
+
+      - name: Validate Nginx config syntax
+        if: needs.changes.outputs.infrastructure == 'true'
+        run: |
+          docker run --rm \
+            --add-host litegrid-api:127.0.0.1 \
+            -v "$PWD/deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
+            docker.io/library/nginx:1.27-alpine \
+            nginx -t
+
+  # ============================================================
+  # 总门禁 & 主干发布证据
+  # ============================================================
+  gate:
+    name: CI Gate
+    needs: [changes, runner, backend, frontend, dependency-scan, infrastructure]
+    if: always()
+    runs-on: ${{ fromJSON(needs.runner.result == 'success' && needs.runner.outputs.labels || '["ubuntu-latest"]') }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts/ci/check-ci-results.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Enforce selected checks
+        env:
+          CI_NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 scripts/ci/check-ci-results.py <<< "$CI_NEEDS_JSON"
+
+  release-evidence:
+    name: Release evidence
+    needs: [changes, runner, gate, backend-image, web-image]
+    if: needs.changes.outputs.publish_images == 'true'
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts/ci/release-evidence.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Record immutable release manifest
+        env:
+          API_DIGEST: ${{ needs.backend-image.outputs.digest }}
+          WEB_DIGEST: ${{ needs.web-image.outputs.digest }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          python3 scripts/ci/release-evidence.py create \
+            --revision "$GITHUB_SHA" \
+            --api-digest "$API_DIGEST" \
+            --web-digest "$WEB_DIGEST" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --workflow-sha "${WORKFLOW_SHA:-$GITHUB_SHA}" \
+            --output "$RUNNER_TEMP/release-manifest.json"
+          cat "$RUNNER_TEMP/release-manifest.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-manifest-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-manifest.json
+          retention-days: 30
+          if-no-files-found: error
+
+  notify-failure:
+    name: Notify CI failure
+    needs: [runner, gate, release-evidence]
+    if: >-
+      always() && failure() &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main'
+    runs-on: ${{ fromJSON(needs.runner.result == 'success' && needs.runner.outputs.labels || '["ubuntu-latest"]') }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/deploy-alert
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          run_id: ${{ github.run_id }}
+          reason: main 分支完整 CI 或镜像构建失败，未产出发布清单，不会触发生产部署
+          mentions: ${{ vars.DEPLOY_ALERT_MENTIONS || '@xunrua' }}

@@ -1,0 +1,68 @@
+# 失败告警：按 run id 去重，创建或追加 GitHub Issue 并 @维护者。
+# 沿用 violet 零配置设计：不依赖外部 IM webhook secret，避免未配置时静默失声。
+# 调用方需授予 issues: write 权限并传入 GH_TOKEN。
+
+name: deploy-alert
+description: CI/Deploy 失败时创建或追加 GitHub Issue 告警（按 run id 去重）
+inputs:
+  run_id:
+    description: 失败工作流的 run ID
+    required: true
+  reason:
+    description: 告警原因摘要
+    required: false
+    default: ''
+  mentions:
+    description: 需要 @ 的维护者列表（空格分隔）
+    required: false
+    default: '@xunrua'
+
+runs:
+  using: composite
+  steps:
+    - name: 创建或追加告警 Issue
+      shell: bash
+      env:
+        RUN_ID: ${{ inputs.run_id }}
+        REASON: ${{ inputs.reason }}
+        MENTIONS: ${{ inputs.mentions }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+
+        RUN_URL="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}"
+        FAILED_JOBS=$(gh run view "${RUN_ID}" --json jobs \
+          --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")' 2>/dev/null || echo "查询失败")
+        ATTEMPT=$(gh run view "${RUN_ID}" --json attempt --jq '.attempt' 2>/dev/null || echo "?")
+        TIMESTAMP=$(date -u +'%Y-%m-%d %H:%M:%S UTC')
+
+        ENTRY="### ${TIMESTAMP} (attempt ${ATTEMPT})
+        - 失败 job: ${FAILED_JOBS:-未知}
+        - 原因: ${REASON:-见 run 日志}
+        - Run: ${RUN_URL}"
+
+        # 同 run 去重；已关闭告警若再次失败则自动重开。
+        EXISTING=$(gh issue list --search "in:title \"run ${RUN_ID} 部署失败\"" --state all \
+          --json number --jq '.[0].number // empty')
+
+        if [ -n "${EXISTING}" ]; then
+          STATE=$(gh issue view "${EXISTING}" --json state --jq '.state')
+          if [ "$STATE" = "CLOSED" ]; then
+            gh issue reopen "${EXISTING}"
+          fi
+          gh issue comment "${EXISTING}" --body "${ENTRY}
+
+        ${MENTIONS}"
+          echo "已追加告警评论到 issue #${EXISTING}"
+        else
+          gh issue create --title "[deploy] run ${RUN_ID} 部署失败" --body "## 发布 / CI 失败告警
+
+        ${ENTRY}
+
+        ---
+        本 Issue 由 GitHub Actions 自动创建，同一 run 的后续失败将追加评论。
+        恢复正常（重试成功或新版本覆盖）后请手动关闭。
+
+        ${MENTIONS}"
+          echo "已创建告警 issue"
+        fi
