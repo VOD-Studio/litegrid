@@ -1,0 +1,6 @@
+# 部署脚本显式传入不可变镜像 digest；不允许缺值时回退到 latest。
+services:
+  api:
+    image: ${API_IMAGE:?API_IMAGE digest is required}
+  web:
+    image: ${WEB_IMAGE:?WEB_IMAGE digest is required}
