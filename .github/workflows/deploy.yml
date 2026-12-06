@@ -33,8 +33,9 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
-    name: Deploy production
+  # 在 GitHub 托管机校验参数并拉取 CI 验收清单（生产机 rua 无需安装 gh CLI，且非法请求不会唤醒生产机）。
+  prepare:
+    name: Prepare release manifest
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_run' &&
@@ -42,24 +43,15 @@ jobs:
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
        contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event))
-    runs-on: [self-hosted, rua]
-    environment: production
-    timeout-minutes: 25
-    # 绝不中断进行中的生产迁移与切换；排队等待上一事务完成
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
-      packages: read
       actions: read
-    env:
-      HTTP_PROXY: ${{ vars.DEPLOY_HTTP_PROXY || 'http://127.0.0.1:20171' }}
-      HTTPS_PROXY: ${{ vars.DEPLOY_HTTPS_PROXY || 'http://127.0.0.1:20171' }}
-      GIT_HTTP_LOW_SPEED_LIMIT: '1024'
-      GIT_HTTP_LOW_SPEED_TIME: '30'
     outputs:
-      status: ${{ steps.tx.outputs.status }}
+      mode: ${{ steps.evidence.outputs.mode }}
+      revision: ${{ steps.evidence.outputs.revision }}
+      manifest: ${{ steps.evidence.outputs.manifest }}
     steps:
       - name: Validate dispatch arguments
         if: github.event_name == 'workflow_dispatch'
@@ -83,26 +75,32 @@ jobs:
             exit 1
           fi
 
-      - name: Checkout deployment toolchain (main)
+      - name: Checkout evidence validator
+        if: inputs.rollback == ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        timeout-minutes: 3
         with:
           ref: main
+          sparse-checkout: scripts/ci/release-evidence.py
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Download & verify CI release manifest
         id: evidence
-        if: inputs.rollback == ''
-        timeout-minutes: 4
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          ROLLBACK: ${{ inputs.rollback }}
           WF_RUN_ID: ${{ github.event.workflow_run.id }}
           WF_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           WF_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           INPUT_REVISION: ${{ inputs.revision }}
         run: |
           set -euo pipefail
+          if [ -n "$ROLLBACK" ]; then
+            echo "mode=rollback" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
             RUN_ID="$WF_RUN_ID"
             RUN_ATTEMPT="$WF_RUN_ATTEMPT"
@@ -135,12 +133,51 @@ jobs:
             --expected-run-id "$RUN_ID" \
             --expected-run-attempt "$RUN_ATTEMPT"
 
+          compact=$(python3 - "$RUNNER_TEMP/evidence/release-manifest.json" <<'PY'
+          import json, pathlib, sys
+          data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          print(json.dumps(data, separators=(",", ":")))
+          PY
+          )
+          {
+            echo "mode=deploy"
+            echo "manifest=${compact}"
+          } >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy production
+    needs: prepare
+    runs-on: [self-hosted, rua]
+    environment: production
+    timeout-minutes: 25
+    # 绝不中断进行中的生产迁移与切换；排队等待上一事务完成
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      HTTP_PROXY: ${{ vars.DEPLOY_HTTP_PROXY || 'http://127.0.0.1:20171' }}
+      HTTPS_PROXY: ${{ vars.DEPLOY_HTTPS_PROXY || 'http://127.0.0.1:20171' }}
+      GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+      GIT_HTTP_LOW_SPEED_TIME: '30'
+    outputs:
+      status: ${{ steps.tx.outputs.status }}
+    steps:
+      - name: Checkout deployment toolchain (main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        timeout-minutes: 3
+        with:
+          ref: main
+          persist-credentials: false
+
       - name: Checkout target release config
-        if: inputs.rollback == ''
+        if: needs.prepare.outputs.mode == 'deploy'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         timeout-minutes: 6
         with:
-          ref: ${{ steps.evidence.outputs.revision }}
+          ref: ${{ needs.prepare.outputs.revision }}
           path: release-source
           # 保留提交历史以校验祖先关系（防止旧运行覆盖线上新版本）
           fetch-depth: 0
@@ -153,7 +190,7 @@ jobs:
           persist-credentials: false
 
       - name: Login to GHCR (with retry)
-        if: inputs.rollback == ''
+        if: needs.prepare.outputs.mode == 'deploy'
         timeout-minutes: 4
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -184,6 +221,9 @@ jobs:
       - name: Execute deployment transaction
         id: tx
         env:
+          MODE: ${{ needs.prepare.outputs.mode }}
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+          EXPECTED_REV: ${{ needs.prepare.outputs.revision }}
           ROLLBACK: ${{ inputs.rollback }}
           RESUME: ${{ inputs.resume }}
           COMPONENT: ${{ inputs.component || 'both' }}
@@ -197,11 +237,15 @@ jobs:
           if [ -n "$REASON" ]; then
             args+=(--reason "$REASON")
           fi
-          if [ -n "$ROLLBACK" ]; then
+          if [ "$MODE" = "rollback" ]; then
             args+=(--rollback "$ROLLBACK" --component both)
           else
+            printf '%s\n' "$MANIFEST" > "$RUNNER_TEMP/release-manifest.json"
+            python3 scripts/ci/release-evidence.py verify \
+              --manifest "$RUNNER_TEMP/release-manifest.json" \
+              --expected-revision "$EXPECTED_REV"
             args+=(
-              --manifest "$RUNNER_TEMP/evidence/release-manifest.json"
+              --manifest "$RUNNER_TEMP/release-manifest.json"
               --source-root release-source
               --component "$COMPONENT"
             )
@@ -217,7 +261,7 @@ jobs:
 
   notify-failure:
     name: Notify deploy failure
-    needs: deploy
+    needs: [prepare, deploy]
     if: always() && failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5
