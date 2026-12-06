@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM docker.io/library/node:22-alpine AS builder
+FROM docker.io/library/node:25-alpine AS builder
 WORKDIR /app
 
 RUN corepack enable
