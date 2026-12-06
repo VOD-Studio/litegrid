@@ -1,4 +1,4 @@
-import type { IssueDTO, IssueStatus } from "@entities/form/model/types";
+import { getIssueDisplayTitle, type IssueDTO, type IssueStatus } from "@entities/form/model/types";
 import { IssueStatusBadge } from "@entities/form/ui/StatusBadge";
 import {
 	Alert,
@@ -16,19 +16,35 @@ import {
 	TextArea,
 	TextField,
 } from "@heroui/react";
-import { formatRelativeTime } from "@shared/lib/date";
+import { cn } from "@shared/lib/cn";
+import { formatDateTime } from "@shared/lib/date";
+import { AppSelect } from "@shared/ui/AppSelect";
 import { MobilePhotoUploader, type UploadedPhotoItem } from "@shared/ui/MobilePhotoUploader";
 import { PhotoLightbox } from "@shared/ui/PhotoLightbox";
-import { Check, ChevronRight, KeyRound, Lock, Pencil, Send } from "lucide-react";
+import {
+	ArrowLeft,
+	Check,
+	ChevronRight,
+	Inbox,
+	KeyRound,
+	Lock,
+	Pencil,
+	Plus,
+	Send,
+	UserCheck,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
+	useClaimPublicIssue,
 	usePublicAssigneeIssues,
-	usePublicAssignees,
+	usePublicAssigneesOverview,
 	usePublicFormMeta,
+	usePublicUnassignedIssues,
 	useSubmitRectifications,
 	useUnlockPublicForm,
 } from "../api/public-api";
+import { PublicAddIssueDialog } from "./PublicAddIssueDialog";
 
 export interface PublicRectifyExperienceProps {
 	token: string;
@@ -37,6 +53,7 @@ export interface PublicRectifyExperienceProps {
 }
 
 interface IssueDraftState {
+	status: "partial" | "rectified";
 	photos: UploadedPhotoItem[];
 	note: string;
 	dirty: boolean;
@@ -44,6 +61,7 @@ interface IssueDraftState {
 
 function buildInitialDraft(iss: IssueDTO): IssueDraftState {
 	return {
+		status: iss.status === "partial" ? "partial" : "rectified",
 		photos: (iss.rectification?.photos ?? []).map((p) => ({
 			localId: p.media_id,
 			mediaId: p.media_id,
@@ -59,8 +77,11 @@ function buildInitialDraft(iss: IssueDTO): IssueDraftState {
 
 /**
  * 移动端免登录整改填报主体验（全 HeroUI v3 组件）：
- * 问题完全由管理员配置并下发，责任人打开同一条分享链接：
- * 1. 输入口令（若开启）-> 2. 选择自己姓名 -> 3. 对名下所有待整改/被驳回问题逐项拍照填说明 -> 4. 底部统一点击一次提交 -> 5. 提交成功页。
+ * 1. 输入口令（若开启）
+ * 2. 选择姓名（全员展示「已整改/总数」、部分整改与驳回标记）或进入「待认领 / 未指派」池
+ * 3. 支持随时「+ 新增问题」（可指派给任意人或暂不指派）与原子认领待认领问题
+ * 4. 对名下问题选择「部分整改」或「完全整改」并拍照/填说明，底部统一提交
+ * 5. 提交成功页。
  */
 export function PublicRectifyExperience({
 	token,
@@ -82,6 +103,10 @@ export function PublicRectifyExperience({
 	const [draftMap, setDraftMap] = useState<Record<string, IssueDraftState>>({});
 	const [expandedRectified, setExpandedRectified] = useState<Record<string, boolean>>({});
 	const [submittedSnapshot, setSubmittedSnapshot] = useState<IssueDTO[] | null>(null);
+	const [viewingUnassigned, setViewingUnassigned] = useState(false);
+	const [claimantId, setClaimantId] = useState("");
+	const [addIssueOpen, setAddIssueOpen] = useState(false);
+	const [addIssueDefaultAssignee, setAddIssueDefaultAssignee] = useState<string | null>(null);
 	const [lightbox, setLightbox] = useState<{
 		images: Array<{ url: string; alt?: string }>;
 		index: number;
@@ -92,9 +117,15 @@ export function PublicRectifyExperience({
 	const meta = metaQuery.data;
 	const canLoadContent = Boolean(meta?.unlocked);
 
-	const assigneesQuery = usePublicAssignees(token, canLoadContent);
-	const issuesQuery = usePublicAssigneeIssues(token, selectedAssigneeId, canLoadContent);
+	const assigneesQuery = usePublicAssigneesOverview(token, canLoadContent);
+	const unassignedQuery = usePublicUnassignedIssues(token, canLoadContent && viewingUnassigned);
+	const issuesQuery = usePublicAssigneeIssues(
+		token,
+		selectedAssigneeId,
+		canLoadContent && !viewingUnassigned,
+	);
 	const submitRectifications = useSubmitRectifications(token, selectedAssigneeId ?? "");
+	const claimIssue = useClaimPublicIssue(token);
 
 	useEffect(() => {
 		if (!initialAssigneeId) return;
@@ -121,7 +152,10 @@ export function PublicRectifyExperience({
 		});
 	}, [myIssues]);
 
-	const assignees = assigneesQuery.data ?? [];
+	const assignees = assigneesQuery.data?.items ?? [];
+	const formOverall = assigneesQuery.data?.overall ?? meta?.overall;
+	const unassignedCount = assigneesQuery.data?.unassigned_count ?? meta?.unassigned_count ?? 0;
+
 	const filteredAssignees = useMemo(() => {
 		const q = nameSearch.trim().toLowerCase();
 		if (!q) return assignees;
@@ -134,6 +168,7 @@ export function PublicRectifyExperience({
 
 	const selectAssignee = (id: string) => {
 		setSelectedAssigneeId(id);
+		setViewingUnassigned(false);
 		setSubmittedSnapshot(null);
 		setDraftMap({});
 		setExpandedRectified({});
@@ -147,6 +182,7 @@ export function PublicRectifyExperience({
 
 	const clearAssignee = () => {
 		setSelectedAssigneeId(null);
+		setViewingUnassigned(false);
 		setSubmittedSnapshot(null);
 		setDraftMap({});
 		try {
@@ -154,6 +190,11 @@ export function PublicRectifyExperience({
 		} catch {
 			// ignore
 		}
+	};
+
+	const openAddIssue = (defaultId: string | null) => {
+		setAddIssueDefaultAssignee(defaultId);
+		setAddIssueOpen(true);
 	};
 
 	const maxPhotos = meta?.max_photos_per_field ?? 6;
@@ -166,29 +207,50 @@ export function PublicRectifyExperience({
 
 	const updateDraft = (issueId: string, updater: (prev: IssueDraftState) => IssueDraftState) => {
 		setDraftMap((prev) => {
-			const cur = prev[issueId] ?? { photos: [], note: "", dirty: false };
-			return { ...prev, [issueId]: updater(cur) };
+			const existing = prev[issueId];
+			const base = existing ?? {
+				status: "rectified" as const,
+				photos: [],
+				note: "",
+				dirty: false,
+			};
+			return { ...prev, [issueId]: updater(base) };
 		});
 	};
 
-	// 计算所有准备就绪可随底部按钮「统一提交」的问题项
+	// 计算所有准备就绪可随底部按钮「统一提交」的问题项（支持 partial 与 rectified 各自校验规则）
 	const readyItems = useMemo(() => {
-		const list: Array<{ issue_id: string; note: string; photo_ids: string[] }> = [];
+		const list: Array<{
+			issue_id: string;
+			status: "partial" | "rectified";
+			note: string;
+			photo_ids: string[];
+		}> = [];
 		for (const iss of myIssues) {
 			const d = draftMap[iss.id] ?? buildInitialDraft(iss);
-			const shouldInclude = iss.status !== "rectified" || d.dirty;
-			if (!shouldInclude) continue;
+			const alreadySubmitted = iss.status === "rectified" || iss.status === "partial";
+			if (alreadySubmitted && !d.dirty) continue;
+
 			const uploading = d.photos.some((p) => p.status === "uploading");
 			const hasError = d.photos.some((p) => p.status === "error");
+			if (uploading || hasError) continue;
+
 			const doneIds = d.photos
 				.filter((p) => p.status === "done" && Boolean(p.mediaId))
 				.map((p) => p.mediaId as string);
-			if (uploading || hasError || doneIds.length === 0) continue;
-			if (meta?.require_rectification_note && !d.note.trim()) continue;
-			// 对于被驳回但尚未修改的项，允许直接重提（只要照片和说明满足必填规则）
+			const trimmedNote = d.note.trim();
+
+			if (d.status === "partial") {
+				if (doneIds.length === 0 && trimmedNote.length === 0) continue;
+			} else {
+				if (doneIds.length === 0) continue;
+				if (meta?.require_rectification_note && !trimmedNote) continue;
+			}
+
 			list.push({
 				issue_id: iss.id,
-				note: d.note.trim(),
+				status: d.status,
+				note: trimmedNote,
 				photo_ids: doneIds,
 			});
 		}
@@ -229,6 +291,26 @@ export function PublicRectifyExperience({
 			toast.success(`已成功提交 ${readyItems.length} 项整改`);
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : "提交失败，请重试");
+		}
+	};
+
+	const handleClaimIssue = async (issueId: string, goToMyList = false) => {
+		const targetAssigneeId = selectedAssigneeId || claimantId;
+		if (!targetAssigneeId) {
+			toast.error("请先选择认领人姓名");
+			return;
+		}
+		try {
+			await claimIssue.mutateAsync({ issueId, assignee_id: targetAssigneeId });
+			const ownerName =
+				assignees.find((a) => a.assignee.id === targetAssigneeId)?.assignee.name ?? "";
+			toast.success(ownerName ? `已认领到「${ownerName}」名下` : "认领成功");
+			if (goToMyList) {
+				selectAssignee(targetAssigneeId);
+			}
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : "认领失败，可能已被他人认领");
+			void unassignedQuery.refetch();
 		}
 	};
 
@@ -314,21 +396,324 @@ export function PublicRectifyExperience({
 	}
 
 	// ============================================================
-	// C2：你是哪一位？
+	// C2-B：待认领 / 未指派问题池
+	// ============================================================
+	if (viewingUnassigned) {
+		const unassignedItems = unassignedQuery.data ?? [];
+		const currentOwnerName = selectedAssigneeId
+			? assignees.find((a) => a.assignee.id === selectedAssigneeId)?.assignee.name
+			: undefined;
+		const claimantOptions = assignees.map((ap) => ({
+			value: ap.assignee.id,
+			label: ap.assignee.display_name,
+		}));
+
+		return (
+			<div className="min-h-dvh bg-[#f4f4f6]">
+				<header className="border-b border-border bg-surface">
+					<div className="mx-auto max-w-md space-y-3 px-4 pt-4 pb-3.5">
+						<div className="flex items-center justify-between gap-2">
+							<Button
+								size="sm"
+								variant="ghost"
+								onPress={() => setViewingUnassigned(false)}
+								className="-ml-2 h-7 px-2 text-xs text-muted"
+							>
+								<ArrowLeft className="size-3.5" />
+								{selectedAssigneeId ? "返回我的清单" : "返回选人页"}
+							</Button>
+							{!isClosed && (
+								<Button
+									size="sm"
+									variant="primary"
+									onPress={() => openAddIssue(null)}
+									className="h-7 px-2.5 text-xs"
+								>
+									<Plus className="size-3.5" />
+									新增问题
+								</Button>
+							)}
+						</div>
+
+						<div className="flex items-center justify-between gap-2">
+							<div>
+								<h1 className="text-xl font-semibold tracking-tight text-foreground">
+									待认领 / 未指派
+								</h1>
+								<p className="mt-0.5 text-xs text-muted">
+									认领后将转入对应责任人名下，随后可拍照提交整改。
+								</p>
+							</div>
+							<Chip size="sm" variant="soft" color="warning">
+								{unassignedItems.length} 项
+							</Chip>
+						</div>
+
+						{!isClosed && !selectedAssigneeId && assignees.length > 0 && (
+							<AppSelect
+								label="选择认领人姓名"
+								placeholder="先选你是哪一位，再点下方认领…"
+								options={claimantOptions}
+								value={claimantId}
+								onChange={setClaimantId}
+							/>
+						)}
+
+						{!isClosed && selectedAssigneeId && currentOwnerName && (
+							<p className="rounded-xl bg-surface-secondary px-3 py-2 text-xs text-muted">
+								当前身份：
+								<strong className="text-foreground">{currentOwnerName}</strong>
+								，点击问题卡片即可认领到你名下。
+							</p>
+						)}
+					</div>
+				</header>
+
+				<main className="mx-auto max-w-md space-y-3 px-4 py-4 pb-10">
+					{unassignedQuery.isLoading ? (
+						<div className="flex items-center justify-center gap-2 py-16 text-xs text-muted">
+							<Spinner size="sm" />
+							加载待认领问题中…
+						</div>
+					) : unassignedItems.length === 0 ? (
+						<Card variant="secondary" className="py-12 text-center">
+							<Card.Content className="items-center gap-2">
+								<Inbox className="size-7 text-muted" />
+								<p className="text-sm font-medium text-foreground">
+									当前没有待认领问题
+								</p>
+								<p className="text-xs text-muted">
+									{isClosed
+										? "该表单已关闭收集"
+										: "发现新问题时，可随时点击「新增问题」录入"}
+								</p>
+							</Card.Content>
+						</Card>
+					) : (
+						unassignedItems.map((iss, idx) => (
+							<Card key={iss.id}>
+								<Card.Content className="space-y-3 p-4">
+									<div className="flex items-start justify-between gap-2">
+										<div className="flex items-center gap-2">
+											<span className="text-xs font-semibold text-muted">
+												待认领 #{String(idx + 1).padStart(2, "0")}
+											</span>
+											<Chip size="sm" variant="soft" color="warning">
+												未指派
+											</Chip>
+										</div>
+										<span className="text-[11px] text-muted tabular-nums">
+											{formatDateTime(iss.created_at)}
+										</span>
+									</div>
+
+									<div className="space-y-1">
+										<p className="text-sm font-semibold leading-snug text-foreground">
+											{getIssueDisplayTitle(iss)}
+										</p>
+										{iss.title.trim() && iss.description.trim() && (
+											<p className="whitespace-pre-wrap text-xs leading-relaxed text-muted">
+												{iss.description}
+											</p>
+										)}
+									</div>
+
+									{iss.original_photos.length > 0 && (
+										<div className="grid grid-cols-3 gap-2">
+											{iss.original_photos.map((p, pIdx) => (
+												<button
+													key={p.media_id}
+													type="button"
+													onClick={() =>
+														setLightbox({
+															images: iss.original_photos.map(
+																(x, i) => ({
+																	url: x.full_url,
+																	alt: `现场原图 ${i + 1}`,
+																}),
+															),
+															index: pIdx,
+														})
+													}
+													className="aspect-square overflow-hidden rounded-xl border border-border bg-default"
+												>
+													<img
+														src={p.thumb_url}
+														alt={`现场原图 ${pIdx + 1}`}
+														className="size-full object-cover"
+													/>
+												</button>
+											))}
+										</div>
+									)}
+
+									{!isClosed && (
+										<div className="flex flex-wrap items-center gap-2 border-t border-border pt-2.5">
+											{assignees.length === 0 ? (
+												<span className="text-xs text-muted">
+													暂无责任人名单，请联系管理员先导入名单
+												</span>
+											) : (
+												<>
+													<Button
+														size="sm"
+														variant="primary"
+														className="flex-1"
+														isDisabled={
+															claimIssue.isPending ||
+															(!selectedAssigneeId && !claimantId)
+														}
+														onPress={() =>
+															void handleClaimIssue(iss.id, false)
+														}
+													>
+														<UserCheck className="size-3.5" />
+														{selectedAssigneeId
+															? "认领到我名下"
+															: "确认认领"}
+													</Button>
+													<Button
+														size="sm"
+														variant="secondary"
+														isDisabled={
+															claimIssue.isPending ||
+															(!selectedAssigneeId && !claimantId)
+														}
+														onPress={() =>
+															void handleClaimIssue(iss.id, true)
+														}
+													>
+														认领并去整改
+													</Button>
+												</>
+											)}
+										</div>
+									)}
+								</Card.Content>
+							</Card>
+						))
+					)}
+				</main>
+
+				<PublicAddIssueDialog
+					open={addIssueOpen}
+					onClose={() => setAddIssueOpen(false)}
+					token={token}
+					assignees={assignees}
+					defaultAssigneeId={addIssueDefaultAssignee}
+					maxPhotos={maxPhotos}
+				/>
+
+				<PhotoLightbox
+					images={lightbox?.images ?? []}
+					index={lightbox ? lightbox.index : null}
+					onChange={(idx) =>
+						setLightbox((prev) =>
+							prev && idx !== null ? { ...prev, index: idx } : null,
+						)
+					}
+				/>
+			</div>
+		);
+	}
+
+	// ============================================================
+	// C2：你是哪一位？（显示全表进度、每人「已整改/总数」、待认领池与新增问题）
 	// ============================================================
 	if (!selectedAssigneeId) {
 		return (
 			<div className="min-h-dvh bg-[#f4f4f6]">
 				<div className="mx-auto max-w-md space-y-4 px-4 pt-6 pb-10">
-					<div>
-						<p className="text-xs font-medium text-muted">{meta.title}</p>
-						<h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-foreground">
-							你是哪一位？
-						</h1>
-						<p className="mt-1 text-xs leading-relaxed text-muted">
-							选择自己的姓名，查看管理员分配给你的整改问题并拍照提交。
-						</p>
+					<div className="flex items-start justify-between gap-2">
+						<div>
+							<p className="text-xs font-medium text-muted">{meta.title}</p>
+							<h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-foreground">
+								你是哪一位？
+							</h1>
+							<p className="mt-1 text-xs leading-relaxed text-muted">
+								选择自己的姓名查看全部整改进度并提交；也可随时新增或认领待指派问题。
+							</p>
+						</div>
+						{!isClosed && (
+							<Button
+								size="sm"
+								variant="primary"
+								onPress={() => openAddIssue(null)}
+								className="mt-1 shrink-0"
+							>
+								<Plus className="size-3.5" />
+								新增问题
+							</Button>
+						)}
 					</div>
+
+					{/* 全表整改进度总览 */}
+					{formOverall && (
+						<Card className="p-3.5">
+							<div className="space-y-2">
+								<div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+									<span className="font-medium text-foreground tabular-nums">
+										全表已整改 {formOverall.rectified} / {formOverall.total}
+										{formOverall.partial > 0 && (
+											<span className="ml-1.5 font-normal text-accent">
+												· 部分 {formOverall.partial}
+											</span>
+										)}
+									</span>
+									<span className="font-semibold text-foreground tabular-nums">
+										{formOverall.completion_rate}%
+									</span>
+								</div>
+								<ProgressBar
+									aria-label="全表整改进度"
+									value={formOverall.completion_rate}
+									size="sm"
+									color={
+										formOverall.completion_rate === 100 ? "success" : "accent"
+									}
+								>
+									<ProgressBar.Track>
+										<ProgressBar.Fill />
+									</ProgressBar.Track>
+								</ProgressBar>
+							</div>
+						</Card>
+					)}
+
+					{/* 待认领 / 未指派入口卡 */}
+					{(unassignedCount > 0 || !isClosed) && (
+						<button
+							type="button"
+							onClick={() => setViewingUnassigned(true)}
+							className="flex w-full items-center justify-between gap-3 rounded-2xl border border-warning/30 bg-white px-4 py-3 text-left shadow-2xs transition hover:bg-surface-secondary"
+						>
+							<div className="flex min-w-0 items-center gap-3">
+								<div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-warning/15 text-warning">
+									<Inbox className="size-4" />
+								</div>
+								<div className="min-w-0">
+									<p className="text-sm font-semibold text-foreground">
+										待认领 / 未指派
+									</p>
+									<p className="truncate text-xs text-muted">
+										{unassignedCount > 0
+											? "查看未指派问题并认领到自己名下"
+											: "当前无未指派问题，可点此查看或新增"}
+									</p>
+								</div>
+							</div>
+							<div className="flex shrink-0 items-center gap-1.5">
+								<Chip
+									size="sm"
+									variant="soft"
+									color={unassignedCount > 0 ? "warning" : "default"}
+								>
+									{unassignedCount} 项
+								</Chip>
+								<ChevronRight className="size-4 text-muted" />
+							</div>
+						</button>
+					)}
 
 					<SearchField
 						aria-label="搜索姓名或部门"
@@ -354,54 +739,73 @@ export function PublicRectifyExperience({
 							</p>
 						) : (
 							<div className="divide-y divide-border">
-								{filteredAssignees.map((ap) => (
-									<button
-										key={ap.assignee.id}
-										type="button"
-										onClick={() => selectAssignee(ap.assignee.id)}
-										className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-surface-secondary"
-									>
-										<div className="flex min-w-0 items-center gap-3">
-											<Avatar size="sm">
-												<Avatar.Fallback>
-													{ap.assignee.name.slice(0, 1)}
-												</Avatar.Fallback>
-											</Avatar>
-											<div className="min-w-0">
-												<p className="truncate text-sm font-semibold text-foreground">
-													{ap.assignee.name}
-												</p>
-												{ap.assignee.label && (
-													<p className="truncate text-xs text-muted">
-														{ap.assignee.label}
+								{filteredAssignees.map((ap) => {
+									const isAllDone =
+										ap.progress.total > 0 &&
+										ap.progress.rectified === ap.progress.total;
+									const partialCnt = ap.progress.partial ?? 0;
+									return (
+										<button
+											key={ap.assignee.id}
+											type="button"
+											onClick={() => selectAssignee(ap.assignee.id)}
+											className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-surface-secondary"
+										>
+											<div className="flex min-w-0 items-center gap-3">
+												<Avatar size="sm">
+													<Avatar.Fallback>
+														{ap.assignee.name.slice(0, 1)}
+													</Avatar.Fallback>
+												</Avatar>
+												<div className="min-w-0">
+													<p className="truncate text-sm font-semibold text-foreground">
+														{ap.assignee.name}
 													</p>
-												)}
+													{ap.assignee.label && (
+														<p className="truncate text-xs text-muted">
+															{ap.assignee.label}
+														</p>
+													)}
+												</div>
 											</div>
-										</div>
 
-										<div className="flex shrink-0 items-center gap-1.5">
-											{ap.progress.rejected > 0 ? (
-												<Chip size="sm" variant="soft" color="danger">
-													{ap.progress.rejected} 项被驳回
+											<div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+												<Chip
+													size="sm"
+													variant="soft"
+													color={isAllDone ? "success" : "default"}
+												>
+													已整改 {ap.progress.rectified}/
+													{ap.progress.total}
 												</Chip>
-											) : ap.progress.total > 0 &&
-												ap.progress.rectified === ap.progress.total ? (
-												<Chip size="sm" variant="soft" color="success">
-													已完成 {ap.progress.total}/{ap.progress.total}
-												</Chip>
-											) : (
-												<Chip size="sm" variant="soft" color="default">
-													待整改 {ap.progress.pending} 项
-												</Chip>
-											)}
-											<ChevronRight className="size-4 text-muted" />
-										</div>
-									</button>
-								))}
+												{partialCnt > 0 && (
+													<Chip size="sm" variant="soft" color="accent">
+														部分 {partialCnt}
+													</Chip>
+												)}
+												{ap.progress.rejected > 0 && (
+													<Chip size="sm" variant="soft" color="danger">
+														驳回 {ap.progress.rejected}
+													</Chip>
+												)}
+												<ChevronRight className="size-4 text-muted" />
+											</div>
+										</button>
+									);
+								})}
 							</div>
 						)}
 					</Card>
 				</div>
+
+				<PublicAddIssueDialog
+					open={addIssueOpen}
+					onClose={() => setAddIssueOpen(false)}
+					token={token}
+					assignees={assignees}
+					defaultAssigneeId={addIssueDefaultAssignee}
+					maxPhotos={maxPhotos}
+				/>
 			</div>
 		);
 	}
@@ -410,6 +814,7 @@ export function PublicRectifyExperience({
 	const progress = issuesQuery.data?.progress ?? {
 		total: 0,
 		rectified: 0,
+		partial: 0,
 		pending: 0,
 		rejected: 0,
 		completion_rate: 0,
@@ -434,7 +839,7 @@ export function PublicRectifyExperience({
 							</h1>
 							<p className="mt-1.5 text-xs leading-relaxed text-muted">
 								{assignee?.name}
-								，你的整改照片已同步给管理员；如需补充或修改可随时返回操作。
+								，你的整改进展已同步给管理员；如需补充或修改可随时返回操作。
 							</p>
 						</div>
 
@@ -444,13 +849,18 @@ export function PublicRectifyExperience({
 							</div>
 							<div className="divide-y divide-border">
 								{submittedSnapshot.map((iss, idx) => (
-									<div key={iss.id} className="px-4 py-3">
-										<p className="text-xs font-medium text-foreground">
-											{idx + 1}. {iss.description || "（见问题原图）"}
-										</p>
-										<p className="mt-1 text-[11px] text-muted">
-											整改后照片 {iss.rectification?.photos.length ?? 0} 张 ·{" "}
-											<span className="font-medium text-success">已提交</span>
+									<div key={iss.id} className="space-y-1 px-4 py-3">
+										<div className="flex items-start justify-between gap-2">
+											<p className="text-xs font-medium text-foreground">
+												{idx + 1}. {getIssueDisplayTitle(iss)}
+											</p>
+											<IssueStatusBadge status={iss.status} />
+										</div>
+										<p className="text-[11px] text-muted">
+											整改照片 {iss.rectification?.photos.length ?? 0} 张
+											{iss.rectification?.note
+												? ` · ${iss.rectification.note}`
+												: ""}
 										</p>
 									</div>
 								))}
@@ -473,9 +883,10 @@ export function PublicRectifyExperience({
 	}
 
 	// ============================================================
-	// C3 + C4：我的整改清单（仅展示管理员配置的问题，底部统一提交）
+	// C3 + C4：我的整改清单（展示全部状态、支持部分/完全整改、新增问题与待认领入口）
 	// ============================================================
 	const pendingCnt = myIssues.filter((i) => i.status === "pending").length;
+	const partialCnt = myIssues.filter((i) => i.status === "partial").length;
 	const rejectedCnt = myIssues.filter((i) => i.status === "rejected").length;
 	const rectifiedCnt = myIssues.filter((i) => i.status === "rectified").length;
 
@@ -498,7 +909,7 @@ export function PublicRectifyExperience({
 						</Button>
 					</div>
 
-					<div className="flex items-center justify-between gap-2">
+					<div className="flex flex-wrap items-center justify-between gap-2">
 						<div className="flex items-baseline gap-2">
 							<h1 className="text-xl font-semibold tracking-tight text-foreground">
 								{assignee?.name ?? "我的整改"}
@@ -507,13 +918,20 @@ export function PublicRectifyExperience({
 								<span className="text-xs text-muted">{assignee.label}</span>
 							)}
 						</div>
-						<Chip
-							size="sm"
-							variant="soft"
-							color={progress.completion_rate === 100 ? "success" : "accent"}
-						>
-							{progress.rectified} / {progress.total} 已完成
-						</Chip>
+						<div className="flex flex-wrap items-center gap-1">
+							<Chip
+								size="sm"
+								variant="soft"
+								color={progress.completion_rate === 100 ? "success" : "accent"}
+							>
+								已整改 {progress.rectified} / {progress.total}
+							</Chip>
+							{(progress.partial ?? 0) > 0 && (
+								<Chip size="sm" variant="soft" color="accent">
+									部分 {progress.partial}
+								</Chip>
+							)}
+						</div>
 					</div>
 
 					<ProgressBar
@@ -526,6 +944,30 @@ export function PublicRectifyExperience({
 							<ProgressBar.Fill />
 						</ProgressBar.Track>
 					</ProgressBar>
+
+					{/* 快捷协作栏：待认领池 + 新增问题 */}
+					<div className="flex items-center gap-2">
+						<Button
+							size="sm"
+							variant="secondary"
+							onPress={() => setViewingUnassigned(true)}
+							className="h-8 flex-1 text-xs"
+						>
+							<Inbox className="size-3.5 text-warning" />
+							待认领（{unassignedCount}）
+						</Button>
+						{!isClosed && (
+							<Button
+								size="sm"
+								variant="secondary"
+								onPress={() => openAddIssue(selectedAssigneeId)}
+								className="h-8 flex-1 text-xs"
+							>
+								<Plus className="size-3.5" />
+								新增问题
+							</Button>
+						)}
+					</div>
 
 					{meta.description && (
 						<Alert status="default">
@@ -548,35 +990,43 @@ export function PublicRectifyExperience({
 						</Alert>
 					)}
 
-					<Tabs
-						selectedKey={listFilter}
-						onSelectionChange={(k) => setListFilter(String(k) as "all" | IssueStatus)}
-					>
-						<Tabs.ListContainer>
-							<Tabs.List aria-label="筛选我的整改项">
-								<Tabs.Tab id="all">
-									全部 {myIssues.length}
-									<Tabs.Indicator />
-								</Tabs.Tab>
-								<Tabs.Tab id="pending">
-									待整改 {pendingCnt}
-									<Tabs.Indicator />
-								</Tabs.Tab>
-								<Tabs.Tab id="rejected">
-									被驳回 {rejectedCnt}
-									<Tabs.Indicator />
-								</Tabs.Tab>
-								<Tabs.Tab id="rectified">
-									已提交 {rectifiedCnt}
-									<Tabs.Indicator />
-								</Tabs.Tab>
-							</Tabs.List>
-						</Tabs.ListContainer>
-					</Tabs>
+					<div className="-mx-1 overflow-x-auto px-1">
+						<Tabs
+							selectedKey={listFilter}
+							onSelectionChange={(k) =>
+								setListFilter(String(k) as "all" | IssueStatus)
+							}
+						>
+							<Tabs.ListContainer>
+								<Tabs.List aria-label="筛选我的整改项">
+									<Tabs.Tab id="all">
+										全部 {myIssues.length}
+										<Tabs.Indicator />
+									</Tabs.Tab>
+									<Tabs.Tab id="pending">
+										待整改 {pendingCnt}
+										<Tabs.Indicator />
+									</Tabs.Tab>
+									<Tabs.Tab id="partial">
+										部分整改 {partialCnt}
+										<Tabs.Indicator />
+									</Tabs.Tab>
+									<Tabs.Tab id="rejected">
+										被驳回 {rejectedCnt}
+										<Tabs.Indicator />
+									</Tabs.Tab>
+									<Tabs.Tab id="rectified">
+										完全整改 {rectifiedCnt}
+										<Tabs.Indicator />
+									</Tabs.Tab>
+								</Tabs.List>
+							</Tabs.ListContainer>
+						</Tabs>
+					</div>
 				</div>
 			</header>
 
-			{/* 管理员配置的问题清单 */}
+			{/* 问题清单 */}
 			<main className="mx-auto w-full max-w-md flex-1 space-y-3.5 px-4 py-4 pb-32">
 				{issuesQuery.isLoading ? (
 					<div className="flex items-center justify-center gap-2 py-16 text-xs text-muted">
@@ -585,15 +1035,17 @@ export function PublicRectifyExperience({
 					</div>
 				) : filteredMyIssues.length === 0 ? (
 					<Card variant="secondary" className="py-12 text-center">
-						<Card.Content className="items-center gap-1">
+						<Card.Content className="items-center gap-2">
 							<p className="text-sm font-medium text-foreground">
 								{myIssues.length === 0
-									? "管理员暂未向你下发整改问题"
+									? "你名下暂时还没有整改问题"
 									: "当前分类下暂无问题"}
 							</p>
 							<p className="text-xs text-muted">
 								{myIssues.length === 0
-									? "如有疑问请联系管理员确认"
+									? unassignedCount > 0
+										? `待认领池还有 ${unassignedCount} 条未指派问题，可前往认领或主动新增`
+										: "可点击上方「新增问题」录入新发现的问题"
 									: "切换上方标签查看其他状态的问题"}
 							</p>
 						</Card.Content>
@@ -602,14 +1054,24 @@ export function PublicRectifyExperience({
 					filteredMyIssues.map((iss, idx) => {
 						const draft = draftMap[iss.id] ?? buildInitialDraft(iss);
 						const isRejected = iss.status === "rejected";
+						const isPartial = iss.status === "partial";
 						const isRectified = iss.status === "rectified";
 						const showEditor = !isClosed && (!isRectified || expandedRectified[iss.id]);
 						const donePhotoCount = draft.photos.filter(
 							(p) => p.status === "done" && Boolean(p.mediaId),
 						).length;
-						const noteOk =
-							!meta.require_rectification_note || Boolean(draft.note.trim());
-						const isReady = donePhotoCount > 0 && noteOk;
+						const hasNote = Boolean(draft.note.trim());
+						const isReady =
+							draft.status === "partial"
+								? donePhotoCount > 0 || hasNote
+								: donePhotoCount > 0 &&
+									(!meta.require_rectification_note || hasNote);
+						const waitingLabel =
+							draft.status === "partial"
+								? "需填说明或传照片"
+								: donePhotoCount === 0
+									? "待上传整改照"
+									: "待填整改说明";
 
 						return (
 							<Card key={iss.id}>
@@ -627,24 +1089,39 @@ export function PublicRectifyExperience({
 										<Chip
 											size="sm"
 											variant="soft"
-											color={isReady ? "success" : "default"}
+											color={
+												isPartial && !draft.dirty
+													? "accent"
+													: isReady
+														? "success"
+														: "default"
+											}
 										>
-											{isReady
-												? "已填好"
-												: donePhotoCount === 0
-													? "待上传整改照"
-													: "待填整改说明"}
+											{isPartial && !draft.dirty
+												? "已暂存进展"
+												: isReady
+													? draft.status === "partial"
+														? "可提交(部分)"
+														: "已填好"
+													: waitingLabel}
 										</Chip>
 									)}
 								</Card.Header>
 
 								<Card.Content className="space-y-3 pt-1">
-									{/* 管理员下发的问题描述 */}
-									<p className="text-sm font-medium leading-relaxed text-foreground">
-										{iss.description || "（请对照下方问题现场原图进行整改）"}
-									</p>
+									{/* 问题标题与描述 */}
+									<div className="space-y-1">
+										<p className="text-sm font-semibold leading-snug text-foreground">
+											{getIssueDisplayTitle(iss)}
+										</p>
+										{iss.title.trim() && iss.description.trim() && (
+											<p className="whitespace-pre-wrap text-xs leading-relaxed text-muted">
+												{iss.description}
+											</p>
+										)}
+									</div>
 
-									{/* 管理员附带的问题现场原图 */}
+									{/* 问题现场原图 */}
 									{iss.original_photos.length > 0 && (
 										<div className="space-y-1.5">
 											<span className="text-[11px] font-medium text-muted">
@@ -696,16 +1173,93 @@ export function PublicRectifyExperience({
 										</Alert>
 									)}
 
+									{isPartial && iss.rectification?.submitted_at && (
+										<p className="text-[11px] text-accent tabular-nums">
+											上次部分整改提交于{" "}
+											{formatDateTime(iss.rectification.submitted_at)}
+										</p>
+									)}
+
 									<Separator />
 
-									{/* 编辑态（待整改 / 被驳回 / 点击修改） */}
+									{/* 编辑态（待整改 / 部分整改 / 被驳回 / 点击修改） */}
 									{showEditor ? (
 										<div className="space-y-3">
+											{/* 整改程度选择：部分整改 / 完全整改 */}
+											<div className="space-y-1.5">
+												<div className="flex items-center justify-between gap-2">
+													<span className="text-xs font-medium text-foreground">
+														整改程度
+													</span>
+													<div
+														role="radiogroup"
+														aria-label={`问题 ${idx + 1} 整改程度`}
+														className="inline-flex rounded-xl border border-border bg-surface-secondary p-0.5 text-xs"
+													>
+														<button
+															type="button"
+															role="radio"
+															aria-checked={
+																draft.status === "partial"
+															}
+															onClick={() =>
+																updateDraft(iss.id, (prev) => ({
+																	...prev,
+																	status: "partial",
+																	dirty: true,
+																}))
+															}
+															className={cn(
+																"rounded-lg px-2.5 py-1 font-medium transition",
+																draft.status === "partial"
+																	? "bg-accent text-accent-foreground shadow-2xs"
+																	: "text-zinc-600 hover:text-zinc-900",
+															)}
+														>
+															部分整改
+														</button>
+														<button
+															type="button"
+															role="radio"
+															aria-checked={
+																draft.status === "rectified"
+															}
+															onClick={() =>
+																updateDraft(iss.id, (prev) => ({
+																	...prev,
+																	status: "rectified",
+																	dirty: true,
+																}))
+															}
+															className={cn(
+																"rounded-lg px-2.5 py-1 font-medium transition",
+																draft.status === "rectified"
+																	? "bg-emerald-600 text-white shadow-2xs"
+																	: "text-zinc-600 hover:text-zinc-900",
+															)}
+														>
+															完全整改
+														</button>
+													</div>
+												</div>
+												<p className="text-[11px] text-muted">
+													{draft.status === "partial"
+														? "可仅填进度说明或上传阶段性照片（至少一项）；不计入已完成分子"
+														: meta.require_rectification_note
+															? "需至少上传 1 张整改后照片，并填写整改文字说明"
+															: "需至少上传 1 张整改后照片"}
+												</p>
+											</div>
+
 											<div className="space-y-1.5">
 												<div className="flex items-center justify-between text-xs">
 													<span className="font-medium text-foreground">
-														整改后照片{" "}
-														<span className="text-danger">*</span>
+														{draft.status === "partial"
+															? "阶段性照片（选填）"
+															: "整改后照片 "}
+														{draft.status === "rectified" && (
+															<span className="text-danger">*</span>
+														)}
 													</span>
 													<span className="text-[11px] text-muted tabular-nums">
 														{draft.photos.length} / {maxPhotos}
@@ -729,7 +1283,10 @@ export function PublicRectifyExperience({
 
 											<TextField
 												fullWidth
-												isRequired={meta.require_rectification_note}
+												isRequired={
+													draft.status === "rectified" &&
+													meta.require_rectification_note
+												}
 												value={draft.note}
 												onChange={(val) =>
 													updateDraft(iss.id, (prev) => ({
@@ -740,21 +1297,23 @@ export function PublicRectifyExperience({
 												}
 											>
 												<Label className="text-xs">
-													整改说明（
-													{meta.require_rectification_note
-														? "必填"
-														: "选填"}
-													）
+													{draft.status === "partial"
+														? "进度说明（与照片至少填一项）"
+														: `整改说明（${meta.require_rectification_note ? "必填" : "选填"}）`}
 												</Label>
 												<TextArea
 													rows={2}
-													placeholder="简要说明已采取的整改措施…"
+													placeholder={
+														draft.status === "partial"
+															? "说明当前整改进度与预计完成时间…"
+															: "简要说明已采取的整改措施…"
+													}
 													className="text-sm"
 												/>
 											</TextField>
 										</div>
 									) : (
-										/* 已提交只读预览态 */
+										/* 完全整改只读预览态（展示整改时间与照片） */
 										<div className="space-y-2.5">
 											{iss.rectification &&
 												iss.rectification.photos.length > 0 && (
@@ -793,8 +1352,8 @@ export function PublicRectifyExperience({
 											)}
 											<div className="flex items-center justify-between text-[11px] text-muted">
 												<span className="tabular-nums">
-													提交于{" "}
-													{formatRelativeTime(
+													整改时间：
+													{formatDateTime(
 														iss.rectification?.submitted_at,
 													)}
 												</span>
@@ -823,7 +1382,7 @@ export function PublicRectifyExperience({
 				)}
 			</main>
 
-			{/* 全页唯一底部统一提交栏（非写一个交一个！） */}
+			{/* 全页唯一底部统一提交栏 */}
 			{!isClosed && myIssues.length > 0 && (
 				<footer className="safe-bottom fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface/95 backdrop-blur-sm">
 					<div className="mx-auto max-w-md space-y-1.5 px-4 pt-2.5">
@@ -832,7 +1391,7 @@ export function PublicRectifyExperience({
 								? "有照片正在上传，请稍候…"
 								: readyItems.length > 0
 									? `已填好 ${readyItems.length} 项整改，点击下方按钮一次统一提交`
-									: "请先为待整改问题上传整改后照片"}
+									: "上传整改照或切换「部分整改」填写进度说明后即可提交"}
 						</p>
 						<Button
 							fullWidth
@@ -854,6 +1413,15 @@ export function PublicRectifyExperience({
 					</div>
 				</footer>
 			)}
+
+			<PublicAddIssueDialog
+				open={addIssueOpen}
+				onClose={() => setAddIssueOpen(false)}
+				token={token}
+				assignees={assignees}
+				defaultAssigneeId={addIssueDefaultAssignee}
+				maxPhotos={maxPhotos}
+			/>
 
 			<PhotoLightbox
 				images={lightbox?.images ?? []}
