@@ -2,6 +2,7 @@
 	"name": "litegrid-web",
 	"private": true,
 	"type": "module",
+	"packageManager": "pnpm@11.9.0",
 	"scripts": {
 		"dev": "pnpm generate-routes && vite --port 5173",
 		"generate-routes": "tsr generate",
