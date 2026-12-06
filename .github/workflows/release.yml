@@ -1,0 +1,121 @@
+name: Release
+
+# 推送 SemVer 标签（如 v1.0.0 或 v1.1.0-rc.1）时：
+# 1. 校验标签指向的提交已合入 main 且存在完整成功的 CI 证据；
+# 2. 不重新构建，直接为原不可变 digest 追加版本镜像标签；
+# 3. 创建 GitHub Release 并附带 release-manifest.json。
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+
+permissions:
+  contents: read
+
+jobs:
+  runner:
+    name: Pick runner
+    uses: ./.github/workflows/pick-runner.yml
+    secrets: inherit
+
+  release:
+    name: Archive images & publish GitHub Release
+    needs: runner
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Verify tagged commit is on main
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --filter=blob:none origin main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error::标签 ${GITHUB_REF_NAME} 指向的提交 (${GITHUB_SHA}) 不在 origin/main 上，拒绝发布"
+            exit 1
+          fi
+
+      - name: Fetch verified CI release manifest
+        id: evidence
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          RUN_INFO=$(gh api \
+            "repos/${GH_REPO}/actions/workflows/ci.yml/runs?branch=main&status=success&head_sha=${GITHUB_SHA}&per_page=20" \
+            --jq '([.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | sort_by(.run_number) | last) // empty | "\(.id) \(.run_attempt)"')
+          if [ -z "$RUN_INFO" ]; then
+            echo "::error::未找到 main 分支上 SHA=${GITHUB_SHA} 的完整成功 CI 运行记录；请等待 CI 通过后再重跑"
+            exit 1
+          fi
+          read -r RUN_ID RUN_ATTEMPT <<< "$RUN_INFO"
+
+          mkdir -p "$RUNNER_TEMP/release"
+          gh run download "$RUN_ID" \
+            --name "release-manifest-${RUN_ATTEMPT}" \
+            --dir "$RUNNER_TEMP/release"
+
+          python3 scripts/ci/release-evidence.py verify \
+            --manifest "$RUNNER_TEMP/release/release-manifest.json" \
+            --expected-revision "$GITHUB_SHA" \
+            --expected-run-id "$RUN_ID" \
+            --expected-run-attempt "$RUN_ATTEMPT" \
+            --retag-version "$GITHUB_REF_NAME" \
+            --output "$RUNNER_TEMP/release/release-manifest-${GITHUB_REF_NAME}.json"
+
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Alias immutable GHCR digests to version tags
+        env:
+          TAG: ${{ github.ref_name }}
+          API_IMAGE: ${{ steps.evidence.outputs.api_image }}
+          WEB_IMAGE: ${{ steps.evidence.outputs.web_image }}
+        run: |
+          set -euo pipefail
+          is_pre=false
+          [[ "$TAG" == *-* ]] && is_pre=true
+          minor_tag="${TAG%.*}"
+
+          for pair in "api:${API_IMAGE}" "web:${WEB_IMAGE}"; do
+            svc="${pair%%:*}"
+            ref="${pair#*:}"
+            tag_args=(-t "ghcr.io/vod-studio/litegrid-${svc}:${TAG}")
+            if [ "$is_pre" = false ]; then
+              tag_args+=(-t "ghcr.io/vod-studio/litegrid-${svc}:${minor_tag}")
+            fi
+            docker buildx imagetools create "${tag_args[@]}" "$ref"
+          done
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          manifest="$RUNNER_TEMP/release/release-manifest-${TAG}.json"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$manifest" --clobber
+          else
+            flags=(--generate-notes --title "$TAG")
+            if [[ "$TAG" == *-* ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$TAG" "$manifest" "${flags[@]}"
+          fi

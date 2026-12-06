@@ -1,0 +1,284 @@
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: '部署已有 main 完整 CI 验收证据的 40 位 SHA（留空部署当前 main HEAD）'
+        required: false
+        default: ''
+      rollback:
+        description: '回滚到服务器已归档版本（填 previous 回滚上一健康版，或填具体版本名）；同时暂停自动部署'
+        required: false
+        default: ''
+      resume:
+        description: '显式解除手动回滚后的暂停状态（仅正向部署验证成功后生效）'
+        type: boolean
+        default: false
+      component:
+        description: '部署组件（回滚时必须为 both）'
+        type: choice
+        options: [both, api, web]
+        default: both
+      reason:
+        description: '本次操作备注（写入服务器 .releases/history.log）'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  # 在 GitHub 托管机校验参数并拉取 CI 验收清单（生产机 rua 无需安装 gh CLI，且非法请求不会唤醒生产机）。
+  prepare:
+    name: Prepare release manifest
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.evidence.outputs.mode }}
+      revision: ${{ steps.evidence.outputs.revision }}
+      manifest: ${{ steps.evidence.outputs.manifest }}
+    steps:
+      - name: Validate dispatch arguments
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          ROLLBACK: ${{ inputs.rollback }}
+          REVISION: ${{ inputs.revision }}
+          RESUME: ${{ inputs.resume }}
+          COMPONENT: ${{ inputs.component }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ROLLBACK" ] && [ "$RESUME" = "true" ]; then
+            echo '::error::rollback 与 resume 不能同时启用'
+            exit 1
+          fi
+          if [ -n "$ROLLBACK" ] && [ -n "$REVISION" ]; then
+            echo '::error::rollback 与 revision 不能同时填写'
+            exit 1
+          fi
+          if [ -n "$ROLLBACK" ] && [ "$COMPONENT" != "both" ]; then
+            echo '::error::回滚必须恢复完整版本（component=both）'
+            exit 1
+          fi
+
+      - name: Checkout evidence validator
+        if: inputs.rollback == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          sparse-checkout: scripts/ci/release-evidence.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Download & verify CI release manifest
+        id: evidence
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ROLLBACK: ${{ inputs.rollback }}
+          WF_RUN_ID: ${{ github.event.workflow_run.id }}
+          WF_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WF_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ROLLBACK" ]; then
+            echo "mode=rollback" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            RUN_ID="$WF_RUN_ID"
+            RUN_ATTEMPT="$WF_RUN_ATTEMPT"
+            TARGET_SHA="$WF_HEAD_SHA"
+          else
+            TARGET_SHA="${INPUT_REVISION:-$(git rev-parse HEAD)}"
+            if ! [[ "$TARGET_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+              echo "::error::revision 必须是 40 位完整 commit SHA（当前：${TARGET_SHA}）"
+              exit 1
+            fi
+            RUN_INFO=$(gh api \
+              "repos/${GH_REPO}/actions/workflows/ci.yml/runs?branch=main&status=success&head_sha=${TARGET_SHA}&per_page=20" \
+              --jq '([.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | sort_by(.run_number) | last) // empty | "\(.id) \(.run_attempt)"')
+            if [ -z "$RUN_INFO" ]; then
+              echo "::error::未找到 main 分支上 SHA=${TARGET_SHA} 的完整成功 CI 运行记录"
+              exit 1
+            fi
+            read -r RUN_ID RUN_ATTEMPT <<< "$RUN_INFO"
+          fi
+
+          rm -rf "$RUNNER_TEMP/evidence"
+          mkdir -p "$RUNNER_TEMP/evidence"
+          gh run download "$RUN_ID" \
+            --name "release-manifest-${RUN_ATTEMPT}" \
+            --dir "$RUNNER_TEMP/evidence"
+
+          python3 scripts/ci/release-evidence.py verify \
+            --manifest "$RUNNER_TEMP/evidence/release-manifest.json" \
+            --expected-revision "$TARGET_SHA" \
+            --expected-run-id "$RUN_ID" \
+            --expected-run-attempt "$RUN_ATTEMPT"
+
+          compact=$(python3 - "$RUNNER_TEMP/evidence/release-manifest.json" <<'PY'
+          import json, pathlib, sys
+          data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          print(json.dumps(data, separators=(",", ":")))
+          PY
+          )
+          {
+            echo "mode=deploy"
+            echo "manifest=${compact}"
+          } >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy production
+    needs: prepare
+    runs-on: [self-hosted, rua]
+    environment: production
+    timeout-minutes: 25
+    # 绝不中断进行中的生产迁移与切换；排队等待上一事务完成
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      HTTP_PROXY: ${{ vars.DEPLOY_HTTP_PROXY || 'http://127.0.0.1:20171' }}
+      HTTPS_PROXY: ${{ vars.DEPLOY_HTTPS_PROXY || 'http://127.0.0.1:20171' }}
+      GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+      GIT_HTTP_LOW_SPEED_TIME: '30'
+    outputs:
+      status: ${{ steps.tx.outputs.status }}
+    steps:
+      - name: Checkout deployment toolchain (main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        timeout-minutes: 3
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Checkout target release config
+        if: needs.prepare.outputs.mode == 'deploy'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        timeout-minutes: 6
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+          path: release-source
+          # 保留提交历史以校验祖先关系（防止旧运行覆盖线上新版本）
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            docker-compose.yml
+            deploy/compose
+            deploy/nginx
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Login to GHCR (with retry)
+        if: needs.prepare.outputs.mode == 'deploy'
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+          REGISTRY_AUTH_FILE: ${{ runner.temp }}/litegrid-registry-auth.json
+        run: |
+          set -euo pipefail
+          cli="podman"
+          if ! command -v podman >/dev/null 2>&1; then
+            cli="docker"
+          fi
+          for attempt in 1 2 3; do
+            status=0
+            printf '%s' "$GH_TOKEN" |
+              timeout --kill-after=5s 60s "$cli" login ghcr.io -u "$GH_ACTOR" --password-stdin ||
+              status=$?
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo '::error::GHCR 登录三次失败，未执行部署事务'
+              exit "$status"
+            fi
+            echo "::warning::GHCR 登录失败（退出码 ${status}），准备第 $((attempt + 1)) 次尝试"
+            sleep "$((attempt * 5))"
+          done
+
+      - name: Execute deployment transaction
+        id: tx
+        env:
+          MODE: ${{ needs.prepare.outputs.mode }}
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+          EXPECTED_REV: ${{ needs.prepare.outputs.revision }}
+          ROLLBACK: ${{ inputs.rollback }}
+          RESUME: ${{ inputs.resume }}
+          COMPONENT: ${{ inputs.component || 'both' }}
+          REASON: ${{ inputs.reason }}
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/root/docker/litegrid' }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://litegrid.xunrua.top' }}
+          REGISTRY_AUTH_FILE: ${{ runner.temp }}/litegrid-registry-auth.json
+        run: |
+          set -euo pipefail
+          args=(--deploy-dir "$DEPLOY_DIR" --site-url "$SITE_URL")
+          if [ -n "$REASON" ]; then
+            args+=(--reason "$REASON")
+          fi
+          if [ "$MODE" = "rollback" ]; then
+            args+=(--rollback "$ROLLBACK" --component both)
+          else
+            printf '%s\n' "$MANIFEST" > "$RUNNER_TEMP/release-manifest.json"
+            python3 scripts/ci/release-evidence.py verify \
+              --manifest "$RUNNER_TEMP/release-manifest.json" \
+              --expected-revision "$EXPECTED_REV"
+            args+=(
+              --manifest "$RUNNER_TEMP/release-manifest.json"
+              --source-root release-source
+              --component "$COMPONENT"
+            )
+            if [ "$RESUME" = "true" ]; then
+              args+=(--resume)
+            fi
+          fi
+          python3 scripts/deploy/deploy-release.py "${args[@]}"
+
+      - name: Cleanup registry credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/litegrid-registry-auth.json"
+
+  notify-failure:
+    name: Notify deploy failure
+    needs: [prepare, deploy]
+    if: always() && failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: ./.github/actions/deploy-alert
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          run_id: ${{ github.run_id }}
+          reason: 生产部署或回滚事务失败，请检查日志、.releases/pending.json 与线上状态
+          mentions: ${{ vars.DEPLOY_ALERT_MENTIONS || '@xunrua' }}

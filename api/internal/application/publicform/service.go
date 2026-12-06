@@ -268,10 +268,8 @@ func (s *Service) SubmitRectifications(ctx context.Context, shareToken, scopeCoo
 			return nil, shared.Forbidden("只能提交当前选中责任人名下的问题")
 		}
 		if item.Description != nil || len(item.OriginalPhotoIDs) > 0 {
-			desc := iss.Description
 			if item.Description != nil {
-				desc = strings.TrimSpace(*item.Description)
-				if desc == "" {
+				if strings.TrimSpace(*item.Description) == "" {
 					return nil, shared.Validation("问题描述不能为空")
 				}
 			}

@@ -1,0 +1,59 @@
+name: Pick runner
+
+# 优先使用组织级自托管 runner omarchy (id: 216)，不可用或未开启时自动回退 ubuntu-latest。
+# 调用方：runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+on:
+  workflow_call:
+    inputs:
+      require_self_hosted:
+        description: 强制自托管验收，禁止回退官方 runner
+        type: boolean
+        default: false
+    secrets:
+      RUNNER_STATUS_TOKEN:
+        description: 只读「Self-hosted runners」组织权限的 token；缺省时回退官方 runner
+        required: false
+    outputs:
+      labels:
+        description: runs-on 标签的 JSON 数组
+        value: ${{ jobs.pick.outputs.labels }}
+
+permissions:
+  contents: read
+
+jobs:
+  pick:
+    name: Pick runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      labels: ${{ steps.pick.outputs.labels }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # 决定是否调度自托管机的脚本绝不从待审 PR 检出
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          sparse-checkout: scripts/ci/pick-ci-runner.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - id: pick
+        env:
+          REQUIRE_SELF_HOSTED: ${{ inputs.require_self_hosted }}
+          ENABLED: ${{ vars.SELF_HOSTED_RUNNER }}
+          TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          EVENT: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+          RUNNER_ID: "216"
+          ORG: VOD-Studio
+        run: |
+          if [ -f scripts/ci/pick-ci-runner.sh ]; then
+            bash scripts/ci/pick-ci-runner.sh
+          elif [ "$REQUIRE_SELF_HOSTED" = "true" ]; then
+            echo '::error::base ref 缺少 scripts/ci/pick-ci-runner.sh，禁止回退官方 runner' >&2
+            exit 1
+          else
+            echo 'runner_pick_reason=base ref has no pick-ci-runner.sh yet; falling back to ubuntu-latest' >> "$GITHUB_STEP_SUMMARY"
+            echo 'labels=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
+          fi

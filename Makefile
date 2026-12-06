@@ -1,4 +1,4 @@
-.PHONY: help dev dev-db dev-db-down api-dev api-migrate api-seed api-test api-lint web-dev web-lint web-typecheck web-test web-build
+.PHONY: help dev dev-db dev-db-down api-dev api-migrate api-seed api-test api-lint web-dev web-lint web-typecheck web-test web-build scripts-test ci
 
 DATABASE_URL ?= postgres://litegrid:litegrid@127.0.0.1:5433/litegrid?sslmode=disable
 TEST_DATABASE_URL ?= postgres://litegrid:litegrid@127.0.0.1:5433/litegrid_test?sslmode=disable
@@ -29,8 +29,13 @@ api-dev: ## 启动后端 API 服务（默认 :8080）
 api-test: ## 运行后端单元与完整 HTTP Router 集成测试
 	cd api && TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -v ./...
 
-api-lint: ## 运行后端静态检查
+api-lint: ## 运行后端静态检查（go vet 与 golangci-lint）
 	cd api && go vet ./...
+	@if command -v golangci-lint >/dev/null 2>&1; then \
+		cd api && golangci-lint run --timeout 5m; \
+	else \
+		echo "[litegrid] 未安装 golangci-lint，已跳过扩展静态检查"; \
+	fi
 
 web-dev: ## 启动前端开发服务器（默认 :5173）
 	cd web && pnpm dev
@@ -46,3 +51,8 @@ web-test: ## 运行前端 Vitest 行为测试
 
 web-build: ## 构建前端生产包
 	cd web && pnpm build
+
+scripts-test: ## 运行 CI 与部署脚本单元测试
+	python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+
+ci: api-lint api-test web-lint web-typecheck web-test web-build scripts-test ## 运行与 GitHub Actions 对齐的本地全量检查

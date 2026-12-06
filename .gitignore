@@ -13,6 +13,10 @@ data/
 api/bin/
 api/coverage.out
 
+# Python
+__pycache__/
+*.py[cod]
+
 # Node / Frontend
 web/node_modules/
 web/dist/

@@ -1,0 +1,17 @@
+# 避免宿主机 node_modules（如 macOS arm64 原生二进制）污染容器内依赖
+node_modules/
+.pnpm-store/
+
+# 构建与测试产物（容器内由 pnpm build 重新生成）
+dist/
+coverage/
+playwright-report/
+test-results/
+src/routeTree.gen.ts
+.tanstack/
+
+# 敏感配置与杂项
+.env*
+!.env.example
+.git/
+.DS_Store

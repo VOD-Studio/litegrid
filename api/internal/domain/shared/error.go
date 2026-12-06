@@ -8,16 +8,16 @@ import (
 type ErrorCode string
 
 const (
-	CodeNotFound        ErrorCode = "NOT_FOUND"
-	CodeBadRequest      ErrorCode = "BAD_REQUEST"
-	CodeUnauthorized    ErrorCode = "UNAUTHORIZED"
-	CodeForbidden       ErrorCode = "FORBIDDEN"
-	CodeConflict        ErrorCode = "CONFLICT"
-	CodeValidation      ErrorCode = "VALIDATION_ERROR"
+	CodeNotFound         ErrorCode = "NOT_FOUND"
+	CodeBadRequest       ErrorCode = "BAD_REQUEST"
+	CodeUnauthorized     ErrorCode = "UNAUTHORIZED"
+	CodeForbidden        ErrorCode = "FORBIDDEN"
+	CodeConflict         ErrorCode = "CONFLICT"
+	CodeValidation       ErrorCode = "VALIDATION_ERROR"
 	CodePasscodeRequired ErrorCode = "PASSCODE_REQUIRED"
-	CodeFormClosed      ErrorCode = "FORM_CLOSED"
-	CodeTooManyRequests ErrorCode = "TOO_MANY_REQUESTS"
-	CodeInternal        ErrorCode = "INTERNAL_ERROR"
+	CodeFormClosed       ErrorCode = "FORM_CLOSED"
+	CodeTooManyRequests  ErrorCode = "TOO_MANY_REQUESTS"
+	CodeInternal         ErrorCode = "INTERNAL_ERROR"
 )
 
 // DomainError 统一领域错误载体，由 HTTP 接口层翻译为状态码与 JSON 响应。

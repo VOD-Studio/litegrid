@@ -1,0 +1,10 @@
+.git
+.env*
+!.env.example
+bin/
+data/
+coverage.out
+*.md
+*.test
+tmp/
+.DS_Store
