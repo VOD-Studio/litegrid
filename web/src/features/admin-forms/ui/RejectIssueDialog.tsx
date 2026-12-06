@@ -39,7 +39,7 @@ export function RejectIssueDialog({ formId, issue, onClose }: RejectIssueDialogP
 			title="退回重改"
 			description={
 				issue
-					? `将「${issue.assignee_name}」的该条问题置为已退回，原整改照片保留便于对照重拍`
+					? `将「${issue.assignee_name || "未指派"}」的该条问题置为已退回，原整改照片保留便于对照重拍`
 					: undefined
 			}
 			size="sm"

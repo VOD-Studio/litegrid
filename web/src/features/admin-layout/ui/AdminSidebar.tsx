@@ -4,6 +4,7 @@ import { Button } from "@heroui/react";
 import { cn } from "@shared/lib/cn";
 import { Link } from "@tanstack/react-router";
 import {
+	BarChart3,
 	ClipboardList,
 	LogOut,
 	PanelLeftClose,
@@ -40,6 +41,7 @@ export function AdminSidebar({
 	const toggle = useAdminSidebarStore((s) => s.toggle);
 
 	const isFormsSection = pathname === "/admin" || pathname.startsWith("/admin/forms");
+	const isReportsSection = pathname.startsWith("/admin/reports");
 	const isAccountsSection = pathname.startsWith("/admin/accounts");
 
 	const openCount = forms.filter((f) => f.status === "open").length;
@@ -75,6 +77,16 @@ export function AdminSidebar({
 					>
 						<ClipboardList className="size-3.5" />
 						表单
+					</Link>
+					<Link
+						to="/admin/reports"
+						className={cn(
+							"inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium",
+							isReportsSection ? "bg-white/15 text-white" : "text-zinc-400",
+						)}
+					>
+						<BarChart3 className="size-3.5" />
+						进度导出
 					</Link>
 					{admin.role === "super_admin" && (
 						<Link
@@ -121,6 +133,15 @@ export function AdminSidebar({
 							className="lg-admin-rail__btn flex size-10 items-center justify-center rounded-xl"
 						>
 							<ClipboardList className="size-[18px]" />
+						</Link>
+
+						<Link
+							to="/admin/reports"
+							title="每日进度与导出"
+							data-active={isReportsSection}
+							className="lg-admin-rail__btn flex size-10 items-center justify-center rounded-xl"
+						>
+							<BarChart3 className="size-[18px]" />
 						</Link>
 
 						{admin.role === "super_admin" && (

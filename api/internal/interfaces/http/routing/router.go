@@ -71,6 +71,18 @@ func NewRouter(d *Deps) chi.Router {
 				acc.Patch("/{id}", d.AuthHandler.UpdateAccount)
 			})
 
+			// 跨表单每日进度报表与全量数据导出
+			adm.Route("/reports", func(rep chi.Router) {
+				rep.Get("/daily", d.FormHandler.GetGlobalDailyProgress)
+				rep.Get("/daily/export", d.ExportHandler.DownloadGlobalDailyProgress)
+			})
+			adm.Route("/exports", func(ex chi.Router) {
+				ex.Get("/", d.ExportHandler.ListGlobalExports)
+				ex.Post("/", d.ExportHandler.CreateGlobalExport)
+				ex.Get("/{jobId}", d.ExportHandler.GetGlobalExport)
+				ex.Get("/{jobId}/download", d.ExportHandler.DownloadGlobalExport)
+			})
+
 			// 表单、名单、问题、进度、图片与异步导出
 			adm.Route("/forms", func(fr chi.Router) {
 				fr.Get("/", d.FormHandler.ListForms)
@@ -80,8 +92,11 @@ func NewRouter(d *Deps) chi.Router {
 					f.Get("/", d.FormHandler.GetForm)
 					f.Patch("/", d.FormHandler.UpdateForm)
 					f.Delete("/", d.FormHandler.DeleteForm)
+					f.Post("/duplicate", d.FormHandler.DuplicateForm)
 					f.Post("/rotate-link", d.FormHandler.RotateShareLink)
 					f.Get("/progress", d.FormHandler.GetProgress)
+					f.Get("/progress/daily", d.FormHandler.GetFormDailyProgress)
+					f.Get("/progress/daily/export", d.ExportHandler.DownloadFormDailyProgress)
 
 					f.Get("/assignees", d.FormHandler.ListAssignees)
 					f.Post("/assignees", d.FormHandler.CreateAssignee)
@@ -114,6 +129,9 @@ func NewRouter(d *Deps) chi.Router {
 			pub.Get("/", d.PublicHandler.GetFormMeta)
 			pub.Post("/unlock", d.PublicHandler.Unlock)
 			pub.Get("/assignees", d.PublicHandler.ListAssignees)
+			pub.Get("/unassigned", d.PublicHandler.ListUnassignedIssues)
+			pub.Post("/issues", d.PublicHandler.CreatePublicIssue)
+			pub.Post("/issues/{issueId}/claim", d.PublicHandler.ClaimIssue)
 			pub.Get("/assignees/{assigneeId}/issues", d.PublicHandler.GetAssigneeIssues)
 			pub.Post("/assignees/{assigneeId}/submissions", d.PublicHandler.CreateSelfReportSubmissions)
 			pub.Post("/assignees/{assigneeId}/rectifications", d.PublicHandler.SubmitRectifications)

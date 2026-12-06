@@ -1,6 +1,7 @@
 import type {
 	AssigneeDTO,
 	CollectionMode,
+	DailyProgressReportDTO,
 	ExportJobDTO,
 	FormDTO,
 	FormProgressOverviewDTO,
@@ -13,16 +14,64 @@ import type {
 import { apiRequest } from "@shared/api/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+/** 后台表单、报表与导出 TanStack Query 键集合。 */
 export const formKeys = {
 	all: ["admin", "forms"] as const,
 	list: (q: string, status: string) => ["admin", "forms", "list", q, status] as const,
 	detail: (formId: string) => ["admin", "forms", formId] as const,
 	assignees: (formId: string) => ["admin", "forms", formId, "assignees"] as const,
 	progress: (formId: string) => ["admin", "forms", formId, "progress"] as const,
+	daily: (formId: string, from: string, to: string) =>
+		["admin", "forms", formId, "daily", from, to] as const,
+	globalDaily: (formIds: string[], from: string, to: string) =>
+		["admin", "reports", "daily", [...formIds].sort().join(","), from, to] as const,
 	issues: (formId: string, filters: { assigneeId?: string; status?: string; q?: string }) =>
 		["admin", "forms", formId, "issues", filters] as const,
 	exports: (formId: string) => ["admin", "forms", formId, "exports"] as const,
+	globalExports: ["admin", "exports", "global"] as const,
 };
+
+function buildDailyQueryString(params: { formIds?: string[]; from?: string; to?: string }): string {
+	const sp = new URLSearchParams();
+	if (params.from) sp.set("from", params.from);
+	if (params.to) sp.set("to", params.to);
+	if (params.formIds && params.formIds.length > 0) {
+		sp.set("form_ids", params.formIds.join(","));
+	}
+	const qs = sp.toString();
+	return qs ? `?${qs}` : "";
+}
+
+/** 构造单表单每日工作进度表 Excel 下载链接。 */
+export function getFormDailyExportUrl(formId: string, from?: string, to?: string): string {
+	return `/api/v1/admin/forms/${formId}/progress/daily/export${buildDailyQueryString({ from, to })}`;
+}
+
+/** 构造跨表单全局每日工作进度表 Excel 下载链接。 */
+export function getGlobalDailyExportUrl(formIds?: string[], from?: string, to?: string): string {
+	return `/api/v1/admin/reports/daily/export${buildDailyQueryString({ formIds, from, to })}`;
+}
+
+/** 更新表单配置请求体。 */
+export interface UpdateFormPayload {
+	collection_mode?: CollectionMode;
+	title?: string;
+	description?: string;
+	status?: FormStatus;
+	require_rectification_note?: boolean;
+	max_items_per_assignee?: number;
+	max_photos_per_field?: number;
+	passcode?: string;
+}
+
+/** 批量下发问题中的单条草稿项。 */
+export interface BatchIssueDraftPayload {
+	title?: string;
+	description: string;
+	photo_ids: string[];
+	target_scope?: "all" | "selected" | "unassigned";
+	assignee_ids?: string[];
+}
 
 export function useAdminForms(q = "", status = "") {
 	return useQuery({
@@ -75,22 +124,53 @@ export function useCreateForm() {
 export function useUpdateForm(formId: string) {
 	const qc = useQueryClient();
 	return useMutation({
-		mutationFn: (body: {
-			collection_mode?: CollectionMode;
-			title?: string;
-			description?: string;
-			status?: FormStatus;
-			require_rectification_note?: boolean;
-			max_items_per_assignee?: number;
-			max_photos_per_field?: number;
-			passcode?: string;
-		}) =>
+		mutationFn: (body: UpdateFormPayload) =>
 			apiRequest<FormDTO>(`/api/v1/admin/forms/${formId}`, {
 				method: "PATCH",
 				body: JSON.stringify(body),
 			}),
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: formKeys.detail(formId) });
+			void qc.invalidateQueries({ queryKey: formKeys.all });
+		},
+	});
+}
+
+/** 按动态 formId 更新表单配置（用于表单列表行内快捷切换状态/编辑）。 */
+export function useUpdateFormById() {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: ({ formId, ...body }: UpdateFormPayload & { formId: string }) =>
+			apiRequest<FormDTO>(`/api/v1/admin/forms/${formId}`, {
+				method: "PATCH",
+				body: JSON.stringify(body),
+			}),
+		onSuccess: (_data, variables) => {
+			void qc.invalidateQueries({ queryKey: formKeys.detail(variables.formId) });
+			void qc.invalidateQueries({ queryKey: formKeys.all });
+		},
+	});
+}
+
+/** 复制已有表单为新草稿（可选择复制责任人名单与问题文案）。 */
+export function useDuplicateForm() {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (input: {
+			formId: string;
+			title?: string;
+			copy_assignees?: boolean;
+			copy_issues?: boolean;
+		}) =>
+			apiRequest<FormDTO>(`/api/v1/admin/forms/${input.formId}/duplicate`, {
+				method: "POST",
+				body: JSON.stringify({
+					title: input.title,
+					copy_assignees: input.copy_assignees,
+					copy_issues: input.copy_issues,
+				}),
+			}),
+		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: formKeys.all });
 		},
 	});
@@ -115,6 +195,7 @@ export function useDeleteForm() {
 			apiRequest<void>(`/api/v1/admin/forms/${formId}`, { method: "DELETE" }),
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: formKeys.all });
+			void qc.invalidateQueries({ queryKey: ["admin", "reports"] });
 		},
 	});
 }
@@ -127,6 +208,29 @@ export function useAdminProgress(formId: string) {
 		enabled: Boolean(formId),
 		refetchOnWindowFocus: true,
 		refetchInterval: 30_000,
+	});
+}
+
+/** 查询单个表单的每日完成进度聚合报表。 */
+export function useFormDailyProgress(formId: string, from = "", to = "") {
+	return useQuery({
+		queryKey: formKeys.daily(formId, from, to),
+		queryFn: () =>
+			apiRequest<DailyProgressReportDTO>(
+				`/api/v1/admin/forms/${formId}/progress/daily${buildDailyQueryString({ from, to })}`,
+			),
+		enabled: Boolean(formId),
+	});
+}
+
+/** 查询全部或指定多个表单的每日完成进度聚合报表。 */
+export function useGlobalDailyProgress(formIds: string[] = [], from = "", to = "") {
+	return useQuery({
+		queryKey: formKeys.globalDaily(formIds, from, to),
+		queryFn: () =>
+			apiRequest<DailyProgressReportDTO>(
+				`/api/v1/admin/reports/daily${buildDailyQueryString({ formIds, from, to })}`,
+			),
 	});
 }
 
@@ -232,6 +336,7 @@ export function useCreateIssue(formId: string) {
 			assignee_id?: string | null;
 			new_assignee_name?: string;
 			new_assignee_label?: string;
+			title?: string;
 			description: string;
 			photo_ids: string[];
 		}) =>
@@ -242,53 +347,64 @@ export function useCreateIssue(formId: string) {
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: ["admin", "forms", formId] });
 			void qc.invalidateQueries({ queryKey: formKeys.all });
+			void qc.invalidateQueries({ queryKey: ["admin", "reports"] });
 		},
 	});
 }
 
+/** 批量创建/下发问题（支持统一全员、指定多人、暂不指派及逐条独立指派 per_item）。 */
 export function useCreateIssuesBatch(formId: string) {
 	const qc = useQueryClient();
 	return useMutation({
 		mutationFn: (body: {
-			target_scope: "all" | "selected";
+			target_scope: "all" | "selected" | "unassigned" | "per_item";
 			assignee_ids?: string[];
 			new_assignee_name?: string;
 			new_assignee_label?: string;
-			issues: Array<{ description: string; photo_ids: string[] }>;
+			issues: BatchIssueDraftPayload[];
 		}) =>
-			apiRequest<{ created_count: number; assignee_count: number; issue_count: number }>(
-				`/api/v1/admin/forms/${formId}/issues/batch`,
-				{
-					method: "POST",
-					body: JSON.stringify(body),
-				},
-			),
+			apiRequest<{
+				created_count: number;
+				assignee_count: number;
+				unassigned_count?: number;
+				issue_count: number;
+			}>(`/api/v1/admin/forms/${formId}/issues/batch`, {
+				method: "POST",
+				body: JSON.stringify(body),
+			}),
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: ["admin", "forms", formId] });
 			void qc.invalidateQueries({ queryKey: formKeys.all });
+			void qc.invalidateQueries({ queryKey: ["admin", "reports"] });
 		},
 	});
 }
 
+/** 更新单条问题（支持修改标题、内容、原图、责任人或清空指派）。 */
 export function useUpdateIssue(formId: string) {
 	const qc = useQueryClient();
 	return useMutation({
 		mutationFn: (input: {
 			issueId: string;
-			assignee_id: string;
+			assignee_id?: string | null;
+			clear_assignee?: boolean;
+			title?: string;
 			description: string;
 			photo_ids: string[];
 		}) =>
 			apiRequest<IssueDTO>(`/api/v1/admin/forms/${formId}/issues/${input.issueId}`, {
 				method: "PATCH",
 				body: JSON.stringify({
-					assignee_id: input.assignee_id,
+					assignee_id: input.clear_assignee ? null : input.assignee_id,
+					clear_assignee: input.clear_assignee ?? false,
+					title: input.title,
 					description: input.description,
 					photo_ids: input.photo_ids,
 				}),
 			}),
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: ["admin", "forms", formId] });
+			void qc.invalidateQueries({ queryKey: formKeys.all });
 		},
 	});
 }
@@ -303,6 +419,7 @@ export function useDeleteIssue(formId: string) {
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: ["admin", "forms", formId] });
 			void qc.invalidateQueries({ queryKey: formKeys.all });
+			void qc.invalidateQueries({ queryKey: ["admin", "reports"] });
 		},
 	});
 }
@@ -318,6 +435,7 @@ export function useRejectIssue(formId: string) {
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: ["admin", "forms", formId] });
 			void qc.invalidateQueries({ queryKey: formKeys.all });
+			void qc.invalidateQueries({ queryKey: ["admin", "reports"] });
 		},
 	});
 }
@@ -343,13 +461,55 @@ export function useAdminExports(formId: string) {
 export function useCreateExport(formId: string) {
 	const qc = useQueryClient();
 	return useMutation({
-		mutationFn: (body: { assignee_ids?: string[]; statuses?: IssueStatus[] }) =>
+		mutationFn: (body: {
+			assignee_ids?: string[];
+			include_unassigned?: boolean;
+			statuses?: IssueStatus[];
+			from?: string;
+			to?: string;
+		}) =>
 			apiRequest<ExportJobDTO>(`/api/v1/admin/forms/${formId}/exports`, {
 				method: "POST",
 				body: JSON.stringify(body),
 			}),
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: formKeys.exports(formId) });
+		},
+	});
+}
+
+/** 查询跨表单全局异步导出任务列表（有进行中任务时自动 1.5s 轮询）。 */
+export function useGlobalExports() {
+	return useQuery({
+		queryKey: formKeys.globalExports,
+		queryFn: async () => {
+			const res = await apiRequest<{ items: ExportJobDTO[] }>("/api/v1/admin/exports");
+			return res.items;
+		},
+		refetchInterval: (query) => {
+			const data = query.state.data;
+			const hasActive = data?.some((j) => j.status === "queued" || j.status === "running");
+			return hasActive ? 1500 : false;
+		},
+	});
+}
+
+/** 触发跨表单全部数据 ZIP 异步导出任务。 */
+export function useCreateGlobalExport() {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (body: {
+			form_ids?: string[];
+			statuses?: IssueStatus[];
+			from?: string;
+			to?: string;
+		}) =>
+			apiRequest<ExportJobDTO>("/api/v1/admin/exports", {
+				method: "POST",
+				body: JSON.stringify(body),
+			}),
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: formKeys.globalExports });
 		},
 	});
 }

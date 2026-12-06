@@ -12,10 +12,11 @@ const FORM_STATUS_META: Record<
 
 const ISSUE_STATUS_META: Record<
 	IssueStatus,
-	{ label: string; color: "warning" | "success" | "danger" }
+	{ label: string; color: "warning" | "accent" | "success" | "danger" }
 > = {
 	pending: { label: "待整改", color: "warning" },
-	rectified: { label: "已提交", color: "success" },
+	partial: { label: "部分整改", color: "accent" },
+	rectified: { label: "完全整改", color: "success" },
 	rejected: { label: "已驳回", color: "danger" },
 };
 
@@ -60,10 +61,12 @@ export function IssueStatusBadge({
 export function AssigneeStatusDot({
 	rejected,
 	rectified,
+	partial = 0,
 	pending,
 }: {
 	rejected: number;
 	rectified: number;
+	partial?: number;
 	pending: number;
 	isSelfReport?: boolean;
 }) {
@@ -74,7 +77,7 @@ export function AssigneeStatusDot({
 			</Chip>
 		);
 	}
-	const total = pending + rectified + rejected;
+	const total = pending + partial + rectified + rejected;
 	if (total > 0 && rectified === total) {
 		return (
 			<Chip color="success" variant="soft" size="sm">
@@ -82,7 +85,7 @@ export function AssigneeStatusDot({
 			</Chip>
 		);
 	}
-	if (rectified > 0) {
+	if (rectified > 0 || partial > 0) {
 		return (
 			<Chip color="accent" variant="soft" size="sm">
 				进行中

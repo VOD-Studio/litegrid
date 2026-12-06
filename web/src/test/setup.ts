@@ -21,6 +21,11 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 	};
 }
 
+// JSDOM 缺少 Element.getAnimations，补齐以兼容 React Aria SharedElementTransition（HeroUI Tabs 指示条）
+if (typeof Element !== "undefined" && typeof Element.prototype.getAnimations !== "function") {
+	Element.prototype.getAnimations = () => [];
+}
+
 afterEach(() => {
 	cleanup();
 });

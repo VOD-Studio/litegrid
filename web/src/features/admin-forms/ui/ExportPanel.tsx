@@ -2,17 +2,25 @@ import type { IssueStatus } from "@entities/form/model/types";
 import { Button, Card, Chip, Spinner } from "@heroui/react";
 import { formatBytes, formatDateTime } from "@shared/lib/date";
 import { AppSelect } from "@shared/ui/AppSelect";
-import { Download, FileArchive, PackageCheck } from "lucide-react";
+import { Download, FileArchive, FileSpreadsheet, PackageCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useAdminExports, useCreateExport } from "../api/forms-api";
+import { getFormDailyExportUrl, useAdminExports, useCreateExport } from "../api/forms-api";
 
 const EXPORT_STATUS_OPTIONS = [
 	{ value: "all", label: "全部问题状态" },
-	{ value: "rectified", label: "仅已整改" },
+	{ value: "rectified", label: "仅完全整改" },
+	{ value: "partial", label: "仅部分整改" },
 	{ value: "pending", label: "仅待整改" },
-	{ value: "rejected", label: "仅已退回" },
+	{ value: "rejected", label: "仅已驳回" },
 ];
+
+const STATUS_LABELS: Record<IssueStatus, string> = {
+	rectified: "完全整改",
+	partial: "部分整改",
+	pending: "待整改",
+	rejected: "已驳回",
+};
 
 export interface ExportPanelProps {
 	formId: string;
@@ -20,7 +28,7 @@ export interface ExportPanelProps {
 	onClearSelection?: () => void;
 }
 
-/** 异步打包导出面板（HeroUI Card + Select + Button + Chip）。 */
+/** 异步打包导出面板（支持单表 ZIP 导出与每日进度 Excel 快捷下载）。 */
 export function ExportPanel({ formId, selectedAssigneeIds, onClearSelection }: ExportPanelProps) {
 	const [statusFilter, setStatusFilter] = useState<string>("all");
 	const { data: jobs = [], isLoading } = useAdminExports(formId);
@@ -72,8 +80,8 @@ export function ExportPanel({ formId, selectedAssigneeIds, onClearSelection }: E
 								</h3>
 							</div>
 							<p className="text-xs text-muted">
-								内含带原图/整改图缩略图的双工作表「汇总表.xlsx」+
-								按「责任人/问题」归档的高清照片目录，保留 24 小时。
+								内含带原图/整改图缩略图的「汇总表.xlsx」（按人进度、含标题/内容/整改时间的明细表、每日进度汇总）+
+								按「责任人（或未指派）/问题」归档的高清照片目录，保留 24 小时。
 							</p>
 						</div>
 
@@ -86,6 +94,14 @@ export function ExportPanel({ formId, selectedAssigneeIds, onClearSelection }: E
 								fullWidth={false}
 								className="w-40"
 							/>
+
+							<a
+								href={getFormDailyExportUrl(formId)}
+								className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-white px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
+							>
+								<FileSpreadsheet className="size-3.5 text-emerald-600" />
+								每日进度表
+							</a>
 
 							{selectedAssigneeIds.length > 0 && (
 								<Button
@@ -174,10 +190,10 @@ export function ExportPanel({ formId, selectedAssigneeIds, onClearSelection }: E
 										</div>
 										<p className="text-xs text-muted">
 											{job.filter.assignee_ids?.length
-												? `指定 ${job.filter.assignee_ids.length} 位责任人`
-												: "全表单责任人"}
+												? `指定 ${job.filter.assignee_ids.length} 位责任人${job.filter.include_unassigned ? " + 未指派" : ""}`
+												: "全表单问题"}
 											{job.filter.statuses?.length
-												? ` · 状态：${job.filter.statuses.join("/")}`
+												? ` · 状态：${job.filter.statuses.map((s) => STATUS_LABELS[s] ?? s).join("/")}`
 												: " · 全部状态"}
 											{job.expires_at
 												? ` · 有效期至 ${formatDateTime(job.expires_at)}`

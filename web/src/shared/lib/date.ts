@@ -43,3 +43,16 @@ export function formatBytes(bytes: number): string {
 	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
 	return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
+
+/** 将 Date 格式化为 YYYY-MM-DD（本地时区，用于日期选择器与每日报表查询参数）。 */
+export function formatLocalISODate(date: Date): string {
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** 返回相对今天偏移 offsetDays 天的 YYYY-MM-DD 字符串（如 -6 表示 6 天前）。 */
+export function offsetLocalISODate(offsetDays: number, base = new Date()): string {
+	const d = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+	d.setDate(d.getDate() + offsetDays);
+	return formatLocalISODate(d);
+}

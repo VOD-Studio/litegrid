@@ -35,9 +35,11 @@ func ToAdminDTO(a *admin.Admin) AdminDTO {
 	}
 }
 
+// ProgressDTO 派生整改进度统计；CompletionRate 分子仅计完全整改（Rectified），Partial 单独展示。
 type ProgressDTO struct {
 	Total          int    `json:"total"`
 	Rectified      int    `json:"rectified"`
+	Partial        int    `json:"partial"`
 	Pending        int    `json:"pending"`
 	Rejected       int    `json:"rejected"`
 	CompletionRate int    `json:"completion_rate"`
@@ -48,6 +50,7 @@ func ToProgressDTO(p form.Progress) ProgressDTO {
 	return ProgressDTO{
 		Total:          p.Total,
 		Rectified:      p.Rectified,
+		Partial:        p.Partial,
 		Pending:        p.Pending,
 		Rejected:       p.Rejected,
 		CompletionRate: p.CompletionRate(),
@@ -95,6 +98,7 @@ type FormSummaryDTO struct {
 	FormDTO
 	AssigneeCount          int         `json:"assignee_count"`
 	SubmittedAssigneeCount int         `json:"submitted_assignee_count"`
+	UnassignedCount        int         `json:"unassigned_count"`
 	Progress               ProgressDTO `json:"progress"`
 	LatestSubmittedAt      *time.Time  `json:"latest_submitted_at"`
 }
@@ -104,20 +108,22 @@ func ToFormSummaryDTO(s *form.FormSummary) FormSummaryDTO {
 		FormDTO:                ToFormDTO(s.Form),
 		AssigneeCount:          s.AssigneeCount,
 		SubmittedAssigneeCount: s.SubmittedAssigneeCount,
+		UnassignedCount:        s.UnassignedCount,
 		Progress:               ToProgressDTO(s.Progress),
 		LatestSubmittedAt:      s.LatestSubmittedAt,
 	}
 }
 
 type ActivityEventDTO struct {
-	Kind          string    `json:"kind"`
-	IssueID       uuid.UUID `json:"issue_id"`
-	AssigneeID    uuid.UUID `json:"assignee_id"`
-	AssigneeName  string    `json:"assignee_name"`
-	AssigneeLabel string    `json:"assignee_label"`
-	Description   string    `json:"description"`
-	Reason        string    `json:"reason,omitempty"`
-	OccurredAt    time.Time `json:"occurred_at"`
+	Kind          string     `json:"kind"`
+	IssueID       uuid.UUID  `json:"issue_id"`
+	AssigneeID    *uuid.UUID `json:"assignee_id"`
+	AssigneeName  string     `json:"assignee_name"`
+	AssigneeLabel string     `json:"assignee_label"`
+	Title         string     `json:"title"`
+	Description   string     `json:"description"`
+	Reason        string     `json:"reason,omitempty"`
+	OccurredAt    time.Time  `json:"occurred_at"`
 }
 
 func ToActivityEventDTO(ev form.ActivityEvent) ActivityEventDTO {
@@ -127,9 +133,102 @@ func ToActivityEventDTO(ev form.ActivityEvent) ActivityEventDTO {
 		AssigneeID:    ev.AssigneeID,
 		AssigneeName:  ev.AssigneeName,
 		AssigneeLabel: ev.AssigneeLabel,
+		Title:         ev.Title,
 		Description:   ev.Description,
 		Reason:        ev.Reason,
 		OccurredAt:    ev.OccurredAt,
+	}
+}
+
+type DailyProgressRowDTO struct {
+	Date                string `json:"date"`
+	CreatedCount        int    `json:"created_count"`
+	PartialCount        int    `json:"partial_count"`
+	RectifiedCount      int    `json:"rectified_count"`
+	RejectedCount       int    `json:"rejected_count"`
+	CumulativeTotal     int    `json:"cumulative_total"`
+	CumulativeRectified int    `json:"cumulative_rectified"`
+	CompletionRate      int    `json:"completion_rate"`
+}
+
+type DailyFormProgressRowDTO struct {
+	Date           string    `json:"date"`
+	FormID         uuid.UUID `json:"form_id"`
+	FormTitle      string    `json:"form_title"`
+	CreatedCount   int       `json:"created_count"`
+	PartialCount   int       `json:"partial_count"`
+	RectifiedCount int       `json:"rectified_count"`
+	RejectedCount  int       `json:"rejected_count"`
+}
+
+type DailyAssigneeProgressRowDTO struct {
+	Date           string    `json:"date"`
+	FormID         uuid.UUID `json:"form_id"`
+	FormTitle      string    `json:"form_title"`
+	AssigneeName   string    `json:"assignee_name"`
+	AssigneeLabel  string    `json:"assignee_label"`
+	PartialCount   int       `json:"partial_count"`
+	RectifiedCount int       `json:"rectified_count"`
+	RejectedCount  int       `json:"rejected_count"`
+}
+
+type DailyProgressReportDTO struct {
+	From            string                        `json:"from"`
+	To              string                        `json:"to"`
+	Overall         ProgressDTO                   `json:"overall"`
+	UnassignedCount int                           `json:"unassigned_count"`
+	Days            []DailyProgressRowDTO         `json:"days"`
+	ByForm          []DailyFormProgressRowDTO     `json:"by_form"`
+	ByAssignee      []DailyAssigneeProgressRowDTO `json:"by_assignee"`
+}
+
+func ToDailyProgressReportDTO(r *form.DailyProgressReport) DailyProgressReportDTO {
+	days := make([]DailyProgressRowDTO, 0, len(r.Days))
+	for _, d := range r.Days {
+		days = append(days, DailyProgressRowDTO{
+			Date:                d.Date,
+			CreatedCount:        d.CreatedCount,
+			PartialCount:        d.PartialCount,
+			RectifiedCount:      d.RectifiedCount,
+			RejectedCount:       d.RejectedCount,
+			CumulativeTotal:     d.CumulativeTotal,
+			CumulativeRectified: d.CumulativeRectified,
+			CompletionRate:      d.CompletionRate,
+		})
+	}
+	byForm := make([]DailyFormProgressRowDTO, 0, len(r.ByForm))
+	for _, f := range r.ByForm {
+		byForm = append(byForm, DailyFormProgressRowDTO{
+			Date:           f.Date,
+			FormID:         f.FormID,
+			FormTitle:      f.FormTitle,
+			CreatedCount:   f.CreatedCount,
+			PartialCount:   f.PartialCount,
+			RectifiedCount: f.RectifiedCount,
+			RejectedCount:  f.RejectedCount,
+		})
+	}
+	byAssignee := make([]DailyAssigneeProgressRowDTO, 0, len(r.ByAssignee))
+	for _, a := range r.ByAssignee {
+		byAssignee = append(byAssignee, DailyAssigneeProgressRowDTO{
+			Date:           a.Date,
+			FormID:         a.FormID,
+			FormTitle:      a.FormTitle,
+			AssigneeName:   a.AssigneeName,
+			AssigneeLabel:  a.AssigneeLabel,
+			PartialCount:   a.PartialCount,
+			RectifiedCount: a.RectifiedCount,
+			RejectedCount:  a.RejectedCount,
+		})
+	}
+	return DailyProgressReportDTO{
+		From:            r.From,
+		To:              r.To,
+		Overall:         ToProgressDTO(r.Overall),
+		UnassignedCount: r.UnassignedCount,
+		Days:            days,
+		ByForm:          byForm,
+		ByAssignee:      byAssignee,
 	}
 }
 
@@ -205,9 +304,11 @@ type RectificationDTO struct {
 type IssueDTO struct {
 	ID             uuid.UUID         `json:"id"`
 	FormID         uuid.UUID         `json:"form_id"`
-	AssigneeID     uuid.UUID         `json:"assignee_id"`
+	FormTitle      string            `json:"form_title,omitempty"`
+	AssigneeID     *uuid.UUID        `json:"assignee_id"`
 	AssigneeName   string            `json:"assignee_name"`
 	AssigneeLabel  string            `json:"assignee_label"`
+	Title          string            `json:"title"`
 	Description    string            `json:"description"`
 	Status         string            `json:"status"`
 	SortOrder      int               `json:"sort_order"`
@@ -232,9 +333,11 @@ func ToIssueDTO(iss *form.Issue, mediaURLPrefix string) IssueDTO {
 	return IssueDTO{
 		ID:             iss.ID,
 		FormID:         iss.FormID,
+		FormTitle:      iss.FormTitle,
 		AssigneeID:     iss.AssigneeID,
 		AssigneeName:   iss.AssigneeName,
 		AssigneeLabel:  iss.AssigneeLabel,
+		Title:          iss.Title,
 		Description:    iss.Description,
 		Status:         string(iss.Status),
 		SortOrder:      iss.SortOrder,
@@ -273,7 +376,8 @@ func ToMediaDTO(m *media.MediaFile, mediaURLPrefix string) MediaDTO {
 
 type ExportJobDTO struct {
 	ID               uuid.UUID        `json:"id"`
-	FormID           uuid.UUID        `json:"form_id"`
+	Scope            string           `json:"scope"`
+	FormID           *uuid.UUID       `json:"form_id"`
 	RequestedBy      uuid.UUID        `json:"requested_by"`
 	Filter           exportjob.Filter `json:"filter"`
 	Status           string           `json:"status"`
@@ -289,15 +393,28 @@ type ExportJobDTO struct {
 }
 
 func ToExportJobDTO(job *exportjob.ExportJob) ExportJobDTO {
+	scope := job.Scope
+	if scope == "" {
+		if job.FormID == nil {
+			scope = exportjob.ScopeGlobal
+		} else {
+			scope = exportjob.ScopeForm
+		}
+	}
 	downloadable := job.Status == exportjob.StatusCompleted &&
 		job.ArchiveKey != "" &&
 		(job.ExpiresAt == nil || job.ExpiresAt.After(time.Now().UTC()))
 	downloadURL := ""
 	if downloadable {
-		downloadURL = fmt.Sprintf("/api/v1/admin/forms/%s/exports/%s/download", job.FormID.String(), job.ID.String())
+		if scope == exportjob.ScopeGlobal || job.FormID == nil {
+			downloadURL = fmt.Sprintf("/api/v1/admin/exports/%s/download", job.ID.String())
+		} else {
+			downloadURL = fmt.Sprintf("/api/v1/admin/forms/%s/exports/%s/download", job.FormID.String(), job.ID.String())
+		}
 	}
 	return ExportJobDTO{
 		ID:               job.ID,
+		Scope:            string(scope),
 		FormID:           job.FormID,
 		RequestedBy:      job.RequestedBy,
 		Filter:           job.Filter,

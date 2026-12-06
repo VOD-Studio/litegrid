@@ -13,7 +13,9 @@ import (
 	"litegrid-api/internal/domain/shared"
 )
 
-// Service 编排后台管理端的 Form、Assignee、Issue、Progress 与退回用例。
+const defaultReportTimezone = "Asia/Shanghai"
+
+// Service 编排后台管理端的 Form、Assignee、Issue、Progress、每日报表与退回用例。
 type Service struct {
 	forms form.Repository
 	media media.Repository
@@ -182,6 +184,55 @@ func (s *Service) UpdateForm(ctx context.Context, id uuid.UUID, in UpdateFormInp
 	return f, nil
 }
 
+// DuplicateFormInput 复制表单输入。
+type DuplicateFormInput struct {
+	Title         string
+	CopyAssignees bool
+	CopyIssues    bool
+	CreatedBy     uuid.UUID
+}
+
+// DuplicateForm 基于现有表单生成新的草稿副本（重新生成分享令牌，清除访问口令）。
+func (s *Service) DuplicateForm(ctx context.Context, sourceID uuid.UUID, in DuplicateFormInput) (*form.Form, error) {
+	src, err := s.forms.GetFormByID(ctx, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	title := strings.TrimSpace(in.Title)
+	if title == "" {
+		title = src.Title + "（副本）"
+	}
+	if len([]rune(title)) > 120 {
+		runes := []rune(title)
+		title = string(runes[:120])
+	}
+	token, err := shared.NewHighEntropyToken(24)
+	if err != nil {
+		return nil, shared.Internal("生成分享令牌失败", err)
+	}
+	now := time.Now().UTC()
+	next := &form.Form{
+		ID:                       uuid.New(),
+		Kind:                     src.Kind,
+		CollectionMode:           src.CollectionMode,
+		Title:                    title,
+		Description:              src.Description,
+		Status:                   form.FormStatusDraft,
+		RequireRectificationNote: src.RequireRectificationNote,
+		MaxItemsPerAssignee:      src.MaxItemsPerAssignee,
+		MaxPhotosPerField:        src.EffectiveMaxPhotos(),
+		ShareToken:               token,
+		PasscodeHash:             "",
+		CreatedBy:                in.CreatedBy,
+		CreatedAt:                now,
+		UpdatedAt:                now,
+	}
+	if err := s.forms.DuplicateForm(ctx, sourceID, next, in.CopyAssignees, in.CopyIssues); err != nil {
+		return nil, err
+	}
+	return next, nil
+}
+
 // RotateShareLink 重置表单的 Share Link 令牌，使旧链接立即失效。
 func (s *Service) RotateShareLink(ctx context.Context, id uuid.UUID) (*form.Form, error) {
 	f, err := s.forms.GetFormByID(ctx, id)
@@ -308,10 +359,11 @@ func (s *Service) DeleteAssignee(ctx context.Context, formID, assigneeID uuid.UU
 	return s.forms.DeleteAssignee(ctx, formID, assigneeID)
 }
 
-// ProgressOverview 表单概览所需的整体进度、按人进度、今日新增与最近动态。
+// ProgressOverview 表单概览所需的整体进度、按人进度、未指派数、今日新增与最近动态。
 type ProgressOverview struct {
 	Overall                form.Progress
 	Assignees              []*form.AssigneeProgress
+	UnassignedCount        int
 	SubmittedAssigneeCount int
 	TodaySubmittedCount    int
 	RecentActivity         []form.ActivityEvent
@@ -338,40 +390,100 @@ func (s *Service) GetProgressOverview(ctx context.Context, formID uuid.UUID) (*P
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
-	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UTC()
+	unassignedCnt, err := s.forms.CountUnassignedIssues(ctx, formID)
+	if err != nil {
+		return nil, err
+	}
+	loc := loadReportLocation()
+	now := time.Now().In(loc)
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc).UTC()
 	todayCnt, err := s.forms.CountTodaySubmitted(ctx, formID, todayStart)
 	if err != nil {
 		return nil, err
 	}
-	activity, err := s.forms.ListRecentActivity(ctx, formID, 12)
+	activity, err := s.forms.ListRecentActivity(ctx, formID, 15)
 	if err != nil {
 		return nil, err
 	}
 	submittedAssignees := 0
 	for _, ap := range list {
-		if ap.Progress.Rectified > 0 || ap.Progress.Rejected > 0 {
+		if ap.Progress.Rectified > 0 || ap.Progress.Partial > 0 || ap.Progress.Rejected > 0 {
 			submittedAssignees++
 		}
 	}
 	return &ProgressOverview{
 		Overall:                overall,
 		Assignees:              list,
+		UnassignedCount:        unassignedCnt,
 		SubmittedAssigneeCount: submittedAssignees,
 		TodaySubmittedCount:    todayCnt,
 		RecentActivity:         activity,
 	}, nil
 }
 
+// GetDailyProgress 返回单表单或跨表单的每日完成进度报表（缺省近 14 天，最多 366 天）。
+func (s *Service) GetDailyProgress(ctx context.Context, formIDs []uuid.UUID, fromStr, toStr string) (*form.DailyProgressReport, error) {
+	if len(formIDs) == 1 {
+		if _, err := s.forms.GetFormByID(ctx, formIDs[0]); err != nil {
+			return nil, err
+		}
+	}
+	from, to, err := ParseDateRange(fromStr, toStr, 14)
+	if err != nil {
+		return nil, err
+	}
+	return s.forms.GetDailyProgressReport(ctx, formIDs, from, to, defaultReportTimezone)
+}
+
+// ParseDateRange 解析 YYYY-MM-DD 日期区间，缺省回溯 defaultDays 天（含今日），最长 366 天。
+func ParseDateRange(fromStr, toStr string, defaultDays int) (time.Time, time.Time, error) {
+	loc := loadReportLocation()
+	now := time.Now().In(loc)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+
+	to := today
+	if s := strings.TrimSpace(toStr); s != "" {
+		parsed, err := time.ParseInLocation("2006-01-02", s, loc)
+		if err != nil {
+			return time.Time{}, time.Time{}, shared.Validation("截止日期格式应为 YYYY-MM-DD")
+		}
+		to = parsed
+	}
+	from := to.AddDate(0, 0, -(defaultDays - 1))
+	if s := strings.TrimSpace(fromStr); s != "" {
+		parsed, err := time.ParseInLocation("2006-01-02", s, loc)
+		if err != nil {
+			return time.Time{}, time.Time{}, shared.Validation("起始日期格式应为 YYYY-MM-DD")
+		}
+		from = parsed
+	}
+	if from.After(to) {
+		return time.Time{}, time.Time{}, shared.Validation("起始日期不能晚于截止日期")
+	}
+	if int(to.Sub(from).Hours()/24) > 365 {
+		return time.Time{}, time.Time{}, shared.Validation("单次统计日期跨度最多 366 天")
+	}
+	return from, to, nil
+}
+
+func loadReportLocation() *time.Location {
+	loc, err := time.LoadLocation(defaultReportTimezone)
+	if err != nil {
+		return time.FixedZone("CST", 8*3600)
+	}
+	return loc
+}
+
 // ============================================================
 // Issue 管理与退回重改
 // ============================================================
 
-// CreateIssueInput 创建问题项输入；支持指定已有 AssigneeID 或直接内联建新责任人。
+// CreateIssueInput 创建问题项输入；AssigneeID 与 NewAssigneeName 均为空时创建「暂不指派」问题。
 type CreateIssueInput struct {
 	AssigneeID       *uuid.UUID
 	NewAssigneeName  string
 	NewAssigneeLabel string
+	Title            string
 	Description      string
 	PhotoIDs         []uuid.UUID
 }
@@ -380,35 +492,36 @@ func (s *Service) CreateIssue(ctx context.Context, formID uuid.UUID, in CreateIs
 	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
 		return nil, err
 	}
+	title := strings.TrimSpace(in.Title)
 	desc := strings.TrimSpace(in.Description)
-	if err := form.ValidateIssueContent(desc, len(in.PhotoIDs)); err != nil {
+	if err := form.ValidateIssueContent(title, desc, len(in.PhotoIDs)); err != nil {
 		return nil, err
 	}
 	if err := s.media.VerifyBelongsToForm(ctx, formID, in.PhotoIDs); err != nil {
 		return nil, err
 	}
 
-	var assigneeID uuid.UUID
+	var assigneeID *uuid.UUID
 	if in.AssigneeID != nil && *in.AssigneeID != uuid.Nil {
 		a, err := s.forms.GetAssigneeByID(ctx, formID, *in.AssigneeID)
 		if err != nil {
 			return nil, err
 		}
-		assigneeID = a.ID
+		idCopy := a.ID
+		assigneeID = &idCopy
 	} else if strings.TrimSpace(in.NewAssigneeName) != "" {
 		a, err := s.CreateAssignee(ctx, formID, in.NewAssigneeName, in.NewAssigneeLabel)
 		if err != nil {
-			// 若内联新建撞到同名同标签，直接复用该责任人，方便手机现场连续录问题
 			if existing, lookupErr := s.findAssigneeByNameLabel(ctx, formID, in.NewAssigneeName, in.NewAssigneeLabel); lookupErr == nil && existing != nil {
-				assigneeID = existing.ID
+				idCopy := existing.ID
+				assigneeID = &idCopy
 			} else {
 				return nil, err
 			}
 		} else {
-			assigneeID = a.ID
+			idCopy := a.ID
+			assigneeID = &idCopy
 		}
-	} else {
-		return nil, shared.Validation("请选择责任人或填写新责任人姓名")
 	}
 
 	now := time.Now().UTC()
@@ -416,6 +529,7 @@ func (s *Service) CreateIssue(ctx context.Context, formID uuid.UUID, in CreateIs
 		ID:          uuid.New(),
 		FormID:      formID,
 		AssigneeID:  assigneeID,
+		Title:       title,
 		Description: desc,
 		Status:      form.IssueStatusPending,
 		CreatedAt:   now,
@@ -427,15 +541,18 @@ func (s *Service) CreateIssue(ctx context.Context, formID uuid.UUID, in CreateIs
 	return s.forms.GetIssueByID(ctx, formID, issue.ID)
 }
 
-// BatchIssueItemInput 批量下发中的单条问题内容。
+// BatchIssueItemInput 批量下发中的单条问题；可选按条独立指定 TargetScope 与 AssigneeIDs。
 type BatchIssueItemInput struct {
+	Title       string
 	Description string
 	PhotoIDs    []uuid.UUID
+	// TargetScope 可选覆盖顶层策略："all" / "selected" / "unassigned"；为空时继承顶层配置
+	TargetScope string
+	AssigneeIDs []uuid.UUID
 }
 
-// CreateIssuesBatchInput 批量下发问题输入：支持下发给全部责任人或指定多名责任人，并一次创建多条问题。
+// CreateIssuesBatchInput 批量下发问题输入：支持统一指派、暂不指派或逐条独立指派给不同责任人。
 type CreateIssuesBatchInput struct {
-	// TargetScope 为 "all" 时向当前表单全部责任人下发；否则按 AssigneeIDs 下发
 	TargetScope      string
 	AssigneeIDs      []uuid.UUID
 	NewAssigneeName  string
@@ -445,12 +562,13 @@ type CreateIssuesBatchInput struct {
 
 // CreateIssuesBatchResult 批量下发问题结果摘要。
 type CreateIssuesBatchResult struct {
-	CreatedCount  int
-	AssigneeCount int
-	IssueCount    int
+	CreatedCount    int
+	AssigneeCount   int
+	UnassignedCount int
+	IssueCount      int
 }
 
-// CreateIssuesBatch 一次性将 1 条或多条问题下发给全部或指定多名责任人（共用同一批原图，无重复落盘）。
+// CreateIssuesBatch 一次性批量创建问题，支持每条问题分别指派给不同责任人、全员或暂不指派。
 func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in CreateIssuesBatchInput) (*CreateIssuesBatchResult, error) {
 	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
 		return nil, err
@@ -465,77 +583,108 @@ func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in Cr
 	var allPhotoIDs []uuid.UUID
 	normalizedIssues := make([]BatchIssueItemInput, 0, len(in.Issues))
 	for _, it := range in.Issues {
+		title := strings.TrimSpace(it.Title)
 		desc := strings.TrimSpace(it.Description)
-		if err := form.ValidateIssueContent(desc, len(it.PhotoIDs)); err != nil {
+		if err := form.ValidateIssueContent(title, desc, len(it.PhotoIDs)); err != nil {
 			return nil, err
 		}
 		allPhotoIDs = append(allPhotoIDs, it.PhotoIDs...)
 		normalizedIssues = append(normalizedIssues, BatchIssueItemInput{
+			Title:       title,
 			Description: desc,
 			PhotoIDs:    it.PhotoIDs,
+			TargetScope: strings.TrimSpace(it.TargetScope),
+			AssigneeIDs: it.AssigneeIDs,
 		})
 	}
 	if err := s.media.VerifyBelongsToForm(ctx, formID, allPhotoIDs); err != nil {
 		return nil, err
 	}
 
-	var targetIDs []uuid.UUID
-	seenAssignee := make(map[uuid.UUID]struct{})
-	addTarget := func(id uuid.UUID) {
-		if id == uuid.Nil {
-			return
-		}
-		if _, ok := seenAssignee[id]; !ok {
-			seenAssignee[id] = struct{}{}
-			targetIDs = append(targetIDs, id)
-		}
-	}
-
-	if in.TargetScope == "all" {
-		allAssignees, err := s.forms.ListAssignees(ctx, formID)
-		if err != nil {
-			return nil, err
-		}
-		for _, a := range allAssignees {
-			addTarget(a.ID)
-		}
-	} else {
-		for _, id := range in.AssigneeIDs {
-			a, err := s.forms.GetAssigneeByID(ctx, formID, id)
-			if err != nil {
-				return nil, err
-			}
-			addTarget(a.ID)
-		}
-	}
-
-	// 若同时内联填了新责任人，一并创建并纳入本次下发
+	// 若同时内联填了新责任人，先创建并加入默认目标列表
+	var inlineAssigneeID *uuid.UUID
 	if strings.TrimSpace(in.NewAssigneeName) != "" {
 		a, err := s.CreateAssignee(ctx, formID, in.NewAssigneeName, in.NewAssigneeLabel)
 		if err != nil {
 			if existing, lookupErr := s.findAssigneeByNameLabel(ctx, formID, in.NewAssigneeName, in.NewAssigneeLabel); lookupErr == nil && existing != nil {
-				addTarget(existing.ID)
+				idCopy := existing.ID
+				inlineAssigneeID = &idCopy
 			} else {
 				return nil, err
 			}
 		} else {
-			addTarget(a.ID)
+			idCopy := a.ID
+			inlineAssigneeID = &idCopy
 		}
 	}
 
-	if len(targetIDs) == 0 {
-		return nil, shared.Validation("当前没有可下发的责任人，请先导入名单或勾选/新建责任人")
+	existingAssignees, err := s.forms.ListAssignees(ctx, formID)
+	if err != nil {
+		return nil, err
+	}
+	validAssigneeSet := make(map[uuid.UUID]struct{}, len(existingAssignees))
+	allAssigneeIDs := make([]uuid.UUID, 0, len(existingAssignees))
+	for _, a := range existingAssignees {
+		validAssigneeSet[a.ID] = struct{}{}
+		allAssigneeIDs = append(allAssigneeIDs, a.ID)
+	}
+
+	dedupValidIDs := func(ids []uuid.UUID, appendInline bool) ([]uuid.UUID, error) {
+		seen := make(map[uuid.UUID]struct{}, len(ids)+1)
+		out := make([]uuid.UUID, 0, len(ids)+1)
+		add := func(id uuid.UUID) error {
+			if id == uuid.Nil {
+				return nil
+			}
+			if _, ok := validAssigneeSet[id]; !ok {
+				return shared.NotFound("责任人")
+			}
+			if _, dup := seen[id]; !dup {
+				seen[id] = struct{}{}
+				out = append(out, id)
+			}
+			return nil
+		}
+		for _, id := range ids {
+			if err := add(id); err != nil {
+				return nil, err
+			}
+		}
+		if appendInline && inlineAssigneeID != nil {
+			if err := add(*inlineAssigneeID); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
 	}
 
 	now := time.Now().UTC()
-	records := make([]form.BatchIssueRecord, 0, len(targetIDs)*len(normalizedIssues))
-	for _, assigneeID := range targetIDs {
-		for _, item := range normalizedIssues {
+	records := make([]form.BatchIssueRecord, 0, len(normalizedIssues))
+	touchedAssignees := make(map[uuid.UUID]struct{})
+	unassignedCreated := 0
+
+	for _, item := range normalizedIssues {
+		scope := item.TargetScope
+		rawIDs := item.AssigneeIDs
+		useInline := false
+		if scope == "" {
+			if len(rawIDs) > 0 {
+				scope = "selected"
+			} else {
+				scope = strings.TrimSpace(in.TargetScope)
+				rawIDs = in.AssigneeIDs
+				useInline = true
+			}
+		}
+
+		switch scope {
+		case "unassigned":
 			records = append(records, form.BatchIssueRecord{
 				Issue: &form.Issue{
 					ID:          uuid.New(),
 					FormID:      formID,
-					AssigneeID:  assigneeID,
+					AssigneeID:  nil,
+					Title:       item.Title,
 					Description: item.Description,
 					Status:      form.IssueStatusPending,
 					CreatedAt:   now,
@@ -543,6 +692,55 @@ func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in Cr
 				},
 				PhotoIDs: item.PhotoIDs,
 			})
+			unassignedCreated++
+		case "all":
+			if len(allAssigneeIDs) == 0 {
+				return nil, shared.Validation("当前没有可下发的责任人，请先导入名单或选择「暂不指派」")
+			}
+			for _, id := range allAssigneeIDs {
+				idCopy := id
+				touchedAssignees[id] = struct{}{}
+				records = append(records, form.BatchIssueRecord{
+					Issue: &form.Issue{
+						ID:          uuid.New(),
+						FormID:      formID,
+						AssigneeID:  &idCopy,
+						Title:       item.Title,
+						Description: item.Description,
+						Status:      form.IssueStatusPending,
+						CreatedAt:   now,
+						UpdatedAt:   now,
+					},
+					PhotoIDs: item.PhotoIDs,
+				})
+			}
+		case "selected", "":
+			targets, err := dedupValidIDs(rawIDs, useInline)
+			if err != nil {
+				return nil, err
+			}
+			if len(targets) == 0 {
+				return nil, shared.Validation("请为每条问题选择责任人，或将其设为「暂不指派」")
+			}
+			for _, id := range targets {
+				idCopy := id
+				touchedAssignees[id] = struct{}{}
+				records = append(records, form.BatchIssueRecord{
+					Issue: &form.Issue{
+						ID:          uuid.New(),
+						FormID:      formID,
+						AssigneeID:  &idCopy,
+						Title:       item.Title,
+						Description: item.Description,
+						Status:      form.IssueStatusPending,
+						CreatedAt:   now,
+						UpdatedAt:   now,
+					},
+					PhotoIDs: item.PhotoIDs,
+				})
+			}
+		default:
+			return nil, shared.Validation("无效的指派范围（仅支持 all / selected / unassigned）")
 		}
 	}
 
@@ -551,9 +749,10 @@ func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in Cr
 		return nil, err
 	}
 	return &CreateIssuesBatchResult{
-		CreatedCount:  len(createdIDs),
-		AssigneeCount: len(targetIDs),
-		IssueCount:    len(normalizedIssues),
+		CreatedCount:    len(createdIDs),
+		AssigneeCount:   len(touchedAssignees),
+		UnassignedCount: unassignedCreated,
+		IssueCount:      len(normalizedIssues),
 	}, nil
 }
 
@@ -564,11 +763,13 @@ func (s *Service) ListIssues(ctx context.Context, formID uuid.UUID, filter form.
 	return s.forms.ListIssues(ctx, formID, filter)
 }
 
-// UpdateIssueInput 更新问题项输入。
+// UpdateIssueInput 更新问题项输入；ClearAssignee=true 时清除指派变为未指派。
 type UpdateIssueInput struct {
-	AssigneeID  uuid.UUID
-	Description string
-	PhotoIDs    []uuid.UUID
+	AssigneeID    *uuid.UUID
+	ClearAssignee bool
+	Title         *string
+	Description   string
+	PhotoIDs      []uuid.UUID
 }
 
 func (s *Service) UpdateIssue(ctx context.Context, formID, issueID uuid.UUID, in UpdateIssueInput) (*form.Issue, error) {
@@ -576,19 +777,29 @@ func (s *Service) UpdateIssue(ctx context.Context, formID, issueID uuid.UUID, in
 	if err != nil {
 		return nil, err
 	}
+	title := iss.Title
+	if in.Title != nil {
+		title = strings.TrimSpace(*in.Title)
+	}
 	desc := strings.TrimSpace(in.Description)
-	if err := form.ValidateIssueContent(desc, len(in.PhotoIDs)); err != nil {
+	if err := form.ValidateIssueContent(title, desc, len(in.PhotoIDs)); err != nil {
 		return nil, err
 	}
-	if in.AssigneeID != uuid.Nil && in.AssigneeID != iss.AssigneeID {
-		if _, err := s.forms.GetAssigneeByID(ctx, formID, in.AssigneeID); err != nil {
-			return nil, err
+	if in.ClearAssignee {
+		iss.AssigneeID = nil
+	} else if in.AssigneeID != nil && *in.AssigneeID != uuid.Nil {
+		if iss.AssigneeID == nil || *in.AssigneeID != *iss.AssigneeID {
+			if _, err := s.forms.GetAssigneeByID(ctx, formID, *in.AssigneeID); err != nil {
+				return nil, err
+			}
+			idCopy := *in.AssigneeID
+			iss.AssigneeID = &idCopy
 		}
-		iss.AssigneeID = in.AssigneeID
 	}
 	if err := s.media.VerifyBelongsToForm(ctx, formID, in.PhotoIDs); err != nil {
 		return nil, err
 	}
+	iss.Title = title
 	iss.Description = desc
 	iss.UpdatedAt = time.Now().UTC()
 	if err := s.forms.UpdateIssue(ctx, iss, in.PhotoIDs); err != nil {
@@ -601,7 +812,7 @@ func (s *Service) DeleteIssue(ctx context.Context, formID, issueID uuid.UUID) er
 	return s.forms.DeleteIssue(ctx, formID, issueID)
 }
 
-// RejectIssue 管理员将已整改问题退回重改，保留原整改照片并记录可选退回原因。
+// RejectIssue 管理员将完全整改或部分整改的问题退回重改，保留原整改照片并记录可选退回原因。
 func (s *Service) RejectIssue(ctx context.Context, formID, issueID uuid.UUID, reason string) (*form.Issue, error) {
 	return s.forms.RejectRectification(ctx, formID, issueID, strings.TrimSpace(reason), time.Now().UTC())
 }

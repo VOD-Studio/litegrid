@@ -48,14 +48,22 @@ func ValidFormStatus(s FormStatus) bool {
 type IssueStatus string
 
 const (
-	IssueStatusPending   IssueStatus = "pending"
+	// IssueStatusPending 待整改（尚未提交任何整改反馈）
+	IssueStatusPending IssueStatus = "pending"
+	// IssueStatusPartial 部分整改（已提交阶段性反馈，尚未完全整改；不计入完成率分子）
+	IssueStatusPartial IssueStatus = "partial"
+	// IssueStatusRectified 完全整改（计入完成率分子）
 	IssueStatusRectified IssueStatus = "rectified"
-	IssueStatusRejected  IssueStatus = "rejected"
+	// IssueStatusRejected 已退回（管理员驳回重改，不计入完成率分子）
+	IssueStatusRejected IssueStatus = "rejected"
 )
 
 // ValidIssueStatus 检查问题状态是否合法。
 func ValidIssueStatus(s IssueStatus) bool {
-	return s == IssueStatusPending || s == IssueStatusRectified || s == IssueStatusRejected
+	return s == IssueStatusPending ||
+		s == IssueStatusPartial ||
+		s == IssueStatusRectified ||
+		s == IssueStatusRejected
 }
 
 const (
@@ -78,7 +86,7 @@ type Form struct {
 	Description string
 	// Status 表单状态（draft / open / closed）
 	Status FormStatus
-	// RequireRectificationNote 是否要求责任人提交整改时必须填写文字说明
+	// RequireRectificationNote 是否要求责任人提交完全整改时必须填写文字说明
 	RequireRectificationNote bool
 	// MaxItemsPerAssignee 每位责任人最多可提交的整改项数；0 表示不限
 	MaxItemsPerAssignee int
@@ -112,7 +120,7 @@ func (f *Form) HasPasscode() bool {
 	return f.PasscodeHash != ""
 }
 
-// CanAcceptPublicSubmission 只有处于 open 状态的表单允许责任人上传或提交整改。
+// CanAcceptPublicSubmission 只有处于 open 状态的表单允许责任人上传、新增或提交整改。
 func (f *Form) CanAcceptPublicSubmission() error {
 	switch f.Status {
 	case FormStatusOpen:
@@ -160,21 +168,25 @@ type PhotoRef struct {
 	Height int
 }
 
-// Issue 管理员下发给指定责任人的具体问题项。
+// Issue 具体问题项；AssigneeID 为 nil 表示暂未指派（待认领）。
 type Issue struct {
 	// ID 问题项唯一标识
 	ID uuid.UUID
 	// FormID 所属表单 ID
 	FormID uuid.UUID
-	// AssigneeID 分配的责任人 ID
-	AssigneeID uuid.UUID
-	// AssigneeName 责任人姓名（读取视图回填）
+	// FormTitle 所属表单标题（跨表单导出读取视图回填）
+	FormTitle string
+	// AssigneeID 分配的责任人 ID；为 nil 表示暂未指派
+	AssigneeID *uuid.UUID
+	// AssigneeName 责任人姓名（读取视图回填，未指派时为空）
 	AssigneeName string
 	// AssigneeLabel 责任人区分标签（读取视图回填）
 	AssigneeLabel string
-	// Description 问题描述文字
+	// Title 可选问题标题（便于概览与导出）
+	Title string
+	// Description 问题详细内容文字
 	Description string
-	// Status 当前整改状态（pending / rectified / rejected）
+	// Status 当前整改状态（pending / partial / rectified / rejected）
 	Status IssueStatus
 	// SortOrder 展示顺序
 	SortOrder int
@@ -188,10 +200,29 @@ type Issue struct {
 	UpdatedAt time.Time
 }
 
-// ValidateIssueContent 校验问题项不变量：文字描述与问题原图至少填一项，原图最多 9 张。
-func ValidateIssueContent(description string, photoCount int) error {
-	if strings.TrimSpace(description) == "" && photoCount == 0 {
-		return shared.Validation("问题描述与问题原图至少需要填写一项")
+// IsUnassigned 判断问题项当前是否处于未指派状态。
+func (i *Issue) IsUnassigned() bool {
+	return i.AssigneeID == nil || *i.AssigneeID == uuid.Nil
+}
+
+// DisplayTitle 返回用于摘要/目录命名的标题，优先取 Title，其次取 Description。
+func (i *Issue) DisplayTitle() string {
+	if t := strings.TrimSpace(i.Title); t != "" {
+		return t
+	}
+	if d := strings.TrimSpace(i.Description); d != "" {
+		return d
+	}
+	return "未命名问题"
+}
+
+// ValidateIssueContent 校验问题项不变量：标题、内容与问题原图至少填一项，原图最多 9 张。
+func ValidateIssueContent(title, description string, photoCount int) error {
+	if strings.TrimSpace(title) == "" && strings.TrimSpace(description) == "" && photoCount == 0 {
+		return shared.Validation("问题标题、内容与现场照片至少需要填写一项")
+	}
+	if len([]rune(strings.TrimSpace(title))) > 120 {
+		return shared.Validation("问题标题最多 120 字")
 	}
 	if photoCount > MaxIssuePhotos {
 		return shared.Validation("问题原图最多上传 9 张")
@@ -215,37 +246,56 @@ type Rectification struct {
 	UpdatedAt time.Time
 	// ExtraPayload 未来附加扩展字段载荷（ADR-0001）
 	ExtraPayload []byte
-	// Photos 整改照片列表（1-9 张）
+	// Photos 整改照片列表（完全整改 1-9 张；部分整改 0-9 张）
 	Photos []PhotoRef
 }
 
-// ValidateRectificationContent 校验整改反馈不变量：必须有 1-9 张整改图，若表单要求必填说明则文字非空。
-func ValidateRectificationContent(note string, photoCount int, requireNote bool) error {
-	if photoCount < 1 {
-		return shared.Validation("请至少上传 1 张整改照片")
-	}
+// ValidateRectification 按目标状态校验整改反馈：
+// - rectified（完全整改）：必须有 1-9 张整改图，若表单要求必填说明则文字非空；
+// - partial（部分整改）：最多 9 张整改图，照片与文字说明至少填写一项。
+func ValidateRectification(targetStatus IssueStatus, note string, photoCount int, requireNote bool) error {
 	if photoCount > MaxRectificationPhotos {
 		return shared.Validation("整改照片最多上传 9 张")
 	}
-	if requireNote && strings.TrimSpace(note) == "" {
-		return shared.Validation("该表单要求填写整改说明")
+	switch targetStatus {
+	case IssueStatusPartial:
+		if photoCount < 1 && strings.TrimSpace(note) == "" {
+			return shared.Validation("提交部分整改时，照片与整改说明至少填写一项")
+		}
+		return nil
+	case IssueStatusRectified:
+		if photoCount < 1 {
+			return shared.Validation("提交完全整改请至少上传 1 张整改照片")
+		}
+		if requireNote && strings.TrimSpace(note) == "" {
+			return shared.Validation("该表单要求填写整改说明")
+		}
+		return nil
+	default:
+		return shared.Validation("整改提交状态仅支持部分整改（partial）或完全整改（rectified）")
 	}
-	return nil
 }
 
-// Progress 派生整改进度统计，仅 rectified 计入完成数。
+// ValidateRectificationContent 校验完全整改反馈不变量。
+func ValidateRectificationContent(note string, photoCount int, requireNote bool) error {
+	return ValidateRectification(IssueStatusRectified, note, photoCount, requireNote)
+}
+
+// Progress 派生整改进度统计；分子仅计完全整改（Rectified），Partial 单独计数。
 type Progress struct {
 	// Total 总问题项数
 	Total int
-	// Rectified 已整改问题数
+	// Rectified 完全整改问题数（唯一计入完成率分子的状态）
 	Rectified int
+	// Partial 部分整改问题数（不计入完成率分子）
+	Partial int
 	// Pending 待整改问题数
 	Pending int
 	// Rejected 已退回问题数
 	Rejected int
 }
 
-// CompletionRate 返回 0-100 的完成率百分比；无问题时返回 0。
+// CompletionRate 返回 0-100 的完成率百分比（仅完全整改计入分子）；无问题时返回 0。
 func (p Progress) CompletionRate() int {
 	if p.Total <= 0 {
 		return 0
@@ -258,17 +308,18 @@ func (p Progress) State() string {
 	if p.Total > 0 && p.Rectified == p.Total {
 		return "completed"
 	}
-	if p.Rectified > 0 || p.Rejected > 0 {
+	if p.Rectified > 0 || p.Partial > 0 || p.Rejected > 0 {
 		return "in_progress"
 	}
 	return "not_started"
 }
 
-// ComputeProgress 根据状态计数汇总 Progress。
-func ComputeProgress(pending, rectified, rejected int) Progress {
+// ComputeProgress 根据四种状态计数汇总 Progress。
+func ComputeProgress(pending, partial, rectified, rejected int) Progress {
 	return Progress{
-		Total:     pending + rectified + rejected,
+		Total:     pending + partial + rectified + rejected,
 		Rectified: rectified,
+		Partial:   partial,
 		Pending:   pending,
 		Rejected:  rejected,
 	}
@@ -280,37 +331,117 @@ type FormSummary struct {
 	Form *Form
 	// AssigneeCount 责任人总数
 	AssigneeCount int
-	// SubmittedAssigneeCount 至少提交过 1 条整改的责任人数
+	// SubmittedAssigneeCount 至少提交过 1 条整改（完全/部分/退回）的责任人数
 	SubmittedAssigneeCount int
-	// Progress 整体整改进度
+	// UnassignedCount 当前未指派问题数
+	UnassignedCount int
+	// Progress 整体整改进度（含未指派问题）
 	Progress Progress
 	// LatestSubmittedAt 最近一次整改提交时间
 	LatestSubmittedAt *time.Time
 }
 
-// ActivityEvent 表单最近动态条目（提交或驳回事件）。
+// ActivityEvent 表单最近动态条目（新增、认领、部分整改、完全整改或驳回事件）。
 type ActivityEvent struct {
-	// Kind 事件类型：submitted / rejected
+	// Kind 事件类型：submitted / partial / rejected / created / claimed
 	Kind string
-	// IssueID 关联整改记录 ID
+	// IssueID 关联问题 ID
 	IssueID uuid.UUID
-	// AssigneeID 关联责任人 ID
-	AssigneeID uuid.UUID
+	// AssigneeID 关联责任人 ID（未指派时为 nil）
+	AssigneeID *uuid.UUID
 	// AssigneeName 责任人姓名
 	AssigneeName string
 	// AssigneeLabel 责任人区分标签
 	AssigneeLabel string
+	// Title 问题标题
+	Title string
 	// Description 问题描述摘要
 	Description string
-	// Reason 驳回原因（仅 rejected 时非空）
+	// Reason 驳回原因或备注
 	Reason string
 	// OccurredAt 事件发生时间
 	OccurredAt time.Time
 }
 
+// DailyProgressRow 单日整体工作进度汇总行（按本地自然日 YYYY-MM-DD 归桶）。
+type DailyProgressRow struct {
+	// Date 自然日（YYYY-MM-DD）
+	Date string
+	// CreatedCount 当日新增问题数
+	CreatedCount int
+	// PartialCount 当日提交部分整改的问题数（去重）
+	PartialCount int
+	// RectifiedCount 当日完成完全整改的问题数（去重）
+	RectifiedCount int
+	// RejectedCount 当日被退回的问题数（去重）
+	RejectedCount int
+	// CumulativeTotal 截至当日累计存在的问题总数
+	CumulativeTotal int
+	// CumulativeRectified 截至当日累计处于完全整改状态的问题数
+	CumulativeRectified int
+	// CompletionRate 截至当日累计完成率（0-100）
+	CompletionRate int
+}
+
+// DailyFormProgressRow 单日 × 单表单的工作进度明细行。
+type DailyFormProgressRow struct {
+	// Date 自然日（YYYY-MM-DD）
+	Date string
+	// FormID 所属表单 ID
+	FormID uuid.UUID
+	// FormTitle 所属表单标题
+	FormTitle string
+	// CreatedCount 当日新增问题数
+	CreatedCount int
+	// PartialCount 当日部分整改问题数（去重）
+	PartialCount int
+	// RectifiedCount 当日完全整改问题数（去重）
+	RectifiedCount int
+	// RejectedCount 当日退回问题数（去重）
+	RejectedCount int
+}
+
+// DailyAssigneeProgressRow 单日 × 责任人的工作进度明细行。
+type DailyAssigneeProgressRow struct {
+	// Date 自然日（YYYY-MM-DD）
+	Date string
+	// FormID 所属表单 ID
+	FormID uuid.UUID
+	// FormTitle 所属表单标题
+	FormTitle string
+	// AssigneeName 责任人姓名（未指派显示「未指派」）
+	AssigneeName string
+	// AssigneeLabel 责任人区分标签
+	AssigneeLabel string
+	// PartialCount 当日部分整改问题数（去重）
+	PartialCount int
+	// RectifiedCount 当日完全整改问题数（去重）
+	RectifiedCount int
+	// RejectedCount 当日退回问题数（去重）
+	RejectedCount int
+}
+
+// DailyProgressReport 每日进度统计聚合报表（支持单表单与跨表单）。
+type DailyProgressReport struct {
+	// From 统计起始日期（YYYY-MM-DD）
+	From string
+	// To 统计截止日期（YYYY-MM-DD）
+	To string
+	// Overall 范围内当前实时整体进度
+	Overall Progress
+	// UnassignedCount 范围内当前未指派问题数
+	UnassignedCount int
+	// Days 按日汇总序列（升序，覆盖 from..to 每一天）
+	Days []DailyProgressRow
+	// ByForm 按日 × 表单明细（仅包含有变更的条目）
+	ByForm []DailyFormProgressRow
+	// ByAssignee 按日 × 责任人明细（仅包含有整改/驳回变更的条目）
+	ByAssignee []DailyAssigneeProgressRow
+}
+
 // SelfReportRecord 责任人自主填报单条整改项的事务持久化载体。
 type SelfReportRecord struct {
-	// Issue 新建的问题/整改项实体（状态为 rectified）
+	// Issue 新建的问题/整改项实体（状态为 rectified 或 partial）
 	Issue *Issue
 	// OriginalPhotoIDs 整改前现场照片 ID 列表
 	OriginalPhotoIDs []uuid.UUID
@@ -340,19 +471,21 @@ type FormListFilter struct {
 	Status FormStatus
 }
 
-// IssueListFilter 后台问题列表筛选条件。
+// IssueListFilter 后台/公开问题列表筛选条件。
 type IssueListFilter struct {
-	// AssigneeID 可选按责任人筛选
+	// AssigneeID 可选按责任人筛选（与 UnassignedOnly 互斥）
 	AssigneeID *uuid.UUID
+	// UnassignedOnly 仅查询未指派（assignee_id IS NULL）的问题
+	UnassignedOnly bool
 	// Status 可选按问题状态筛选
 	Status IssueStatus
-	// Query 可选按描述关键字搜索
+	// Query 可选按标题/描述/责任人关键字搜索
 	Query string
 }
 
 // BatchIssueRecord 批量事务写入单条问题项的持久化载体。
 type BatchIssueRecord struct {
-	// Issue 问题实体
+	// Issue 问题实体（AssigneeID 可为 nil）
 	Issue *Issue
 	// PhotoIDs 有序问题原图 ID 列表（可被多人共享复用）
 	PhotoIDs []uuid.UUID
@@ -366,6 +499,7 @@ type Repository interface {
 	ListFormSummaries(ctx context.Context, filter FormListFilter) ([]*FormSummary, error)
 	UpdateForm(ctx context.Context, f *Form) error
 	DeleteForm(ctx context.Context, id uuid.UUID) error
+	DuplicateForm(ctx context.Context, sourceFormID uuid.UUID, newForm *Form, copyAssignees, copyIssues bool) error
 
 	CreateAssignee(ctx context.Context, a *Assignee) error
 	CreateAssigneesBatch(ctx context.Context, formID uuid.UUID, items []Assignee) ([]*Assignee, int, error)
@@ -374,20 +508,24 @@ type Repository interface {
 	UpdateAssignee(ctx context.Context, a *Assignee) error
 	DeleteAssignee(ctx context.Context, formID, assigneeID uuid.UUID) error
 	CountAssigneeIssues(ctx context.Context, formID, assigneeID uuid.UUID) (int, error)
+	CountUnassignedIssues(ctx context.Context, formID uuid.UUID) (int, error)
 	ListAssigneeProgress(ctx context.Context, formID uuid.UUID) ([]*AssigneeProgress, error)
 
 	CreateIssue(ctx context.Context, issue *Issue, photoIDs []uuid.UUID) error
 	CreateIssuesBatch(ctx context.Context, formID uuid.UUID, items []BatchIssueRecord) ([]uuid.UUID, error)
 	GetIssueByID(ctx context.Context, formID, issueID uuid.UUID) (*Issue, error)
 	ListIssues(ctx context.Context, formID uuid.UUID, filter IssueListFilter) ([]*Issue, error)
+	ListIssuesByForms(ctx context.Context, formIDs []uuid.UUID, statuses []IssueStatus) ([]*Issue, error)
 	UpdateIssue(ctx context.Context, issue *Issue, photoIDs []uuid.UUID) error
+	ClaimIssue(ctx context.Context, formID, issueID, assigneeID uuid.UUID, claimedAt time.Time) (*Issue, error)
 	DeleteIssue(ctx context.Context, formID, issueID uuid.UUID) error
 
-	UpsertRectification(ctx context.Context, formID, issueID uuid.UUID, note string, photoIDs []uuid.UUID, submittedAt time.Time) (*Issue, error)
-	UpdateSelfReportSubmission(ctx context.Context, formID, issueID uuid.UUID, description string, origPhotoIDs []uuid.UUID, note string, recPhotoIDs []uuid.UUID, submittedAt time.Time) (*Issue, error)
+	UpsertRectification(ctx context.Context, formID, issueID uuid.UUID, status IssueStatus, note string, photoIDs []uuid.UUID, submittedAt time.Time) (*Issue, error)
+	UpdateSelfReportSubmission(ctx context.Context, formID, issueID uuid.UUID, title, description string, origPhotoIDs []uuid.UUID, status IssueStatus, note string, recPhotoIDs []uuid.UUID, submittedAt time.Time) (*Issue, error)
 	CreateSelfReportSubmissions(ctx context.Context, formID uuid.UUID, items []SelfReportRecord) ([]*Issue, error)
 	RejectRectification(ctx context.Context, formID, issueID uuid.UUID, reason string, rejectedAt time.Time) (*Issue, error)
 	GetFormProgress(ctx context.Context, formID uuid.UUID) (Progress, error)
 	CountTodaySubmitted(ctx context.Context, formID uuid.UUID, since time.Time) (int, error)
 	ListRecentActivity(ctx context.Context, formID uuid.UUID, limit int) ([]ActivityEvent, error)
+	GetDailyProgressReport(ctx context.Context, formIDs []uuid.UUID, from, to time.Time, tzName string) (*DailyProgressReport, error)
 }
