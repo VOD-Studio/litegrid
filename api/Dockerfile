@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM docker.io/library/golang:1.26.10-alpine AS builder
+FROM docker.io/library/golang:1.27.4-alpine AS builder
 
 # 国内自托管构建默认使用 goproxy.cn；GitHub 托管 runner 通过 build-args 传入官方代理。
 ARG GOPROXY=https://goproxy.cn,direct
