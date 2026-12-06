@@ -13,6 +13,7 @@ import {
 	TextField,
 } from "@heroui/react";
 import { parseAssigneePaste } from "@shared/lib/assignee-parser";
+import { cn } from "@shared/lib/cn";
 import { AppSelect } from "@shared/ui/AppSelect";
 import { MobilePhotoUploader, type UploadedPhotoItem } from "@shared/ui/MobilePhotoUploader";
 import { SwitchRow } from "@shared/ui/SwitchRow";
@@ -51,17 +52,28 @@ export interface FormSetupWizardProps {
 	initialForm?: FormDTO;
 }
 
+type WizardItemScope = "all" | "selected" | "unassigned";
+
 interface WizardIssueDraft {
 	localId: string;
+	title: string;
 	description: string;
 	photos: UploadedPhotoItem[];
+	targetScope: WizardItemScope;
+	assigneeIds: string[];
 }
 
-function createEmptyIssueDraft(): WizardIssueDraft {
+function createEmptyIssueDraft(
+	defaultScope: WizardItemScope = "all",
+	defaultAssigneeIds: string[] = [],
+): WizardIssueDraft {
 	return {
 		localId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+		title: "",
 		description: "",
 		photos: [],
+		targetScope: defaultScope,
+		assigneeIds: [...defaultAssigneeIds],
 	};
 }
 
@@ -102,10 +114,12 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 	const [pasteText, setPasteText] = useState("");
 	const [copySourceId, setCopySourceId] = useState("");
 
-	// Step 3（管理员配置整改问题）
-	const [targetScope, setTargetScope] = useState<"all" | "selected">("all");
-	const [selectedAssigneeIds, setSelectedAssigneeIds] = useState<string[]>([]);
-	const [issueDrafts, setIssueDrafts] = useState<WizardIssueDraft[]>([createEmptyIssueDraft()]);
+	// Step 3（管理员配置整改问题：支持每条问题独立指派，也支持顶部快捷批量套用）
+	const [bulkScope, setBulkScope] = useState<WizardItemScope>("all");
+	const [bulkAssigneeIds, setBulkAssigneeIds] = useState<string[]>([]);
+	const [issueDrafts, setIssueDrafts] = useState<WizardIssueDraft[]>([
+		createEmptyIssueDraft("all"),
+	]);
 	const [requireNote, setRequireNote] = useState(
 		initialForm?.require_rectification_note ?? false,
 	);
@@ -161,21 +175,89 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 		setIssueDrafts((prev) => prev.map((d) => (d.localId === localId ? updater(d) : d)));
 	};
 
-	const toggleTargetAssignee = (id: string) => {
-		setSelectedAssigneeIds((prev) =>
+	const toggleBulkAssignee = (id: string) => {
+		setBulkAssigneeIds((prev) =>
 			prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
 		);
+	};
+
+	const toggleDraftAssignee = (localId: string, assigneeId: string) => {
+		updateIssueDraft(localId, (prev) => ({
+			...prev,
+			targetScope: "selected",
+			assigneeIds: prev.assigneeIds.includes(assigneeId)
+				? prev.assigneeIds.filter((x) => x !== assigneeId)
+				: [...prev.assigneeIds, assigneeId],
+		}));
+	};
+
+	const applyBulkToAllDrafts = () => {
+		if (bulkScope === "selected" && bulkAssigneeIds.length === 0) {
+			toast.error("请先在上方勾选至少 1 位责任人");
+			return;
+		}
+		if (bulkScope === "all" && existingAssignees.length === 0) {
+			toast.error("当前尚未导入责任人，可选择「暂不指派」");
+			return;
+		}
+		setIssueDrafts((prev) =>
+			prev.map((d) => ({
+				...d,
+				targetScope: bulkScope,
+				assigneeIds: bulkScope === "selected" ? [...bulkAssigneeIds] : [],
+			})),
+		);
+		toast.success("已套用到下方全部问题草稿");
 	};
 
 	const nonEmptyIssueDrafts = useMemo(
 		() =>
 			issueDrafts.filter(
 				(d) =>
+					d.title.trim().length > 0 ||
 					d.description.trim().length > 0 ||
 					d.photos.some((p) => p.status === "done" && Boolean(p.mediaId)),
 			),
 		[issueDrafts],
 	);
+
+	const assignmentPreview = useMemo(() => {
+		const counts = new Map<string, number>();
+		let unassigned = 0;
+		let total = 0;
+		let missingAssigneeDrafts = 0;
+		for (const d of nonEmptyIssueDrafts) {
+			if (d.targetScope === "unassigned") {
+				unassigned += 1;
+				total += 1;
+			} else if (d.targetScope === "all") {
+				if (existingAssignees.length === 0) {
+					missingAssigneeDrafts += 1;
+					continue;
+				}
+				for (const a of existingAssignees) {
+					counts.set(a.id, (counts.get(a.id) ?? 0) + 1);
+				}
+				total += existingAssignees.length;
+			} else {
+				const validIds = d.assigneeIds.filter((id) =>
+					existingAssignees.some((a) => a.id === id),
+				);
+				if (validIds.length === 0) {
+					missingAssigneeDrafts += 1;
+					continue;
+				}
+				for (const id of validIds) {
+					counts.set(id, (counts.get(id) ?? 0) + 1);
+				}
+				total += validIds.length;
+			}
+		}
+		const byAssignee = existingAssignees
+			.map((a) => ({ assignee: a, count: counts.get(a.id) ?? 0 }))
+			.filter((x) => x.count > 0);
+		return { total, unassigned, byAssignee, missingAssigneeDrafts };
+	}, [nonEmptyIssueDrafts, existingAssignees]);
 
 	const hasPhotoUploading = issueDrafts.some((d) =>
 		d.photos.some((p) => p.status === "uploading"),
@@ -240,6 +322,17 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 				return;
 			}
 		}
+		const effectiveCount = existingAssignees.length + parsedPreview.readyCount;
+		if (effectiveCount === 0) {
+			setBulkScope("unassigned");
+			setIssueDrafts((prev) =>
+				prev.map((d) =>
+					d.targetScope === "all" && d.assigneeIds.length === 0
+						? { ...d, targetScope: "unassigned" }
+						: d,
+				),
+			);
+		}
 		setStep(3);
 	};
 
@@ -256,6 +349,76 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 		}
 	};
 
+	// 批量提交当前 Step 3 的非空问题草稿（支持每条独立指派 per_item）
+	const flushStep3Drafts = async (): Promise<boolean> => {
+		if (nonEmptyIssueDrafts.length === 0) return true;
+		for (let i = 0; i < nonEmptyIssueDrafts.length; i++) {
+			const d = nonEmptyIssueDrafts[i];
+			if (d.targetScope === "all" && existingAssignees.length === 0) {
+				toast.error("尚未导入责任人，请先返回上一步导入，或将问题设为「暂不指派」");
+				return false;
+			}
+			if (d.targetScope === "selected") {
+				const validIds = d.assigneeIds.filter((id) =>
+					existingAssignees.some((a) => a.id === id),
+				);
+				if (validIds.length === 0) {
+					toast.error(
+						`第 ${i + 1} 条已填写的问题尚未勾选责任人（可勾选责任人或改为「暂不指派」）`,
+					);
+					return false;
+				}
+			}
+		}
+
+		const payloadIssues = nonEmptyIssueDrafts.map((d) => {
+			const trimmedTitle = d.title.trim();
+			return {
+				...(trimmedTitle ? { title: trimmedTitle } : {}),
+				description: d.description.trim(),
+				photo_ids: d.photos
+					.filter((p) => p.status === "done" && Boolean(p.mediaId))
+					.map((p) => p.mediaId as string),
+				target_scope: d.targetScope,
+				assignee_ids:
+					d.targetScope === "selected"
+						? d.assigneeIds.filter((id) => existingAssignees.some((a) => a.id === id))
+						: undefined,
+			};
+		});
+
+		const dispatchRes = await batchCreateIssues.mutateAsync({
+			target_scope: "per_item",
+			issues: payloadIssues,
+		});
+		const unassignedPart =
+			dispatchRes.unassigned_count && dispatchRes.unassigned_count > 0
+				? `（含 ${dispatchRes.unassigned_count} 条待认领）`
+				: "";
+		toast.success(`已保存 ${dispatchRes.created_count} 条整改问题${unassignedPart}`);
+		setIssueDrafts([
+			createEmptyIssueDraft(existingAssignees.length > 0 ? "all" : "unassigned"),
+		]);
+		return true;
+	};
+
+	const handleStep3SaveBatchAndContinue = async () => {
+		if (!form) return;
+		if (hasPhotoUploading) {
+			toast.error("请等待照片上传完成后再操作");
+			return;
+		}
+		if (nonEmptyIssueDrafts.length === 0) {
+			toast.error("请先填写至少 1 条问题后再保存");
+			return;
+		}
+		try {
+			await flushStep3Drafts();
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : "保存问题批次失败");
+		}
+	};
+
 	// Step 3 保存草稿 / 发布并分享
 	const handleStep3Save = async (publish: boolean) => {
 		if (!form) return;
@@ -263,44 +426,10 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 			toast.error("请等待照片上传完成后再操作");
 			return;
 		}
-		if (publish && existingIssues.length === 0 && nonEmptyIssueDrafts.length === 0) {
-			toast.error(
-				"请至少配置 1 条整改问题后再发布（责任人仅能针对管理员配置的问题提交整改）",
-			);
-			return;
-		}
-		if (nonEmptyIssueDrafts.length > 0 && existingAssignees.length === 0) {
-			toast.error("请先返回上一步导入至少 1 位责任人，才能下发配置好的问题");
-			return;
-		}
-		if (
-			nonEmptyIssueDrafts.length > 0 &&
-			targetScope === "selected" &&
-			selectedAssigneeIds.length === 0
-		) {
-			toast.error("请至少勾选 1 位要下发问题的责任人");
-			return;
-		}
 
 		try {
-			// 若管理员在 Step 3 录入了新问题，批量下发给全部或勾选责任人
-			if (nonEmptyIssueDrafts.length > 0) {
-				const payloadIssues = nonEmptyIssueDrafts.map((d) => ({
-					description: d.description.trim(),
-					photo_ids: d.photos
-						.filter((p) => p.status === "done" && Boolean(p.mediaId))
-						.map((p) => p.mediaId as string),
-				}));
-				const dispatchRes = await batchCreateIssues.mutateAsync({
-					target_scope: targetScope,
-					assignee_ids: targetScope === "selected" ? selectedAssigneeIds : undefined,
-					issues: payloadIssues,
-				});
-				toast.success(
-					`已为 ${dispatchRes.assignee_count} 位责任人配置 ${dispatchRes.issue_count} 条问题`,
-				);
-				setIssueDrafts([createEmptyIssueDraft()]);
-			}
+			const ok = await flushStep3Drafts();
+			if (!ok) return;
 
 			const updated = await updateForm.mutateAsync({
 				collection_mode: "assigned",
@@ -656,7 +785,9 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 									配置整改问题
 								</h2>
 								<p className="mt-1 text-xs text-muted">
-									由管理员一次性配置本次需要整改的问题和原图，可统一发给所有责任人（或指定多人）；责任人只需上传整改后照片与说明。
+									每条问题都可独立指派给不同责任人（例如第 1 题给 A、第 2 题给
+									B、第 3
+									题暂不指派），也可使用顶部快捷栏一键套用；发布后管理员与普通用户均可随时追加问题。
 								</p>
 							</div>
 							{existingIssues.length > 0 && (
@@ -672,64 +803,76 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 								<Alert.Content>
 									<Alert.Title>尚未导入责任人</Alert.Title>
 									<Alert.Description>
-										请先点击下方「上一步」导入责任人名单，再下发配置好的问题。
+										你可以返回「上一步」导入责任人名单，也可以先把问题设为「暂不指派（待认领）」并稍后再指派。
 									</Alert.Description>
 								</Alert.Content>
 							</Alert>
 						)}
 
 						<div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_330px]">
-							{/* 左栏：下发范围 + 多条问题配置 + 必填规则 */}
+							{/* 左栏：快捷批量套用 + 逐条独立指派问题清单 + 必填规则 */}
 							<div className="space-y-4">
-								{existingAssignees.length > 0 && (
-									<Card>
-										<Card.Content className="space-y-3 p-4">
-											<p className="text-sm font-semibold text-foreground">
-												1. 这些问题发给谁
-											</p>
-											<Tabs
-												selectedKey={targetScope}
-												onSelectionChange={(k) =>
-													setTargetScope(String(k) as "all" | "selected")
-												}
+								<Card>
+									<Card.Content className="space-y-3 p-4">
+										<div className="flex flex-wrap items-center justify-between gap-2">
+											<div>
+												<p className="text-sm font-semibold text-foreground">
+													1. 快捷批量套用指派（可选）
+												</p>
+												<p className="text-[11px] text-muted">
+													一键将下方所有题目设为同一指派；若需不同人负责不同题，直接改每张问题卡即可。
+												</p>
+											</div>
+											<Button
+												size="sm"
+												variant="secondary"
+												onPress={applyBulkToAllDrafts}
 											>
-												<Tabs.ListContainer>
-													<Tabs.List aria-label="问题下发范围">
+												套用到全部 {issueDrafts.length} 题
+											</Button>
+										</div>
+
+										<Tabs
+											selectedKey={bulkScope}
+											onSelectionChange={(k) =>
+												setBulkScope(String(k) as WizardItemScope)
+											}
+										>
+											<Tabs.ListContainer>
+												<Tabs.List aria-label="快捷批量套用范围">
+													{existingAssignees.length > 0 && (
 														<Tabs.Tab id="all">
-															全部责任人共用（
+															全部责任人（
 															{existingAssignees.length} 人）
 															<Tabs.Indicator />
 														</Tabs.Tab>
+													)}
+													{existingAssignees.length > 0 && (
 														<Tabs.Tab id="selected">
-															指定责任人（已选{" "}
-															{selectedAssigneeIds.length} 人）
+															指定责任人（{bulkAssigneeIds.length}）
 															<Tabs.Indicator />
 														</Tabs.Tab>
-													</Tabs.List>
-												</Tabs.ListContainer>
+													)}
+													<Tabs.Tab id="unassigned">
+														暂不指派（待认领）
+														<Tabs.Indicator />
+													</Tabs.Tab>
+												</Tabs.List>
+											</Tabs.ListContainer>
 
-												<Tabs.Panel id="all" className="pt-2">
-													<p className="text-xs text-muted">
-														下方配置的所有问题将一次性发给全部{" "}
-														<strong className="text-foreground">
-															{existingAssignees.length}
-														</strong>{" "}
-														位责任人，每个人打开链接都能看到这套问题并独立上传整改照片。
-													</p>
-												</Tabs.Panel>
-
+											{existingAssignees.length > 0 && (
 												<Tabs.Panel
 													id="selected"
 													className="space-y-2 pt-2"
 												>
 													<div className="flex items-center justify-between text-xs text-muted">
-														<span>勾选接收以下问题的责任人：</span>
+														<span>勾选要批量套用的责任人：</span>
 														<div className="flex items-center gap-1">
 															<Button
 																size="sm"
 																variant="ghost"
 																onPress={() =>
-																	setSelectedAssigneeIds(
+																	setBulkAssigneeIds(
 																		existingAssignees.map(
 																			(a) => a.id,
 																		),
@@ -743,7 +886,7 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 																size="sm"
 																variant="ghost"
 																onPress={() =>
-																	setSelectedAssigneeIds([])
+																	setBulkAssigneeIds([])
 																}
 																className="h-6 px-2 text-xs"
 															>
@@ -751,15 +894,15 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 															</Button>
 														</div>
 													</div>
-													<div className="grid max-h-36 grid-cols-2 gap-2 overflow-y-auto rounded-xl border border-border p-2.5 sm:grid-cols-3">
+													<div className="grid max-h-32 grid-cols-2 gap-2 overflow-y-auto rounded-xl border border-border p-2.5 sm:grid-cols-3">
 														{existingAssignees.map((a) => (
 															<Checkbox
 																key={a.id}
-																isSelected={selectedAssigneeIds.includes(
+																isSelected={bulkAssigneeIds.includes(
 																	a.id,
 																)}
 																onChange={() =>
-																	toggleTargetAssignee(a.id)
+																	toggleBulkAssignee(a.id)
 																}
 															>
 																<Checkbox.Content className="flex items-center gap-2">
@@ -774,12 +917,12 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 														))}
 													</div>
 												</Tabs.Panel>
-											</Tabs>
-										</Card.Content>
-									</Card>
-								)}
+											)}
+										</Tabs>
+									</Card.Content>
+								</Card>
 
-								{/* 2. 配置问题清单 */}
+								{/* 2. 配置问题清单（每条独立指派） */}
 								<Card>
 									<Card.Header className="flex-row items-center justify-between pb-2">
 										<div className="flex items-center gap-2">
@@ -794,7 +937,14 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 											onPress={() =>
 												setIssueDrafts((prev) => [
 													...prev,
-													createEmptyIssueDraft(),
+													createEmptyIssueDraft(
+														existingAssignees.length > 0
+															? bulkScope
+															: "unassigned",
+														bulkScope === "selected"
+															? bulkAssigneeIds
+															: [],
+													),
 												])
 											}
 											isDisabled={issueDrafts.length >= 50}
@@ -807,31 +957,216 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 										{issueDrafts.map((item, idx) => (
 											<Card key={item.localId} variant="secondary">
 												<Card.Header className="flex-row items-center justify-between pb-1">
-													<span className="text-xs font-semibold text-foreground">
-														问题 #{String(idx + 1).padStart(2, "0")}
-													</span>
-													{issueDrafts.length > 1 && (
-														<Button
+													<div className="flex items-center gap-2">
+														<span className="text-xs font-semibold text-foreground">
+															问题 #{String(idx + 1).padStart(2, "0")}
+														</span>
+														<Chip
 															size="sm"
-															variant="ghost"
-															isIconOnly
-															onPress={() =>
-																setIssueDrafts((prev) =>
-																	prev.filter(
-																		(x) =>
-																			x.localId !==
-																			item.localId,
-																	),
-																)
+															variant="soft"
+															color={
+																item.targetScope === "unassigned"
+																	? "warning"
+																	: item.targetScope === "all"
+																		? "default"
+																		: item.assigneeIds.length >
+																				0
+																			? "accent"
+																			: "danger"
 															}
-															aria-label={`删除问题 ${idx + 1}`}
-															className="size-7"
 														>
-															<Trash2 className="size-3.5 text-danger" />
-														</Button>
-													)}
+															{item.targetScope === "unassigned"
+																? "暂不指派"
+																: item.targetScope === "all"
+																	? `全员 (${existingAssignees.length})`
+																	: item.assigneeIds.length > 0
+																		? `已选 ${item.assigneeIds.length} 人`
+																		: "未选责任人"}
+														</Chip>
+													</div>
+													<div className="flex items-center gap-1">
+														{idx > 0 && (
+															<button
+																type="button"
+																onClick={() => {
+																	const prevDraft =
+																		issueDrafts[idx - 1];
+																	updateIssueDraft(
+																		item.localId,
+																		(cur) => ({
+																			...cur,
+																			targetScope:
+																				prevDraft.targetScope,
+																			assigneeIds: [
+																				...prevDraft.assigneeIds,
+																			],
+																		}),
+																	);
+																}}
+																className="rounded-md px-1.5 py-0.5 text-[11px] text-muted hover:bg-white hover:text-foreground"
+															>
+																同上一题指派
+															</button>
+														)}
+														{issueDrafts.length > 1 && (
+															<Button
+																size="sm"
+																variant="ghost"
+																isIconOnly
+																onPress={() =>
+																	setIssueDrafts((prev) =>
+																		prev.filter(
+																			(x) =>
+																				x.localId !==
+																				item.localId,
+																		),
+																	)
+																}
+																aria-label={`删除问题 ${idx + 1}`}
+																className="size-7"
+															>
+																<Trash2 className="size-3.5 text-danger" />
+															</Button>
+														)}
+													</div>
 												</Card.Header>
 												<Card.Content className="space-y-3 pt-1">
+													{/* 每题独立指派栏 */}
+													<div className="space-y-2 rounded-xl border border-border bg-white p-2.5">
+														<div className="flex flex-wrap items-center justify-between gap-2">
+															<span className="text-[11px] font-medium text-muted">
+																指派给：
+															</span>
+															<div className="inline-flex rounded-lg border border-border bg-surface-secondary p-0.5 text-[11px]">
+																{existingAssignees.length > 0 && (
+																	<button
+																		type="button"
+																		onClick={() =>
+																			updateIssueDraft(
+																				item.localId,
+																				(prev) => ({
+																					...prev,
+																					targetScope:
+																						"all",
+																				}),
+																			)
+																		}
+																		className={cn(
+																			"rounded-md px-2 py-0.5 font-medium transition",
+																			item.targetScope ===
+																				"all"
+																				? "bg-white text-zinc-950 shadow-2xs"
+																				: "text-zinc-500 hover:text-zinc-900",
+																		)}
+																	>
+																		全员
+																	</button>
+																)}
+																{existingAssignees.length > 0 && (
+																	<button
+																		type="button"
+																		onClick={() =>
+																			updateIssueDraft(
+																				item.localId,
+																				(prev) => ({
+																					...prev,
+																					targetScope:
+																						"selected",
+																				}),
+																			)
+																		}
+																		className={cn(
+																			"rounded-md px-2 py-0.5 font-medium transition",
+																			item.targetScope ===
+																				"selected"
+																				? "bg-white text-zinc-950 shadow-2xs"
+																				: "text-zinc-500 hover:text-zinc-900",
+																		)}
+																	>
+																		指定责任人
+																	</button>
+																)}
+																<button
+																	type="button"
+																	onClick={() =>
+																		updateIssueDraft(
+																			item.localId,
+																			(prev) => ({
+																				...prev,
+																				targetScope:
+																					"unassigned",
+																			}),
+																		)
+																	}
+																	className={cn(
+																		"rounded-md px-2 py-0.5 font-medium transition",
+																		item.targetScope ===
+																			"unassigned"
+																			? "bg-white text-zinc-950 shadow-2xs"
+																			: "text-zinc-500 hover:text-zinc-900",
+																	)}
+																>
+																	暂不指派
+																</button>
+															</div>
+														</div>
+
+														{item.targetScope === "selected" &&
+															existingAssignees.length > 0 && (
+																<div className="flex flex-wrap gap-1.5">
+																	{existingAssignees.map((a) => {
+																		const picked =
+																			item.assigneeIds.includes(
+																				a.id,
+																			);
+																		return (
+																			<button
+																				key={a.id}
+																				type="button"
+																				onClick={() =>
+																					toggleDraftAssignee(
+																						item.localId,
+																						a.id,
+																					)
+																				}
+																				className={cn(
+																					"rounded-full border px-2.5 py-0.5 text-xs transition",
+																					picked
+																						? "border-accent bg-accent font-medium text-accent-foreground"
+																						: "border-border bg-surface-secondary/60 text-foreground hover:border-zinc-400",
+																				)}
+																			>
+																				{a.display_name}
+																			</button>
+																		);
+																	})}
+																</div>
+															)}
+													</div>
+
+													<TextField
+														fullWidth
+														value={item.title}
+														onChange={(val) =>
+															updateIssueDraft(
+																item.localId,
+																(prev) => ({
+																	...prev,
+																	title: val,
+																}),
+															)
+														}
+													>
+														<Label className="text-xs text-muted">
+															问题标题（选填，便于导出和快速浏览）
+														</Label>
+														<Input
+															maxLength={120}
+															placeholder="例如：消防栓箱门未闭合"
+															className="text-sm"
+														/>
+													</TextField>
+
 													<TextField
 														fullWidth
 														value={item.description}
@@ -846,7 +1181,7 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 														}
 													>
 														<Label className="text-xs text-muted">
-															问题描述（与现场原图至少填一项）
+															问题描述（标题、描述与现场原图至少填一项）
 														</Label>
 														<TextArea
 															rows={2}
@@ -881,20 +1216,82 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 											</Card>
 										))}
 
-										<Button
-											variant="outline"
-											fullWidth
-											onPress={() =>
-												setIssueDrafts((prev) => [
-													...prev,
-													createEmptyIssueDraft(),
-												])
-											}
-											isDisabled={issueDrafts.length >= 50}
-										>
-											<Plus className="size-4" />
-											继续添加一条问题
-										</Button>
+										{/* 本批指派分布实时汇总 */}
+										{nonEmptyIssueDrafts.length > 0 && (
+											<div className="space-y-1.5 rounded-xl border border-border bg-surface-secondary/50 px-3.5 py-2.5 text-xs">
+												<div className="flex flex-wrap items-center justify-between gap-2">
+													<span className="font-medium text-foreground">
+														本批预计生成 {assignmentPreview.total}{" "}
+														条整改记录
+													</span>
+													{assignmentPreview.missingAssigneeDrafts >
+														0 && (
+														<span className="font-medium text-danger">
+															{
+																assignmentPreview.missingAssigneeDrafts
+															}{" "}
+															题尚未指定责任人
+														</span>
+													)}
+												</div>
+												<div className="flex flex-wrap gap-1.5 text-[11px]">
+													{assignmentPreview.byAssignee.map((row) => (
+														<Chip
+															key={row.assignee.id}
+															size="sm"
+															variant="soft"
+															color="default"
+														>
+															{row.assignee.name} ×{row.count}
+														</Chip>
+													))}
+													{assignmentPreview.unassigned > 0 && (
+														<Chip
+															size="sm"
+															variant="soft"
+															color="warning"
+														>
+															待认领 ×{assignmentPreview.unassigned}
+														</Chip>
+													)}
+												</div>
+											</div>
+										)}
+
+										<div className="flex flex-wrap gap-2">
+											<Button
+												variant="outline"
+												className="flex-1"
+												onPress={() =>
+													setIssueDrafts((prev) => [
+														...prev,
+														createEmptyIssueDraft(
+															existingAssignees.length > 0
+																? bulkScope
+																: "unassigned",
+															bulkScope === "selected"
+																? bulkAssigneeIds
+																: [],
+														),
+													])
+												}
+												isDisabled={issueDrafts.length >= 50}
+											>
+												<Plus className="size-4" />
+												继续添加一条问题
+											</Button>
+											{nonEmptyIssueDrafts.length > 0 && (
+												<Button
+													variant="secondary"
+													onPress={() =>
+														void handleStep3SaveBatchAndContinue()
+													}
+													isDisabled={savingStep3 || hasPhotoUploading}
+												>
+													保存并继续添加下一批
+												</Button>
+											)}
+										</div>
 									</Card.Content>
 								</Card>
 
@@ -950,9 +1347,12 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 												: [
 														{
 															localId: "preview-1",
+															title: "消防栓箱门未闭合",
 															description:
 																"示例：消防栓箱门无法闭合且周边堆放杂物，请清理后拍全景照",
 															photos: [],
+															targetScope: "all" as const,
+															assigneeIds: [],
 														},
 													]
 											).map((d, idx) => (
@@ -972,10 +1372,25 @@ export function FormSetupWizard({ initialForm }: FormSetupWizardProps) {
 															待整改
 														</Chip>
 													</div>
+													{d.title.trim() && (
+														<p className="text-xs font-semibold text-foreground">
+															{d.title.trim()}
+														</p>
+													)}
 													<p className="text-[11px] leading-relaxed text-foreground">
 														{d.description.trim() ||
-															"（已附问题现场原图）"}
+															(d.title.trim()
+																? ""
+																: "（已附问题现场原图）")}
 													</p>
+													<div className="inline-flex rounded-lg border border-border bg-white p-0.5 text-[10px]">
+														<span className="rounded-md px-2 py-0.5 text-muted">
+															部分整改
+														</span>
+														<span className="rounded-md bg-zinc-900 px-2 py-0.5 font-medium text-white">
+															完全整改
+														</span>
+													</div>
 													<div className="space-y-1">
 														<p className="text-[10px] font-medium text-muted">
 															整改后照片 *

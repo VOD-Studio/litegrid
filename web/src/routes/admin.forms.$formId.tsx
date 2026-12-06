@@ -1,10 +1,16 @@
-import type { FormStatus, IssueDTO, IssueStatus } from "@entities/form/model/types";
+import {
+	type FormStatus,
+	getIssueDisplayTitle,
+	type IssueDTO,
+	type IssueStatus,
+} from "@entities/form/model/types";
 import {
 	AssigneeStatusDot,
 	FormStatusBadge,
 	IssueStatusBadge,
 } from "@entities/form/ui/StatusBadge";
 import {
+	getFormDailyExportUrl,
 	useAdminAssignees,
 	useAdminFormDetail,
 	useAdminIssues,
@@ -13,8 +19,10 @@ import {
 	useDeleteAssignee,
 	useDeleteForm,
 	useDeleteIssue,
+	useFormDailyProgress,
 	useUpdateForm,
 } from "@features/admin-forms/api/forms-api";
+import { DailyProgressSection } from "@features/admin-forms/ui/DailyProgressSection";
 import { ExportDialog } from "@features/admin-forms/ui/ExportDialog";
 import { QuickAddIssueDialog } from "@features/admin-forms/ui/QuickAddIssueDialog";
 import { RejectIssueDialog } from "@features/admin-forms/ui/RejectIssueDialog";
@@ -37,7 +45,7 @@ import {
 } from "@heroui/react";
 import { parseAssigneePaste } from "@shared/lib/assignee-parser";
 import { cn } from "@shared/lib/cn";
-import { formatDateTime, formatRelativeTime } from "@shared/lib/date";
+import { formatDateTime, formatRelativeTime, offsetLocalISODate } from "@shared/lib/date";
 import { AppSelect } from "@shared/ui/AppSelect";
 import { PhotoLightbox } from "@shared/ui/PhotoLightbox";
 import { SwitchRow } from "@shared/ui/SwitchRow";
@@ -130,8 +138,11 @@ function AdminFormWorkspacePage() {
 	const [rejectTarget, setRejectTarget] = useState<IssueDTO | null>(null);
 	const [copiedLink, setCopiedLink] = useState(false);
 
-	// 概览内「责任人」筛选
+	// 概览内「责任人」筛选与每日进度区间
 	const [overviewFilter, setOverviewFilter] = useState<"all" | "unsubmitted" | "rejected">("all");
+	const [dailyFrom, setDailyFrom] = useState(() => offsetLocalISODate(-13));
+	const [dailyTo, setDailyTo] = useState(() => offsetLocalISODate(0));
+	const dailyProgressQuery = useFormDailyProgress(formId, dailyFrom, dailyTo);
 
 	// 问题与复核双栏筛选
 	const [statusFilter, setStatusFilter] = useState<"all" | IssueStatus>("all");
@@ -171,23 +182,29 @@ function AdminFormWorkspacePage() {
 	const recentActivity = progressData?.recent_activity ?? [];
 
 	const totalAssignees = assigneeProgressList.length;
+	const unassignedCount = progressData?.unassigned_count ?? 0;
 	const overall = progressData?.overall ?? {
 		total: 0,
 		rectified: 0,
+		partial: 0,
 		pending: 0,
 		rejected: 0,
 		completion_rate: 0,
 		state: "not_started" as const,
 	};
 	const unsubmittedCount = assigneeProgressList.filter(
-		(a) => a.progress.rectified === 0 && a.progress.rejected === 0,
+		(a) => a.progress.rectified === 0 && a.progress.partial === 0 && a.progress.rejected === 0,
 	).length;
 	const todaySubmittedCount = progressData?.today_submitted_count ?? 0;
 
 	const filteredOverviewAssignees = useMemo(() => {
 		return assigneeProgressList.filter((ap) => {
 			if (overviewFilter === "unsubmitted") {
-				return ap.progress.rectified === 0 && ap.progress.rejected === 0;
+				return (
+					ap.progress.rectified === 0 &&
+					ap.progress.partial === 0 &&
+					ap.progress.rejected === 0
+				);
 			}
 			if (overviewFilter === "rejected") {
 				return ap.progress.rejected > 0;
@@ -200,9 +217,14 @@ function AdminFormWorkspacePage() {
 		const q = issueSearch.trim().toLowerCase();
 		return allIssues.filter((iss) => {
 			if (statusFilter !== "all" && iss.status !== statusFilter) return false;
-			if (assigneeFilter !== "all" && iss.assignee_id !== assigneeFilter) return false;
+			if (assigneeFilter === "unassigned") {
+				if (iss.assignee_id !== null) return false;
+			} else if (assigneeFilter !== "all" && iss.assignee_id !== assigneeFilter) {
+				return false;
+			}
 			if (
 				q &&
+				!iss.title.toLowerCase().includes(q) &&
 				!iss.description.toLowerCase().includes(q) &&
 				!iss.assignee_name.toLowerCase().includes(q) &&
 				!iss.assignee_label.toLowerCase().includes(q)
@@ -274,14 +296,15 @@ function AdminFormWorkspacePage() {
 	};
 
 	const handleDownloadIssuePhotos = (iss: IssueDTO) => {
+		const owner = iss.assignee_name || "未指派";
 		const urls = [
 			...iss.original_photos.map((p, i) => ({
 				url: p.full_url,
-				name: `${iss.assignee_name}_现场_${i + 1}.jpg`,
+				name: `${owner}_现场_${i + 1}.jpg`,
 			})),
 			...(iss.rectification?.photos ?? []).map((p, i) => ({
 				url: p.full_url,
-				name: `${iss.assignee_name}_整改后_${i + 1}.jpg`,
+				name: `${owner}_整改后_${i + 1}.jpg`,
 			})),
 		];
 		if (urls.length === 0) {
@@ -365,6 +388,7 @@ function AdminFormWorkspacePage() {
 
 	const assigneeSelectOptions = [
 		{ value: "all", label: "全部责任人" },
+		{ value: "unassigned", label: `未指派 / 待认领（${unassignedCount}）` },
 		...assignees.map((a) => ({
 			value: a.id,
 			label: a.label ? `${a.name} · ${a.label}` : a.name,
@@ -461,11 +485,16 @@ function AdminFormWorkspacePage() {
 			{activeTab === "overview" && (
 				<div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 md:px-8">
 					<div className="space-y-5">
-						{/* 4 张 HeroUI KPI Card */}
-						<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+						{/* 5 张 HeroUI KPI Card */}
+						<div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
 							<Card>
 								<Card.Content className="space-y-2 p-4">
-									<p className="text-xs text-muted">整改进度</p>
+									<div className="flex items-center justify-between text-xs text-muted">
+										<span>整改进度（完全整改）</span>
+										<span className="tabular-nums">
+											{overall.completion_rate}%
+										</span>
+									</div>
 									<p className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
 										{overall.rectified}
 										<span className="text-sm font-normal text-muted">
@@ -490,16 +519,37 @@ function AdminFormWorkspacePage() {
 
 							<Card>
 								<Card.Content className="space-y-1.5 p-4">
-									<p className="text-xs text-muted">已提交整改</p>
-									<p className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
-										{overall.rectified}
+									<p className="text-xs text-muted">部分整改</p>
+									<p className="text-2xl font-semibold tracking-tight text-accent tabular-nums">
+										{overall.partial}
 										<span className="ml-1 text-sm font-normal text-muted">
 											条
 										</span>
 									</p>
 									<p className="text-xs text-muted tabular-nums">
-										今天新增 {todaySubmittedCount} 条
+										今日提交 {todaySubmittedCount} 条
 									</p>
+								</Card.Content>
+							</Card>
+
+							<Card>
+								<Card.Content className="space-y-1.5 p-4">
+									<p className="text-xs text-muted">待整改 / 未提交</p>
+									<p className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+										{overall.pending}
+										<span className="ml-1 text-sm font-normal text-muted">
+											条
+										</span>
+									</p>
+									<Button
+										size="sm"
+										variant="ghost"
+										onPress={() => setOverviewFilter("unsubmitted")}
+										className="-ml-2 h-6 px-2 text-xs text-accent"
+									>
+										{unsubmittedCount} 人未提交
+										<ArrowRight className="size-3" />
+									</Button>
 								</Card.Content>
 							</Card>
 
@@ -523,11 +573,18 @@ function AdminFormWorkspacePage() {
 								</Card.Content>
 							</Card>
 
-							<Card>
+							<Card className="col-span-2 lg:col-span-1">
 								<Card.Content className="space-y-1.5 p-4">
-									<p className="text-xs text-muted">待整改 / 未提交</p>
-									<p className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
-										{overall.pending}
+									<p className="text-xs text-muted">暂未指派（待认领）</p>
+									<p
+										className={cn(
+											"text-2xl font-semibold tracking-tight tabular-nums",
+											unassignedCount > 0
+												? "text-warning"
+												: "text-foreground",
+										)}
+									>
+										{unassignedCount}
 										<span className="ml-1 text-sm font-normal text-muted">
 											条
 										</span>
@@ -535,10 +592,12 @@ function AdminFormWorkspacePage() {
 									<Button
 										size="sm"
 										variant="ghost"
-										onPress={() => setOverviewFilter("unsubmitted")}
+										onPress={() =>
+											switchTab("submissions", { assigneeId: "unassigned" })
+										}
 										className="-ml-2 h-6 px-2 text-xs text-accent"
 									>
-										{unsubmittedCount} 人未提交
+										查看待认领池
 										<ArrowRight className="size-3" />
 									</Button>
 								</Card.Content>
@@ -625,14 +684,22 @@ function AdminFormWorkspacePage() {
 																</span>
 															)}
 														</td>
-														<td className="px-4 py-3 tabular-nums text-foreground">
-															{ap.progress.rectified} /{" "}
-															{ap.progress.total} 项
+														<td className="px-4 py-3 text-foreground tabular-nums">
+															<span>
+																{ap.progress.rectified} /{" "}
+																{ap.progress.total} 项
+															</span>
+															{ap.progress.partial > 0 && (
+																<span className="ml-1.5 text-[11px] text-accent">
+																	· 部分 {ap.progress.partial}
+																</span>
+															)}
 														</td>
 														<td className="px-4 py-3">
 															<AssigneeStatusDot
 																rejected={ap.progress.rejected}
 																rectified={ap.progress.rectified}
+																partial={ap.progress.partial}
 																pending={ap.progress.pending}
 															/>
 														</td>
@@ -755,7 +822,13 @@ function AdminFormWorkspacePage() {
 																	"mt-1.5 size-1.5 shrink-0 rounded-full",
 																	ev.kind === "rejected"
 																		? "bg-danger"
-																		: "bg-success",
+																		: ev.kind === "partial" ||
+																				ev.kind ===
+																					"claimed"
+																			? "bg-accent"
+																			: ev.kind === "created"
+																				? "bg-zinc-400"
+																				: "bg-success",
 																)}
 															/>
 															<div className="min-w-0 flex-1">
@@ -765,19 +838,48 @@ function AdminFormWorkspacePage() {
 																			<span className="font-medium text-danger">
 																				已驳回
 																			</span>{" "}
-																			· {ev.assignee_name}
+																			·{" "}
+																			{ev.assignee_name ||
+																				"未指派"}
+																		</>
+																	) : ev.kind === "partial" ? (
+																		<>
+																			<span className="font-medium">
+																				{ev.assignee_name ||
+																					"未指派"}
+																			</span>{" "}
+																			提交了部分整改
+																		</>
+																	) : ev.kind === "claimed" ? (
+																		<>
+																			<span className="font-medium">
+																				{ev.assignee_name ||
+																					"成员"}
+																			</span>{" "}
+																			认领了问题
+																		</>
+																	) : ev.kind === "created" ? (
+																		<>
+																			新增问题 ·{" "}
+																			<span className="font-medium">
+																				{ev.assignee_name ||
+																					"未指派"}
+																			</span>
 																		</>
 																	) : (
 																		<>
 																			<span className="font-medium">
-																				{ev.assignee_name}
+																				{ev.assignee_name ||
+																					"未指派"}
 																			</span>{" "}
-																			提交了整改
+																			提交了完全整改
 																		</>
 																	)}
 																</p>
 																<p className="mt-0.5 truncate text-[11px] text-muted">
-																	{ev.description}
+																	{ev.title ||
+																		ev.description ||
+																		"（仅照片问题）"}
 																</p>
 																<p className="mt-0.5 text-[10px] text-muted tabular-nums">
 																	{formatRelativeTime(
@@ -794,6 +896,26 @@ function AdminFormWorkspacePage() {
 								</Card>
 							</div>
 						</div>
+						{/* 本表单每日完成进度与 Excel 导出 */}
+						<DailyProgressSection
+							title="本表单每日进度"
+							subtitle="统计该表单每日新增、部分整改、完全整改与退回记录，支持一键导出 Excel"
+							from={dailyFrom}
+							to={dailyTo}
+							onRangeChange={(nextFrom, nextTo) => {
+								setDailyFrom(nextFrom);
+								setDailyTo(nextTo);
+							}}
+							report={dailyProgressQuery.data}
+							isLoading={dailyProgressQuery.isLoading}
+							error={
+								dailyProgressQuery.error instanceof Error
+									? dailyProgressQuery.error
+									: null
+							}
+							exportUrl={getFormDailyExportUrl(formId, dailyFrom, dailyTo)}
+							compact
+						/>
 					</div>
 				</div>
 			)}
@@ -823,8 +945,13 @@ function AdminFormWorkspacePage() {
 											{allIssues.filter((i) => i.status === "pending").length}
 											<Tabs.Indicator />
 										</Tabs.Tab>
+										<Tabs.Tab id="partial">
+											部分整改{" "}
+											{allIssues.filter((i) => i.status === "partial").length}
+											<Tabs.Indicator />
+										</Tabs.Tab>
 										<Tabs.Tab id="rectified">
-											已提交{" "}
+											完全整改{" "}
 											{
 												allIssues.filter((i) => i.status === "rectified")
 													.length
@@ -923,17 +1050,37 @@ function AdminFormWorkspacePage() {
 												)}
 											>
 												<div className="flex items-start justify-between gap-2">
-													<p className="line-clamp-2 text-xs font-medium leading-relaxed text-foreground">
-														{iss.description || "（仅照片问题）"}
-													</p>
+													<div className="min-w-0 flex-1">
+														<p className="line-clamp-2 text-xs font-medium leading-relaxed text-foreground">
+															{getIssueDisplayTitle(iss)}
+														</p>
+														{iss.title.trim() &&
+															iss.description.trim() && (
+																<p className="mt-0.5 line-clamp-1 text-[11px] text-muted">
+																	{iss.description}
+																</p>
+															)}
+													</div>
 													<IssueStatusBadge status={iss.status} />
 												</div>
 												<div className="mt-2 flex items-center justify-between text-[11px] text-muted">
 													<span className="truncate">
-														{iss.assignee_name}
-														{iss.assignee_label
-															? ` · ${iss.assignee_label}`
-															: ""}
+														{iss.assignee_id === null ? (
+															<Chip
+																size="sm"
+																variant="soft"
+																color="warning"
+															>
+																未指派
+															</Chip>
+														) : (
+															<>
+																{iss.assignee_name}
+																{iss.assignee_label
+																	? ` · ${iss.assignee_label}`
+																	: ""}
+															</>
+														)}
 													</span>
 													<span className="shrink-0 tabular-nums">
 														{formatRelativeTime(timeRef)}
@@ -953,22 +1100,45 @@ function AdminFormWorkspacePage() {
 											<div className="min-w-0 flex-1 space-y-1.5">
 												<div className="flex flex-wrap items-center gap-2">
 													<IssueStatusBadge status={activeIssue.status} />
-													<span className="text-xs font-medium text-foreground">
-														{activeIssue.assignee_name}
-														{activeIssue.assignee_label
-															? ` · ${activeIssue.assignee_label}`
-															: ""}
+													{activeIssue.assignee_id === null ? (
+														<Chip
+															size="sm"
+															variant="soft"
+															color="warning"
+														>
+															未指派（待认领）
+														</Chip>
+													) : (
+														<span className="text-xs font-medium text-foreground">
+															{activeIssue.assignee_name}
+															{activeIssue.assignee_label
+																? ` · ${activeIssue.assignee_label}`
+																: ""}
+														</span>
+													)}
+													<span className="text-xs text-muted tabular-nums">
+														· 创建于{" "}
+														{formatDateTime(activeIssue.created_at)}
 													</span>
-													<span className="text-xs text-muted">
-														·{" "}
-														{activeIssue.rectification?.submitted_at
-															? `提交于 ${formatDateTime(activeIssue.rectification.submitted_at)}`
-															: `下发于 ${formatDateTime(activeIssue.created_at)}`}
-													</span>
+													{activeIssue.rectification?.submitted_at && (
+														<span className="text-xs font-medium text-emerald-700 tabular-nums">
+															· 整改时间{" "}
+															{formatDateTime(
+																activeIssue.rectification
+																	.submitted_at,
+															)}
+														</span>
+													)}
 												</div>
 												<h2 className="text-base font-semibold leading-snug text-foreground">
-													{activeIssue.description || "（无文字描述）"}
+													{getIssueDisplayTitle(activeIssue)}
 												</h2>
+												{activeIssue.title.trim() &&
+													activeIssue.description.trim() && (
+														<p className="whitespace-pre-wrap text-xs leading-relaxed text-muted">
+															{activeIssue.description}
+														</p>
+													)}
 											</div>
 
 											<div className="flex items-center gap-1">
@@ -1142,7 +1312,8 @@ function AdminFormWorkspacePage() {
 												<Download className="size-3.5" />
 												下载照片
 											</Button>
-											{activeIssue.status === "rectified" && (
+											{(activeIssue.status === "rectified" ||
+												activeIssue.status === "partial") && (
 												<Button
 													size="sm"
 													variant="danger-soft"
@@ -1368,6 +1539,7 @@ function AdminFormWorkspacePage() {
 				formId={form.id}
 				formTitle={form.title}
 				assignees={assigneeProgressList}
+				unassignedCount={unassignedCount}
 			/>
 
 			<QuickAddIssueDialog

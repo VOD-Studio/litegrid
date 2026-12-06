@@ -4,16 +4,17 @@ export type FormStatus = "draft" | "open" | "closed";
 /** 表单收集模式：self_report（所有人填同一份表单）或 assigned（先指派问题） */
 export type CollectionMode = "self_report" | "assigned";
 
-/** 问题项整改状态 */
-export type IssueStatus = "pending" | "rectified" | "rejected";
+/** 问题项整改状态：pending（待整改）/ partial（部分整改）/ rectified（完全整改）/ rejected（已驳回） */
+export type IssueStatus = "pending" | "partial" | "rectified" | "rejected";
 
 /** 派生整改进度状态 */
 export type ProgressState = "not_started" | "in_progress" | "completed";
 
-/** 整改进度统计 */
+/** 整改进度统计；completion_rate 分子仅计完全整改（rectified），partial 单独计数 */
 export interface ProgressDTO {
 	total: number;
 	rectified: number;
+	partial: number;
 	pending: number;
 	rejected: number;
 	completion_rate: number;
@@ -38,21 +39,23 @@ export interface FormDTO {
 	updated_at: string;
 }
 
-/** 后台表单列表项（含进度与人数汇总） */
+/** 后台表单列表项（含进度、未指派数与人数汇总） */
 export interface FormSummaryDTO extends FormDTO {
 	assignee_count: number;
 	submitted_assignee_count: number;
+	unassigned_count: number;
 	progress: ProgressDTO;
 	latest_submitted_at: string | null;
 }
 
 /** 表单最近动态条目 */
 export interface ActivityEventDTO {
-	kind: "submitted" | "rejected";
+	kind: "submitted" | "partial" | "rejected" | "created" | "claimed";
 	issue_id: string;
-	assignee_id: string;
+	assignee_id: string | null;
 	assignee_name: string;
 	assignee_label: string;
+	title: string;
 	description: string;
 	reason?: string;
 	occurred_at: string;
@@ -62,9 +65,56 @@ export interface ActivityEventDTO {
 export interface FormProgressOverviewDTO {
 	overall: ProgressDTO;
 	assignees: AssigneeProgressDTO[];
+	unassigned_count: number;
 	submitted_assignee_count: number;
 	today_submitted_count: number;
 	recent_activity: ActivityEventDTO[];
+}
+
+/** 单日整体工作进度行 */
+export interface DailyProgressRowDTO {
+	date: string;
+	created_count: number;
+	partial_count: number;
+	rectified_count: number;
+	rejected_count: number;
+	cumulative_total: number;
+	cumulative_rectified: number;
+	completion_rate: number;
+}
+
+/** 单日 × 表单工作进度明细行 */
+export interface DailyFormProgressRowDTO {
+	date: string;
+	form_id: string;
+	form_title: string;
+	created_count: number;
+	partial_count: number;
+	rectified_count: number;
+	rejected_count: number;
+}
+
+/** 单日 × 责任人工作进度明细行 */
+export interface DailyAssigneeProgressRowDTO {
+	date: string;
+	form_id: string;
+	form_title: string;
+	assignee_name: string;
+	assignee_label: string;
+	partial_count: number;
+	rectified_count: number;
+	rejected_count: number;
+}
+
+/** 每日完成进度聚合报表 */
+export interface DailyProgressReportDTO {
+	from: string;
+	to: string;
+	overall: ProgressDTO;
+	unassigned_count: number;
+	days: DailyProgressRowDTO[];
+	by_form: DailyFormProgressRowDTO[];
+	by_assignee: DailyAssigneeProgressRowDTO[];
 }
 
 /** 责任人实体 */
@@ -105,13 +155,15 @@ export interface RectificationDTO {
 	photos: PhotoRefDTO[];
 }
 
-/** 问题项 */
+/** 问题项；assignee_id 为 null 表示暂未指派（待认领） */
 export interface IssueDTO {
 	id: string;
 	form_id: string;
-	assignee_id: string;
+	form_title?: string;
+	assignee_id: string | null;
 	assignee_name: string;
 	assignee_label: string;
+	title: string;
 	description: string;
 	status: IssueStatus;
 	sort_order: number;
@@ -119,6 +171,15 @@ export interface IssueDTO {
 	rectification: RectificationDTO | null;
 	created_at: string;
 	updated_at: string;
+}
+
+/** 格式化问题展示标题（优先取 title，其次取 description） */
+export function getIssueDisplayTitle(issue: Pick<IssueDTO, "title" | "description">): string {
+	const t = issue.title?.trim();
+	if (t) return t;
+	const d = issue.description?.trim();
+	if (d) return d;
+	return "（仅上传了现场照片）";
 }
 
 /** 图片上传响应 */
@@ -134,14 +195,19 @@ export interface MediaDTO {
 	created_at: string;
 }
 
-/** 异步导出任务 */
+/** 异步导出任务（支持单表单与跨表单全局导出） */
 export interface ExportJobDTO {
 	id: string;
-	form_id: string;
+	scope?: "form" | "global";
+	form_id: string | null;
 	requested_by: string;
 	filter: {
+		form_ids?: string[];
 		assignee_ids?: string[];
+		include_unassigned?: boolean;
 		statuses?: IssueStatus[];
+		from?: string;
+		to?: string;
 	};
 	status: "queued" | "running" | "completed" | "failed";
 	total_items: number;
@@ -167,4 +233,6 @@ export interface PublicFormMetaDTO {
 	max_photos_per_field: number;
 	requires_passcode: boolean;
 	unlocked: boolean;
+	overall?: ProgressDTO;
+	unassigned_count?: number;
 }
