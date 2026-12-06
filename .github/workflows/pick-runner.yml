@@ -47,4 +47,13 @@ jobs:
           REPO: ${{ github.repository }}
           RUNNER_ID: "216"
           ORG: VOD-Studio
-        run: bash scripts/ci/pick-ci-runner.sh
+        run: |
+          if [ -f scripts/ci/pick-ci-runner.sh ]; then
+            bash scripts/ci/pick-ci-runner.sh
+          elif [ "$REQUIRE_SELF_HOSTED" = "true" ]; then
+            echo '::error::base ref 缺少 scripts/ci/pick-ci-runner.sh，禁止回退官方 runner' >&2
+            exit 1
+          else
+            echo 'runner_pick_reason=base ref has no pick-ci-runner.sh yet; falling back to ubuntu-latest' >> "$GITHUB_STEP_SUMMARY"
+            echo 'labels=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
+          fi
