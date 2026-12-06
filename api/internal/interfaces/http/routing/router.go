@@ -1,7 +1,9 @@
 package routing
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/cors"
@@ -15,6 +17,7 @@ import (
 // Deps 路由装配依赖集合（手工注入，不用 Wire）。
 type Deps struct {
 	CORSOrigins   []string
+	HealthCheck   func(ctx context.Context) error
 	AuthService   *appauth.Service
 	AuthHandler   *handler.AuthHandler
 	FormHandler   *handler.FormHandler
@@ -36,7 +39,15 @@ func NewRouter(d *Deps) chi.Router {
 		MaxAge:           300,
 	}))
 
-	r.Get("/api/health", func(w http.ResponseWriter, _ *http.Request) {
+	r.Get("/api/health", func(w http.ResponseWriter, r *http.Request) {
+		if d.HealthCheck != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			defer cancel()
+			if err := d.HealthCheck(ctx); err != nil {
+				response.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+				return
+			}
+		}
 		response.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 

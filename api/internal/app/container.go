@@ -84,6 +84,7 @@ func NewContainer(ctx context.Context, cfg *config.Config) (*Container, error) {
 
 	router := routing.NewRouter(&routing.Deps{
 		CORSOrigins:   cfg.CORSOrigins,
+		HealthCheck:   pool.Ping,
 		AuthService:   authSvc,
 		AuthHandler:   handler.NewAuthHandler(authSvc, cfg.CookieSecure),
 		FormHandler:   handler.NewFormHandler(formSvc, mediaSvc),
