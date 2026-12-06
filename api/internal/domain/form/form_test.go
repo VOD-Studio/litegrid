@@ -10,34 +10,48 @@ import (
 )
 
 func TestProgressDerivation(t *testing.T) {
-	p0 := form.ComputeProgress(2, 0, 0)
+	p0 := form.ComputeProgress(2, 0, 0, 0)
 	require.Equal(t, 0, p0.CompletionRate())
 	require.Equal(t, "not_started", p0.State())
 
-	p1 := form.ComputeProgress(1, 1, 0)
+	p1 := form.ComputeProgress(1, 0, 1, 0)
 	require.Equal(t, 50, p1.CompletionRate())
 	require.Equal(t, "in_progress", p1.State())
 
-	// 被退回项不计入已完成
-	pRej := form.ComputeProgress(0, 1, 1)
+	// 部分整改与被退回项均不计入完成率分子，但状态推进为 in_progress
+	pPartial := form.ComputeProgress(1, 2, 1, 0)
+	require.Equal(t, 4, pPartial.Total)
+	require.Equal(t, 2, pPartial.Partial)
+	require.Equal(t, 25, pPartial.CompletionRate())
+	require.Equal(t, "in_progress", pPartial.State())
+
+	pRej := form.ComputeProgress(0, 0, 1, 1)
 	require.Equal(t, 50, pRej.CompletionRate())
 	require.Equal(t, "in_progress", pRej.State())
 
-	pDone := form.ComputeProgress(0, 3, 0)
+	pDone := form.ComputeProgress(0, 0, 3, 0)
 	require.Equal(t, 100, pDone.CompletionRate())
 	require.Equal(t, "completed", pDone.State())
 }
 
 func TestContentInvariants(t *testing.T) {
-	require.Error(t, form.ValidateIssueContent("   ", 0))
-	require.NoError(t, form.ValidateIssueContent("配电箱门未关", 0))
-	require.NoError(t, form.ValidateIssueContent("", 1))
-	require.Error(t, form.ValidateIssueContent("超限", 10))
+	require.Error(t, form.ValidateIssueContent("  ", "   ", 0))
+	require.NoError(t, form.ValidateIssueContent("配电箱门未锁", "", 0))
+	require.NoError(t, form.ValidateIssueContent("", "配电箱门未关", 0))
+	require.NoError(t, form.ValidateIssueContent("", "", 1))
+	require.Error(t, form.ValidateIssueContent("", "超限", 10))
 
+	// 完全整改：必须至少 1 张图
 	require.Error(t, form.ValidateRectificationContent("已改", 0, false))
 	require.NoError(t, form.ValidateRectificationContent("", 1, false))
 	require.Error(t, form.ValidateRectificationContent("   ", 1, true))
 	require.NoError(t, form.ValidateRectificationContent("已重新上锁", 2, true))
+
+	// 部分整改：照片与文字说明至少填一项
+	require.Error(t, form.ValidateRectification(form.IssueStatusPartial, "  ", 0, false))
+	require.NoError(t, form.ValidateRectification(form.IssueStatusPartial, "已先清理一半杂物", 0, true))
+	require.NoError(t, form.ValidateRectification(form.IssueStatusPartial, "", 1, true))
+	require.Error(t, form.ValidateRectification(form.IssueStatusPartial, "超限", 10, false))
 }
 
 func TestParseAssigneeLines(t *testing.T) {
@@ -47,7 +61,10 @@ func TestParseAssigneeLines(t *testing.T) {
 	require.Equal(t, "", items[0].Label)
 	require.Equal(t, "张伟", items[1].Name)
 	require.Equal(t, "一车间", items[1].Label)
+	require.Equal(t, "张伟", items[2].Name)
 	require.Equal(t, "二车间", items[2].Label)
+	require.Equal(t, "李四", items[3].Name)
 	require.Equal(t, "质检部", items[3].Label)
+	require.Equal(t, "王五", items[4].Name)
 	require.Equal(t, "维修组", items[4].Label)
 }

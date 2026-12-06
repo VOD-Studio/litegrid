@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
@@ -191,6 +192,47 @@ func (h *FormHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type duplicateFormRequest struct {
+	Title         string `json:"title" validate:"max=120"`
+	CopyAssignees *bool  `json:"copy_assignees"`
+	CopyIssues    *bool  `json:"copy_issues"`
+}
+
+func (h *FormHandler) DuplicateForm(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req duplicateFormRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
+	}
+	copyAssignees := true
+	if req.CopyAssignees != nil {
+		copyAssignees = *req.CopyAssignees
+	}
+	copyIssues := false
+	if req.CopyIssues != nil {
+		copyIssues = *req.CopyIssues
+	}
+	actor := middleware.CurrentAdmin(r.Context())
+	duplicated, err := h.formSvc.DuplicateForm(r.Context(), formID, appform.DuplicateFormInput{
+		Title:         req.Title,
+		CopyAssignees: copyAssignees,
+		CopyIssues:    copyIssues,
+		CreatedBy:     actor.ID,
+	})
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusCreated, ToFormDTO(duplicated))
+}
+
 // ============================================================
 // Assignee 名单与 Progress 进度
 // ============================================================
@@ -361,10 +403,70 @@ func (h *FormHandler) GetProgress(w http.ResponseWriter, r *http.Request) {
 	response.WriteJSON(w, http.StatusOK, map[string]any{
 		"overall":                  ToProgressDTO(overview.Overall),
 		"assignees":                items,
+		"unassigned_count":         overview.UnassignedCount,
 		"submitted_assignee_count": overview.SubmittedAssigneeCount,
 		"today_submitted_count":    overview.TodaySubmittedCount,
 		"recent_activity":          activity,
 	})
+}
+
+func (h *FormHandler) GetFormDailyProgress(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	report, err := h.formSvc.GetDailyProgress(
+		r.Context(),
+		[]uuid.UUID{formID},
+		r.URL.Query().Get("from"),
+		r.URL.Query().Get("to"),
+	)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToDailyProgressReportDTO(report))
+}
+
+func (h *FormHandler) GetGlobalDailyProgress(w http.ResponseWriter, r *http.Request) {
+	formIDs, err := parseUUIDListQuery(r.URL.Query().Get("form_ids"))
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	report, err := h.formSvc.GetDailyProgress(
+		r.Context(),
+		formIDs,
+		r.URL.Query().Get("from"),
+		r.URL.Query().Get("to"),
+	)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToDailyProgressReportDTO(report))
+}
+
+func parseUUIDListQuery(raw string) ([]uuid.UUID, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	parts := strings.Split(trimmed, ",")
+	out := make([]uuid.UUID, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		id, err := uuid.Parse(p)
+		if err != nil {
+			return nil, shared.BadRequest("无效的表单 ID 列表参数")
+		}
+		out = append(out, id)
+	}
+	return out, nil
 }
 
 // ============================================================
@@ -378,13 +480,18 @@ func (h *FormHandler) ListIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var assigneeID *uuid.UUID
+	unassignedOnly := false
 	if raw := r.URL.Query().Get("assignee_id"); raw != "" {
-		id, err := uuid.Parse(raw)
-		if err != nil {
-			response.RespondError(w, r, shared.BadRequest("无效的责任人筛选 ID"))
-			return
+		if raw == "unassigned" {
+			unassignedOnly = true
+		} else {
+			id, err := uuid.Parse(raw)
+			if err != nil {
+				response.RespondError(w, r, shared.BadRequest("无效的责任人筛选 ID"))
+				return
+			}
+			assigneeID = &id
 		}
-		assigneeID = &id
 	}
 	statusParam := form.IssueStatus(r.URL.Query().Get("status"))
 	if statusParam != "" && !form.ValidIssueStatus(statusParam) {
@@ -392,9 +499,10 @@ func (h *FormHandler) ListIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	issues, err := h.formSvc.ListIssues(r.Context(), formID, form.IssueListFilter{
-		AssigneeID: assigneeID,
-		Status:     statusParam,
-		Query:      r.URL.Query().Get("q"),
+		AssigneeID:     assigneeID,
+		UnassignedOnly: unassignedOnly,
+		Status:         statusParam,
+		Query:          r.URL.Query().Get("q"),
 	})
 	if err != nil {
 		response.RespondError(w, r, err)
@@ -412,6 +520,7 @@ type createIssueRequest struct {
 	AssigneeID       *uuid.UUID  `json:"assignee_id"`
 	NewAssigneeName  string      `json:"new_assignee_name" validate:"max=64"`
 	NewAssigneeLabel string      `json:"new_assignee_label" validate:"max=64"`
+	Title            string      `json:"title" validate:"max=120"`
 	Description      string      `json:"description" validate:"max=2000"`
 	PhotoIDs         []uuid.UUID `json:"photo_ids" validate:"max=9"`
 }
@@ -431,6 +540,7 @@ func (h *FormHandler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 		AssigneeID:       req.AssigneeID,
 		NewAssigneeName:  req.NewAssigneeName,
 		NewAssigneeLabel: req.NewAssigneeLabel,
+		Title:            req.Title,
 		Description:      req.Description,
 		PhotoIDs:         req.PhotoIDs,
 	})
@@ -442,12 +552,15 @@ func (h *FormHandler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 }
 
 type batchIssueItemRequest struct {
+	Title       string      `json:"title" validate:"max=120"`
 	Description string      `json:"description" validate:"max=2000"`
 	PhotoIDs    []uuid.UUID `json:"photo_ids" validate:"max=9"`
+	TargetScope string      `json:"target_scope" validate:"omitempty,oneof=all selected unassigned"`
+	AssigneeIDs []uuid.UUID `json:"assignee_ids"`
 }
 
 type createIssuesBatchRequest struct {
-	TargetScope      string                  `json:"target_scope" validate:"omitempty,oneof=all selected"`
+	TargetScope      string                  `json:"target_scope" validate:"omitempty,oneof=all selected unassigned per_item"`
 	AssigneeIDs      []uuid.UUID             `json:"assignee_ids"`
 	NewAssigneeName  string                  `json:"new_assignee_name" validate:"max=64"`
 	NewAssigneeLabel string                  `json:"new_assignee_label" validate:"max=64"`
@@ -468,12 +581,19 @@ func (h *FormHandler) CreateIssuesBatch(w http.ResponseWriter, r *http.Request) 
 	items := make([]appform.BatchIssueItemInput, 0, len(req.Issues))
 	for _, it := range req.Issues {
 		items = append(items, appform.BatchIssueItemInput{
+			Title:       it.Title,
 			Description: it.Description,
 			PhotoIDs:    it.PhotoIDs,
+			TargetScope: it.TargetScope,
+			AssigneeIDs: it.AssigneeIDs,
 		})
 	}
+	scope := req.TargetScope
+	if scope == "per_item" {
+		scope = ""
+	}
 	res, err := h.formSvc.CreateIssuesBatch(r.Context(), formID, appform.CreateIssuesBatchInput{
-		TargetScope:      req.TargetScope,
+		TargetScope:      scope,
 		AssigneeIDs:      req.AssigneeIDs,
 		NewAssigneeName:  req.NewAssigneeName,
 		NewAssigneeLabel: req.NewAssigneeLabel,
@@ -484,16 +604,19 @@ func (h *FormHandler) CreateIssuesBatch(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	response.WriteJSON(w, http.StatusCreated, map[string]any{
-		"created_count":  res.CreatedCount,
-		"assignee_count": res.AssigneeCount,
-		"issue_count":    res.IssueCount,
+		"created_count":    res.CreatedCount,
+		"assignee_count":   res.AssigneeCount,
+		"unassigned_count": res.UnassignedCount,
+		"issue_count":      res.IssueCount,
 	})
 }
 
 type updateIssueRequest struct {
-	AssigneeID  uuid.UUID   `json:"assignee_id"`
-	Description string      `json:"description" validate:"max=2000"`
-	PhotoIDs    []uuid.UUID `json:"photo_ids" validate:"max=9"`
+	AssigneeID    *uuid.UUID  `json:"assignee_id"`
+	ClearAssignee bool        `json:"clear_assignee"`
+	Title         *string     `json:"title" validate:"omitempty,max=120"`
+	Description   string      `json:"description" validate:"max=2000"`
+	PhotoIDs      []uuid.UUID `json:"photo_ids" validate:"max=9"`
 }
 
 func (h *FormHandler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
@@ -513,9 +636,11 @@ func (h *FormHandler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	iss, err := h.formSvc.UpdateIssue(r.Context(), formID, issueID, appform.UpdateIssueInput{
-		AssigneeID:  req.AssigneeID,
-		Description: req.Description,
-		PhotoIDs:    req.PhotoIDs,
+		AssigneeID:    req.AssigneeID,
+		ClearAssignee: req.ClearAssignee,
+		Title:         req.Title,
+		Description:   req.Description,
+		PhotoIDs:      req.PhotoIDs,
 	})
 	if err != nil {
 		response.RespondError(w, r, err)
