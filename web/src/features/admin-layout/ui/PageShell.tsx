@@ -33,7 +33,7 @@ export interface PageShellProps {
 
 /**
  * 后台页面统一内容壳（参考 violet PageShell）：
- * 统一标题、副标题、顶栏 Portal 操作对齐、sticky 工具栏与内部独立滚动区。
+ * 衬线标题、副标题、操作区与内部独立滚动区；滚动后顶栏以 shadow-soft 浮起而不加描边。
  */
 export function PageShell({ title, description, action, sticky, children }: PageShellProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -58,21 +58,19 @@ export function PageShell({ title, description, action, sticky, children }: Page
 			{portaled}
 			{(title || description || inlineAction || sticky) && (
 				<div
-					className={`relative z-10 shrink-0 bg-white px-5 pt-6 pb-3 transition-shadow md:px-8 ${
-						scrolled ? "border-b border-zinc-200/80 shadow-xs" : ""
+					className={`relative z-10 shrink-0 bg-white px-5 pt-7 pb-4 transition-shadow md:px-10 ${
+						scrolled ? "shadow-[var(--shadow-soft)]" : ""
 					}`}
 				>
 					{(title || description || inlineAction) && (
 						<div className="flex flex-col gap-2 pb-2 sm:flex-row sm:items-start sm:justify-between">
-							<div className="space-y-1">
+							<div className="space-y-2">
 								{title && (
-									<h1 className="text-xl font-semibold tracking-tight text-zinc-950">
+									<h1 className="font-serif text-[30px] leading-tight font-medium text-foreground">
 										{title}
 									</h1>
 								)}
-								{description && (
-									<p className="text-xs text-zinc-500">{description}</p>
-								)}
+								{description && <p className="text-muted">{description}</p>}
 							</div>
 							{inlineAction && (
 								<div className="flex flex-wrap items-center gap-2 sm:ml-auto">
@@ -85,7 +83,7 @@ export function PageShell({ title, description, action, sticky, children }: Page
 				</div>
 			)}
 			<div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
-				<div className="flex min-h-full flex-col gap-5 px-4 pt-2 pb-8 md:px-8">
+				<div className="flex min-h-full flex-col gap-5 px-4 pt-2 pb-10 md:px-10">
 					{children}
 				</div>
 			</div>
