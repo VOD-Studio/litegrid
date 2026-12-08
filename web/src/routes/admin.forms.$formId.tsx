@@ -23,6 +23,7 @@ import {
 	useFormDailyProgress,
 	useUpdateForm,
 } from "@features/admin-forms/api/forms-api";
+import { AddIssueSheet } from "@features/admin-forms/ui/AddIssueSheet";
 import { DailyProgressSection } from "@features/admin-forms/ui/DailyProgressSection";
 import { ExportDialog } from "@features/admin-forms/ui/ExportDialog";
 import { IssuePeek } from "@features/admin-forms/ui/IssuePeek";
@@ -319,12 +320,18 @@ function AdminFormWorkspacePage() {
 				dailyFrom={dailyFrom}
 				dailyTo={dailyTo}
 			/>
-			<QuickAddIssueDialog
-				open={quickAdd.open}
+			<AddIssueSheet
+				open={quickAdd.open && !quickAdd.editing}
 				onClose={() => setQuickAdd({ open: false })}
 				formId={form.id}
 				assignees={assignees}
 				defaultAssigneeId={quickAdd.assigneeId}
+			/>
+			<QuickAddIssueDialog
+				open={quickAdd.open && Boolean(quickAdd.editing)}
+				onClose={() => setQuickAdd({ open: false })}
+				formId={form.id}
+				assignees={assignees}
 				editing={quickAdd.editing ?? null}
 			/>
 		</div>
