@@ -46,6 +46,7 @@ import {
 import { parseAssigneePaste } from "@shared/lib/assignee-parser";
 import { cn } from "@shared/lib/cn";
 import { formatDateTime, formatRelativeTime, offsetLocalISODate } from "@shared/lib/date";
+import { formatPercent } from "@shared/lib/format";
 import { AppSelect } from "@shared/ui/AppSelect";
 import { PhotoLightbox } from "@shared/ui/PhotoLightbox";
 import { SwitchRow } from "@shared/ui/SwitchRow";
@@ -295,32 +296,40 @@ function AdminFormWorkspacePage() {
 		}
 	};
 
-	const handleDownloadIssuePhotos = (iss: IssueDTO) => {
+	const handleDownloadIssuePhotos = async (iss: IssueDTO) => {
 		const owner = iss.assignee_name || "未指派";
+		const titlePart = getIssueDisplayTitle(iss)
+			.replace(/[\\/:*?"<>|\s]+/g, "_")
+			.slice(0, 20);
 		const urls = [
 			...iss.original_photos.map((p, i) => ({
 				url: p.full_url,
-				name: `${owner}_现场_${i + 1}.jpg`,
+				name: `${owner}_${titlePart}_现场_${i + 1}.jpg`,
 			})),
 			...(iss.rectification?.photos ?? []).map((p, i) => ({
 				url: p.full_url,
-				name: `${owner}_整改后_${i + 1}.jpg`,
+				name: `${owner}_${titlePart}_整改后_${i + 1}.jpg`,
 			})),
 		];
 		if (urls.length === 0) {
 			toast.info("当前记录暂无照片");
 			return;
 		}
-		for (const item of urls) {
+		toast.info(`正在依次下载本题 ${urls.length} 张照片…`);
+		for (let i = 0; i < urls.length; i++) {
+			const item = urls[i];
 			const a = document.createElement("a");
 			a.href = item.url;
 			a.download = item.name;
-			a.target = "_blank";
 			document.body.appendChild(a);
 			a.click();
 			a.remove();
+			// 间隔触发下载，避免浏览器把同帧多次 a.click() 拦截为仅下载首张
+			if (i < urls.length - 1) {
+				await new Promise((resolve) => setTimeout(resolve, 220));
+			}
 		}
-		toast.success(`已触发 ${urls.length} 张照片下载`);
+		toast.success(`已触发本题全部 ${urls.length} 张照片下载`);
 	};
 
 	const handleBatchImportAssignees = async () => {
@@ -655,7 +664,10 @@ function AdminFormWorkspacePage() {
 											<thead>
 												<tr className="border-b border-border bg-surface-secondary text-[11px] font-medium text-muted">
 													<th className="px-4 py-2.5">姓名 · 部门</th>
-													<th className="w-28 px-4 py-2.5">整改完成</th>
+													<th className="w-36 px-4 py-2.5">整改完成</th>
+													<th className="w-24 px-4 py-2.5 text-right">
+														占总进度
+													</th>
 													<th className="w-24 px-4 py-2.5">状态</th>
 													<th className="w-32 px-4 py-2.5">最近提交</th>
 													<th className="w-24 px-4 py-2.5 text-right">
@@ -694,6 +706,15 @@ function AdminFormWorkspacePage() {
 																	· 部分 {ap.progress.partial}
 																</span>
 															)}
+														</td>
+														<td className="px-4 py-3 text-right font-medium text-emerald-700 tabular-nums">
+															{overall.total > 0
+																? formatPercent(
+																		(ap.progress.rectified *
+																			100) /
+																			overall.total,
+																	)
+																: "0%"}
 														</td>
 														<td className="px-4 py-3">
 															<AssigneeStatusDot
@@ -896,10 +917,10 @@ function AdminFormWorkspacePage() {
 								</Card>
 							</div>
 						</div>
-						{/* 本表单每日完成进度与 Excel 导出 */}
+						{/* 本表单每日完成进度与占比报表 */}
 						<DailyProgressSection
-							title="本表单每日进度"
-							subtitle="统计该表单每日新增、部分整改、完全整改与退回记录，支持一键导出 Excel"
+							title="本表单每日进度与占比"
+							subtitle="统计每日整改趋势、累计完成率、每人进度及占总进度比例，支持导出含图表的 Excel 或全量题目图片 ZIP"
 							from={dailyFrom}
 							to={dailyTo}
 							onRangeChange={(nextFrom, nextTo) => {
@@ -914,6 +935,12 @@ function AdminFormWorkspacePage() {
 									: null
 							}
 							exportUrl={getFormDailyExportUrl(formId, dailyFrom, dailyTo)}
+							onOpenPackageExport={() => setExportOpen(true)}
+							onSelectAssignee={(aid) =>
+								switchTab("submissions", {
+									assigneeId: aid ?? "unassigned",
+								})
+							}
 							compact
 						/>
 					</div>
@@ -1301,16 +1328,27 @@ function AdminFormWorkspacePage() {
 										<p className="text-[11px] text-muted">
 											照片合格无需操作；不合格请驳回，让责任人重新提交。
 										</p>
-										<div className="flex items-center gap-2">
+										<div className="flex flex-wrap items-center gap-2">
+											<Button
+												size="sm"
+												variant="ghost"
+												onPress={() => setExportOpen(true)}
+											>
+												<FolderArchive className="size-3.5" />
+												导出整表包
+											</Button>
 											<Button
 												size="sm"
 												variant="secondary"
 												onPress={() =>
-													handleDownloadIssuePhotos(activeIssue)
+													void handleDownloadIssuePhotos(activeIssue)
 												}
 											>
 												<Download className="size-3.5" />
-												下载照片
+												下载本题照片（
+												{activeIssue.original_photos.length +
+													(activeIssue.rectification?.photos.length ?? 0)}
+												）
 											</Button>
 											{(activeIssue.status === "rectified" ||
 												activeIssue.status === "partial") && (
@@ -1540,6 +1578,9 @@ function AdminFormWorkspacePage() {
 				formTitle={form.title}
 				assignees={assigneeProgressList}
 				unassignedCount={unassignedCount}
+				issues={allIssues}
+				dailyFrom={dailyFrom}
+				dailyTo={dailyTo}
 			/>
 
 			<QuickAddIssueDialog

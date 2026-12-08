@@ -464,6 +464,7 @@ export function useCreateExport(formId: string) {
 		mutationFn: (body: {
 			assignee_ids?: string[];
 			include_unassigned?: boolean;
+			unassigned_only?: boolean;
 			statuses?: IssueStatus[];
 			from?: string;
 			to?: string;
