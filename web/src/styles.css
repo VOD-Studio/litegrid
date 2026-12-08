@@ -255,6 +255,8 @@
 
 .lg-collapse > * {
 	min-height: 0;
+	/* grid 子项默认 min-width:auto，会被不换行的长标题撑宽 */
+	min-width: 0;
 }
 
 .lg-collapse[data-open="false"] > * {

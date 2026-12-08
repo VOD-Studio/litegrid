@@ -1,14 +1,15 @@
 import {
+	type ActivityEventDTO,
+	type AssigneeDTO,
+	type AssigneeProgressDTO,
+	type FormDTO,
 	type FormStatus,
 	getIssueDisplayTitle,
 	type IssueDTO,
 	type IssueStatus,
+	type ProgressDTO,
 } from "@entities/form/model/types";
-import {
-	AssigneeStatusDot,
-	FormStatusBadge,
-	IssueStatusBadge,
-} from "@entities/form/ui/StatusBadge";
+import { AssigneeStatusDot, IssueStatusIcon } from "@entities/form/ui/StatusBadge";
 import {
 	getFormDailyExportUrl,
 	useAdminAssignees,
@@ -24,50 +25,34 @@ import {
 } from "@features/admin-forms/api/forms-api";
 import { DailyProgressSection } from "@features/admin-forms/ui/DailyProgressSection";
 import { ExportDialog } from "@features/admin-forms/ui/ExportDialog";
+import { IssuePeek } from "@features/admin-forms/ui/IssuePeek";
 import { QuickAddIssueDialog } from "@features/admin-forms/ui/QuickAddIssueDialog";
-import { RejectIssueDialog } from "@features/admin-forms/ui/RejectIssueDialog";
 import { ShareLinkDialog } from "@features/admin-forms/ui/ShareLinkDialog";
-import {
-	Alert,
-	Avatar,
-	Button,
-	Card,
-	Chip,
-	Input,
-	Label,
-	ProgressBar,
-	SearchField,
-	Separator,
-	Spinner,
-	Tabs,
-	TextArea,
-	TextField,
-} from "@heroui/react";
 import { parseAssigneePaste } from "@shared/lib/assignee-parser";
 import { cn } from "@shared/lib/cn";
-import { formatDateTime, formatRelativeTime, offsetLocalISODate } from "@shared/lib/date";
-import { formatPercent } from "@shared/lib/format";
+import { formatRelativeTime, offsetLocalISODate } from "@shared/lib/date";
 import { AppSelect } from "@shared/ui/AppSelect";
 import { PhotoLightbox } from "@shared/ui/PhotoLightbox";
+import { ProgressRing } from "@shared/ui/ProgressRing";
+import { Segmented } from "@shared/ui/Segmented";
+import { Sheet } from "@shared/ui/Sheet";
 import { SwitchRow } from "@shared/ui/SwitchRow";
+import { Tip } from "@shared/ui/Tip";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
-	ArrowLeft,
-	ArrowRight,
-	Check,
+	ChevronDown,
 	ChevronRight,
-	Copy,
+	ClipboardPaste,
 	Download,
-	FolderArchive,
-	KeyRound,
-	Pencil,
+	Link2,
 	Plus,
-	RotateCcw,
-	Share2,
+	Search,
 	Trash2,
 	UserPlus,
+	X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { toast } from "sonner";
 
 type WorkspaceTab = "overview" | "submissions" | "assignees" | "settings";
@@ -97,206 +82,411 @@ export const Route = createFileRoute("/admin/forms/$formId")({
 	component: AdminFormWorkspacePage,
 });
 
-const FORM_STATUS_OPTIONS = [
-	{ value: "open", label: "收集中" },
-	{ value: "draft", label: "草稿" },
-	{ value: "closed", label: "已关闭" },
-];
+const EMPTY_PROGRESS: ProgressDTO = {
+	total: 0,
+	rectified: 0,
+	partial: 0,
+	pending: 0,
+	rejected: 0,
+	completion_rate: 0,
+	state: "not_started",
+};
+
+const UNDO_MS = 5000;
 
 /**
- * 表单工作台（全 HeroUI v3 组件）：
- * - 概览（A2）：4 张指标卡 + 责任人进度表 + 分享链接卡 + 最近动态
- * - 问题与复核（A3）：管理员配置问题/批量下发 + 双栏复核提交照片 + 驳回重改
- * - 责任人：名单增删、批量粘贴、单人直达链接
- * - 设置：基础配置、必填规则、状态切换与删除表单
+ * 表单工作台：问题与复核（分组列表 + 侧滑复核面板）、责任人、概览与每日进度、设置。
+ * 删除问题采用 5 秒可撤销的延迟提交，驳回在复核面板内完成，不再弹窗。
  */
 function AdminFormWorkspacePage() {
 	const { formId } = Route.useParams();
 	const search = Route.useSearch();
 	const navigate = useNavigate();
+	const tab: WorkspaceTab = search.tab ?? "submissions";
 
-	const activeTab: WorkspaceTab = search.tab ?? "overview";
-
-	const { data: detail, isLoading: detailLoading } = useAdminFormDetail(formId);
+	const { data: detail, isLoading } = useAdminFormDetail(formId);
 	const { data: progressData } = useAdminProgress(formId);
 	const { data: assignees = [] } = useAdminAssignees(formId);
 	const { data: allIssues = [], isLoading: issuesLoading } = useAdminIssues(formId, {});
-
 	const updateForm = useUpdateForm(formId);
-	const deleteForm = useDeleteForm();
-	const deleteIssue = useDeleteIssue(formId);
-	const batchPaste = useBatchPasteAssignees(formId);
-	const deleteAssignee = useDeleteAssignee(formId);
 
-	// 弹窗状态
 	const [shareOpen, setShareOpen] = useState(false);
 	const [exportOpen, setExportOpen] = useState(false);
-	const [quickAddOpen, setQuickAddOpen] = useState(false);
-	const [quickAddDefaultAssignee, setQuickAddDefaultAssignee] = useState<string | undefined>(
-		undefined,
-	);
-	const [editingIssue, setEditingIssue] = useState<IssueDTO | null>(null);
-	const [rejectTarget, setRejectTarget] = useState<IssueDTO | null>(null);
-	const [copiedLink, setCopiedLink] = useState(false);
-
-	// 概览内「责任人」筛选与每日进度区间
-	const [overviewFilter, setOverviewFilter] = useState<"all" | "unsubmitted" | "rejected">("all");
+	const [quickAdd, setQuickAdd] = useState<{
+		open: boolean;
+		assigneeId?: string;
+		editing?: IssueDTO | null;
+	}>({
+		open: false,
+	});
 	const [dailyFrom, setDailyFrom] = useState(() => offsetLocalISODate(-13));
 	const [dailyTo, setDailyTo] = useState(() => offsetLocalISODate(0));
-	const dailyProgressQuery = useFormDailyProgress(formId, dailyFrom, dailyTo);
-
-	// 问题与复核双栏筛选
-	const [statusFilter, setStatusFilter] = useState<"all" | IssueStatus>("all");
-	const [assigneeFilter, setAssigneeFilter] = useState<string>(search.assigneeId ?? "all");
-	const [issueSearch, setIssueSearch] = useState("");
-	const [selectedIssueId, setSelectedIssueId] = useState<string | null>(search.issueId ?? null);
-	const [lightbox, setLightbox] = useState<{
-		images: Array<{ url: string; alt?: string }>;
-		index: number;
-	} | null>(null);
-
-	// 责任人 Tab 粘贴文本
-	const [pasteText, setPasteText] = useState("");
-
-	// 设置 Tab 状态
-	const [editTitle, setEditTitle] = useState("");
-	const [editDesc, setEditDesc] = useState("");
-	const [editRequireNote, setEditRequireNote] = useState(false);
-	const [editStatus, setEditStatus] = useState<FormStatus>("open");
-
-	useEffect(() => {
-		if (detail?.form) {
-			setEditTitle(detail.form.title);
-			setEditDesc(detail.form.description);
-			setEditRequireNote(detail.form.require_rectification_note);
-			setEditStatus(detail.form.status);
-		}
-	}, [detail?.form]);
-
-	useEffect(() => {
-		if (search.assigneeId) setAssigneeFilter(search.assigneeId);
-		if (search.issueId) setSelectedIssueId(search.issueId);
-	}, [search.assigneeId, search.issueId]);
 
 	const form = detail?.form;
-	const assigneeProgressList = progressData?.assignees ?? [];
-	const recentActivity = progressData?.recent_activity ?? [];
-
-	const totalAssignees = assigneeProgressList.length;
+	const overall = progressData?.overall ?? EMPTY_PROGRESS;
+	const assigneeProgress = progressData?.assignees ?? [];
 	const unassignedCount = progressData?.unassigned_count ?? 0;
-	const overall = progressData?.overall ?? {
-		total: 0,
-		rectified: 0,
-		partial: 0,
-		pending: 0,
-		rejected: 0,
-		completion_rate: 0,
-		state: "not_started" as const,
-	};
-	const unsubmittedCount = assigneeProgressList.filter(
-		(a) => a.progress.rectified === 0 && a.progress.partial === 0 && a.progress.rejected === 0,
-	).length;
-	const todaySubmittedCount = progressData?.today_submitted_count ?? 0;
 
-	const filteredOverviewAssignees = useMemo(() => {
-		return assigneeProgressList.filter((ap) => {
-			if (overviewFilter === "unsubmitted") {
-				return (
-					ap.progress.rectified === 0 &&
-					ap.progress.partial === 0 &&
-					ap.progress.rejected === 0
-				);
-			}
-			if (overviewFilter === "rejected") {
-				return ap.progress.rejected > 0;
-			}
-			return true;
-		});
-	}, [assigneeProgressList, overviewFilter]);
-
-	const filteredIssues = useMemo(() => {
-		const q = issueSearch.trim().toLowerCase();
-		return allIssues.filter((iss) => {
-			if (statusFilter !== "all" && iss.status !== statusFilter) return false;
-			if (assigneeFilter === "unassigned") {
-				if (iss.assignee_id !== null) return false;
-			} else if (assigneeFilter !== "all" && iss.assignee_id !== assigneeFilter) {
-				return false;
-			}
-			if (
-				q &&
-				!iss.title.toLowerCase().includes(q) &&
-				!iss.description.toLowerCase().includes(q) &&
-				!iss.assignee_name.toLowerCase().includes(q) &&
-				!iss.assignee_label.toLowerCase().includes(q)
-			) {
-				return false;
-			}
-			return true;
-		});
-	}, [allIssues, statusFilter, assigneeFilter, issueSearch]);
-
-	const activeIssue = useMemo(() => {
-		if (filteredIssues.length === 0) return null;
-		return filteredIssues.find((i) => i.id === selectedIssueId) ?? filteredIssues[0];
-	}, [filteredIssues, selectedIssueId]);
-
-	const existingKeys = useMemo(
-		() => new Set(assignees.map((a) => `${a.name}\u0000${a.label}`)),
-		[assignees],
-	);
-	const pastePreview = useMemo(
-		() => parseAssigneePaste(pasteText, existingKeys),
-		[pasteText, existingKeys],
-	);
-
-	const switchTab = (tab: WorkspaceTab, extra?: { assigneeId?: string; issueId?: string }) => {
-		if (tab === "submissions" && !extra?.assigneeId && activeTab !== "submissions") {
-			setAssigneeFilter("all");
-		}
+	const switchTab = (next: WorkspaceTab, extra?: { assigneeId?: string; issueId?: string }) => {
 		void navigate({
 			to: "/admin/forms/$formId",
 			params: { formId },
-			search: {
-				tab,
-				...(extra?.assigneeId ? { assigneeId: extra.assigneeId } : {}),
-				...(extra?.issueId ? { issueId: extra.issueId } : {}),
+			search: { tab: next, ...extra },
+		});
+	};
+
+	if (isLoading || !form) {
+		return (
+			<div className="flex flex-1 items-center justify-center text-muted">正在打开表单…</div>
+		);
+	}
+
+	const setStatus = async (status: FormStatus) => {
+		try {
+			await updateForm.mutateAsync({ status });
+			toast.success(status === "open" ? "已开始收集" : "已关闭收集，责任人只能查看");
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : "切换状态失败");
+		}
+	};
+
+	const okRatio = overall.total ? overall.rectified / overall.total : 0;
+
+	return (
+		<div className="flex min-h-0 flex-1 flex-col">
+			<header className="shrink-0 px-5 pt-[22px] pb-4 md:px-9">
+				<div className="flex items-center gap-1.5 text-[13px] text-muted">
+					<Link to="/admin" className="hover:text-foreground">
+						整改表单
+					</Link>
+					<ChevronRight className="size-3.5" />
+					<span className="truncate">{form.title}</span>
+				</div>
+				<div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
+					<div className="flex min-w-0 items-center gap-3">
+						<h1 className="truncate font-serif text-[26px] leading-tight font-medium">
+							{form.title}
+						</h1>
+						<StatusMenu form={form} onChange={(s) => void setStatus(s)} />
+					</div>
+					<div className="flex items-center gap-2">
+						<button
+							type="button"
+							onClick={() => setShareOpen(true)}
+							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-ivory-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-oat hover:text-foreground"
+						>
+							<Link2 className="size-4" />
+							分享
+						</button>
+						<button
+							type="button"
+							onClick={() => setExportOpen(true)}
+							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-ivory-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-oat hover:text-foreground"
+						>
+							<Download className="size-4" />
+							导出
+						</button>
+						<button
+							type="button"
+							onClick={() => setQuickAdd({ open: true })}
+							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-clay-strong px-4 font-medium text-white transition-colors hover:bg-clay-deep active:scale-[0.97]"
+						>
+							<Plus className="size-4" />
+							添加问题
+						</button>
+					</div>
+				</div>
+				<div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+					<Segmented
+						ariaLabel="工作台视图"
+						size="sm"
+						value={tab}
+						onChange={(k) => switchTab(k)}
+						options={[
+							{ value: "submissions", label: "问题与复核", count: allIssues.length },
+							{ value: "assignees", label: "责任人", count: assignees.length },
+							{ value: "overview", label: "概览与进度" },
+							{ value: "settings", label: "设置" },
+						]}
+					/>
+					<div className="flex items-center gap-3 text-[13px] text-muted">
+						<span className="flex h-2 w-[200px] gap-0.5 overflow-hidden rounded bg-oat">
+							{(
+								[
+									["rectified", "var(--st-ok)"],
+									["partial", "var(--st-part)"],
+									["rejected", "var(--st-rej)"],
+								] as const
+							).map(([k, c]) => (
+								<span
+									key={k}
+									className="rounded transition-[width] duration-700"
+									style={{
+										width: `${overall.total ? (overall[k] / overall.total) * 100 : 0}%`,
+										background: c,
+									}}
+								/>
+							))}
+						</span>
+						<span>
+							<span className="num text-base font-semibold text-foreground">
+								{overall.rectified}
+							</span>
+							<span className="num"> / {overall.total}</span> 已整改
+						</span>
+					</div>
+				</div>
+			</header>
+
+			{tab === "submissions" && (
+				<IssuesTab
+					formId={formId}
+					issues={allIssues}
+					loading={issuesLoading}
+					assignees={assignees}
+					unassignedCount={unassignedCount}
+					initialAssignee={search.assigneeId}
+					initialIssueId={search.issueId}
+					onEdit={(iss) => setQuickAdd({ open: true, editing: iss })}
+					onAdd={() => setQuickAdd({ open: true })}
+				/>
+			)}
+			{tab === "assignees" && (
+				<AssigneesTab
+					formId={formId}
+					form={form}
+					assignees={assignees}
+					progress={assigneeProgress}
+					onAddIssue={(aid) => setQuickAdd({ open: true, assigneeId: aid })}
+					onOpenIssues={(aid) => switchTab("submissions", { assigneeId: aid })}
+				/>
+			)}
+			{tab === "overview" && (
+				<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-12 md:px-9">
+					<Ledger
+						overall={overall}
+						okRatio={okRatio}
+						unsubmitted={
+							assigneeProgress.filter(
+								(a) =>
+									a.progress.rectified +
+										a.progress.partial +
+										a.progress.rejected ===
+									0,
+							).length
+						}
+						unassigned={unassignedCount}
+						today={progressData?.today_submitted_count ?? 0}
+						onUnassigned={() => switchTab("submissions", { assigneeId: "unassigned" })}
+					/>
+					<Activity
+						events={progressData?.recent_activity ?? []}
+						onOpen={(id) => switchTab("submissions", { issueId: id })}
+					/>
+					<div className="mt-8">
+						<FormDailyProgress
+							formId={formId}
+							from={dailyFrom}
+							to={dailyTo}
+							onRangeChange={(f, t) => {
+								setDailyFrom(f);
+								setDailyTo(t);
+							}}
+							onOpenExport={() => setExportOpen(true)}
+							onSelectAssignee={(aid) =>
+								switchTab("submissions", { assigneeId: aid ?? "unassigned" })
+							}
+						/>
+					</div>
+				</div>
+			)}
+			{tab === "settings" && <SettingsTab form={form} />}
+
+			<ShareLinkDialog
+				open={shareOpen}
+				onClose={() => setShareOpen(false)}
+				form={form}
+				assignees={assignees}
+			/>
+			<ExportDialog
+				open={exportOpen}
+				onClose={() => setExportOpen(false)}
+				formId={form.id}
+				formTitle={form.title}
+				assignees={assigneeProgress}
+				unassignedCount={unassignedCount}
+				issues={allIssues}
+				dailyFrom={dailyFrom}
+				dailyTo={dailyTo}
+			/>
+			<QuickAddIssueDialog
+				open={quickAdd.open}
+				onClose={() => setQuickAdd({ open: false })}
+				formId={form.id}
+				assignees={assignees}
+				defaultAssigneeId={quickAdd.assigneeId}
+				editing={quickAdd.editing ?? null}
+			/>
+		</div>
+	);
+}
+
+function StatusMenu({ form, onChange }: { form: FormDTO; onChange: (s: FormStatus) => void }) {
+	if (form.status === "draft") {
+		return (
+			<Link
+				to="/admin/forms/$formId/setup"
+				params={{ formId: form.id }}
+				className="inline-flex h-7 items-center gap-1.5 rounded-full bg-st-pend-soft px-3 text-[13px] font-medium text-st-pend-fg hover:bg-oat-2"
+			>
+				草稿 · 继续设置
+				<ChevronRight className="size-3.5" />
+			</Link>
+		);
+	}
+	const open = form.status === "open";
+	return (
+		<MenuTrigger>
+			<AriaButton
+				className={cn(
+					"inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full pr-2.5 pl-3 text-[13px] font-medium outline-none transition-colors",
+					open ? "bg-st-ok-soft text-st-ok-fg" : "bg-st-pend-soft text-st-pend-fg",
+				)}
+			>
+				<span className="size-[7px] rounded-full bg-current" />
+				{open ? "收集中" : "已关闭"}
+				<ChevronDown className="size-3" />
+			</AriaButton>
+			<Popover placement="bottom start" offset={6} className="lg-popover w-[220px]">
+				<Menu
+					aria-label="收集状态"
+					className="outline-none"
+					onAction={(k) => {
+						if (k !== form.status) onChange(k as FormStatus);
+					}}
+				>
+					<MenuItem id="open" className="lg-menu-item">
+						<span className="size-2 rounded-full bg-st-ok" />
+						收集中
+						{open && <span className="ml-auto text-clay-strong">✓</span>}
+					</MenuItem>
+					<MenuItem id="closed" className="lg-menu-item">
+						<span className="size-2 rounded-full bg-st-pend" />
+						已关闭
+						{!open && <span className="ml-auto text-clay-strong">✓</span>}
+					</MenuItem>
+				</Menu>
+			</Popover>
+		</MenuTrigger>
+	);
+}
+
+/* ===================== 问题与复核 ===================== */
+
+const ISSUE_GROUPS: Array<{ status: IssueStatus; label: string }> = [
+	{ status: "partial", label: "部分整改" },
+	{ status: "rejected", label: "已驳回" },
+	{ status: "pending", label: "待整改" },
+	{ status: "rectified", label: "已整改" },
+];
+
+function IssuesTab({
+	formId,
+	issues,
+	loading,
+	assignees,
+	unassignedCount,
+	initialAssignee,
+	initialIssueId,
+	onEdit,
+	onAdd,
+}: {
+	formId: string;
+	issues: IssueDTO[];
+	loading: boolean;
+	assignees: AssigneeDTO[];
+	unassignedCount: number;
+	initialAssignee?: string;
+	initialIssueId?: string;
+	onEdit: (iss: IssueDTO) => void;
+	onAdd: () => void;
+}) {
+	const deleteIssue = useDeleteIssue(formId);
+	const [q, setQ] = useState("");
+	const [who, setWho] = useState(initialAssignee ?? "all");
+	const [peekId, setPeekId] = useState<string | null>(initialIssueId ?? null);
+	const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+	const [hidden, setHidden] = useState<Record<string, boolean>>({});
+	const [lightbox, setLightbox] = useState<{ urls: string[]; index: number } | null>(null);
+
+	useEffect(() => {
+		if (initialAssignee) setWho(initialAssignee);
+	}, [initialAssignee]);
+	useEffect(() => {
+		if (initialIssueId) setPeekId(initialIssueId);
+	}, [initialIssueId]);
+
+	const filtered = useMemo(() => {
+		const kw = q.trim().toLowerCase();
+		return issues.filter((iss) => {
+			if (hidden[iss.id]) return false;
+			if (who === "unassigned" && iss.assignee_id !== null) return false;
+			if (who !== "all" && who !== "unassigned" && iss.assignee_id !== who) return false;
+			if (!kw) return true;
+			return [iss.title, iss.description, iss.assignee_name, iss.assignee_label].some((s) =>
+				s.toLowerCase().includes(kw),
+			);
+		});
+	}, [issues, q, who, hidden]);
+
+	const groups = ISSUE_GROUPS.map((g) => ({
+		...g,
+		rows: filtered
+			.filter((i) => i.status === g.status)
+			.sort((a, b) =>
+				(b.rectification?.submitted_at ?? b.updated_at).localeCompare(
+					a.rectification?.submitted_at ?? a.updated_at,
+				),
+			),
+	})).filter((g) => g.rows.length > 0);
+	const order = groups.flatMap((g) => g.rows);
+	const peek = order.find((i) => i.id === peekId) ?? null;
+	const peekIndex = peek ? order.indexOf(peek) : -1;
+	const go = (d: number) => {
+		if (!order.length) return;
+		const next = order[(peekIndex + d + order.length) % order.length];
+		setPeekId(next.id);
+	};
+
+	const removeWithUndo = (iss: IssueDTO) => {
+		const nextIndex = peekIndex;
+		setHidden((h) => ({ ...h, [iss.id]: true }));
+		const rest = order.filter((i) => i.id !== iss.id);
+		setPeekId(rest[Math.min(nextIndex, rest.length - 1)]?.id ?? null);
+		let undone = false;
+		const timer = setTimeout(() => {
+			if (undone) return;
+			deleteIssue.mutate(iss.id, {
+				onError: (err) => {
+					setHidden((h) => ({ ...h, [iss.id]: false }));
+					toast.error(err instanceof Error ? err.message : "删除失败");
+				},
+			});
+		}, UNDO_MS);
+		toast(`已删除「${getIssueDisplayTitle(iss)}」`, {
+			duration: UNDO_MS,
+			action: {
+				label: "撤销",
+				onClick: () => {
+					undone = true;
+					clearTimeout(timer);
+					setHidden((h) => ({ ...h, [iss.id]: false }));
+				},
 			},
 		});
 	};
 
-	if (detailLoading || !form) {
-		return (
-			<div className="flex flex-1 items-center justify-center gap-2 text-xs text-muted">
-				<Spinner size="sm" />
-				正在加载表单工作台…
-			</div>
-		);
-	}
-
-	const shareUrl = `${window.location.origin}/f/${form.share_token}`;
-
-	const handleCopyShareUrl = async () => {
-		try {
-			await navigator.clipboard.writeText(shareUrl);
-			setCopiedLink(true);
-			toast.success("分享链接已复制");
-			setTimeout(() => setCopiedLink(false), 1800);
-		} catch {
-			toast.error("复制失败");
-		}
-	};
-
-	const handleCopyDirectUrl = async (assigneeId: string, name: string) => {
-		try {
-			await navigator.clipboard.writeText(`${shareUrl}?a=${assigneeId}`);
-			toast.success(`已复制「${name}」的单人直达链接`);
-		} catch {
-			toast.error("复制失败");
-		}
-	};
-
-	const handleDownloadIssuePhotos = async (iss: IssueDTO) => {
+	const downloadPhotos = async (iss: IssueDTO) => {
 		const owner = iss.assignee_name || "未指派";
 		const titlePart = getIssueDisplayTitle(iss)
 			.replace(/[\\/:*?"<>|\s]+/g, "_")
@@ -311,81 +501,637 @@ function AdminFormWorkspacePage() {
 				name: `${owner}_${titlePart}_整改后_${i + 1}.jpg`,
 			})),
 		];
-		if (urls.length === 0) {
-			toast.info("当前记录暂无照片");
+		if (!urls.length) {
+			toast("这一条还没有照片");
 			return;
 		}
-		toast.info(`正在依次下载本题 ${urls.length} 张照片…`);
+		toast(`正在依次下载 ${urls.length} 张照片…`);
 		for (let i = 0; i < urls.length; i++) {
-			const item = urls[i];
 			const a = document.createElement("a");
-			a.href = item.url;
-			a.download = item.name;
+			a.href = urls[i].url;
+			a.download = urls[i].name;
 			document.body.appendChild(a);
 			a.click();
 			a.remove();
-			// 间隔触发下载，避免浏览器把同帧多次 a.click() 拦截为仅下载首张
-			if (i < urls.length - 1) {
-				await new Promise((resolve) => setTimeout(resolve, 220));
-			}
+			// 间隔触发，避免浏览器把同一帧内的多次下载拦截成只下第一张
+			if (i < urls.length - 1) await new Promise((r) => setTimeout(r, 220));
 		}
-		toast.success(`已触发本题全部 ${urls.length} 张照片下载`);
 	};
 
-	const handleBatchImportAssignees = async () => {
-		if (pastePreview.readyCount === 0) return;
+	const whoOptions = [
+		{ value: "all", label: "全部责任人" },
+		{ value: "unassigned", label: `待认领（${unassignedCount}）` },
+		...assignees.map((a) => ({
+			value: a.id,
+			label: a.label ? `${a.name} · ${a.label}` : a.name,
+		})),
+	];
+
+	return (
+		<div className="relative min-h-0 flex-1">
+			<div
+				className="absolute inset-0 overflow-y-auto pb-20 pl-3 transition-[padding] duration-500 md:pl-6"
+				style={{
+					paddingRight: peek ? 574 : 24,
+					transitionTimingFunction: "cubic-bezier(0.2,1,0.25,1)",
+				}}
+			>
+				<div className="flex flex-wrap items-center gap-2 px-3 pt-1 pb-2">
+					<label className="flex h-9 w-[220px] items-center gap-2 rounded-[10px] bg-ivory-2 px-3 text-muted focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)]">
+						<Search className="size-4 shrink-0" />
+						<input
+							value={q}
+							onChange={(e) => setQ(e.target.value)}
+							placeholder="搜索问题或责任人"
+							aria-label="搜索问题"
+							className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted"
+						/>
+					</label>
+					<AppSelect
+						ariaLabel="按责任人筛选"
+						options={whoOptions}
+						value={who}
+						onChange={setWho}
+						className="w-[220px]"
+					/>
+				</div>
+
+				{loading && <div className="px-4 py-10 text-muted">正在加载问题…</div>}
+				{!loading && issues.length === 0 && (
+					<div className="flex flex-col items-center py-20 text-center">
+						<p className="font-serif text-xl">还没有问题</p>
+						<p className="mt-2 text-muted">
+							添加问题并指派给责任人，他们打开链接就能看到。
+						</p>
+						<button
+							type="button"
+							onClick={onAdd}
+							className="mt-6 inline-flex h-10 items-center gap-2 rounded-[10px] bg-clay-strong px-5 font-medium text-white hover:bg-clay-deep"
+						>
+							<Plus className="size-4" />
+							添加问题
+						</button>
+					</div>
+				)}
+				{!loading && issues.length > 0 && filtered.length === 0 && (
+					<div className="px-4 py-14 text-center text-muted">没有符合条件的问题</div>
+				)}
+
+				{groups.map((g) => {
+					const closed = !!collapsed[g.status];
+					return (
+						<section key={g.status}>
+							<button
+								type="button"
+								onClick={() => setCollapsed((c) => ({ ...c, [g.status]: !closed }))}
+								aria-expanded={!closed}
+								className="mt-1.5 flex h-10 w-full items-center gap-2 px-3 text-[13px] font-medium text-muted hover:text-foreground"
+							>
+								<ChevronDown
+									className={cn(
+										"size-3.5 transition-transform duration-300",
+										closed && "-rotate-90",
+									)}
+								/>
+								<IssueStatusIcon status={g.status} />
+								<span className="text-foreground">{g.label}</span>
+								<span className="num">{g.rows.length}</span>
+							</button>
+							<div className="lg-collapse" data-open={!closed}>
+								<div>
+									{g.rows.map((iss) => (
+										<IssueRow
+											key={iss.id}
+											issue={iss}
+											active={peek?.id === iss.id}
+											onClick={() => setPeekId(iss.id)}
+										/>
+									))}
+								</div>
+							</div>
+						</section>
+					);
+				})}
+			</div>
+
+			<div
+				className={cn(
+					"absolute top-2.5 right-2.5 bottom-2.5 z-10 w-[540px] overflow-hidden rounded-2xl bg-white shadow-[var(--shadow-soft)] transition-transform duration-500",
+					peek ? "translate-x-0" : "pointer-events-none translate-x-[calc(100%+24px)]",
+				)}
+				style={{ transitionTimingFunction: "cubic-bezier(0.2,1.05,0.25,1)" }}
+			>
+				{peek && (
+					<IssuePeek
+						formId={formId}
+						issue={peek}
+						position={peekIndex + 1}
+						total={order.length}
+						onPrev={() => go(-1)}
+						onNext={() => go(1)}
+						onClose={() => setPeekId(null)}
+						onEdit={() => onEdit(peek)}
+						onDelete={() => removeWithUndo(peek)}
+						onDownload={() => void downloadPhotos(peek)}
+						onOpenPhotos={(urls, index) => setLightbox({ urls, index })}
+					/>
+				)}
+			</div>
+
+			<PhotoLightbox
+				images={(lightbox?.urls ?? []).map((url) => ({ url }))}
+				index={lightbox?.index ?? null}
+				onChange={(i) =>
+					setLightbox((lb) => (lb && i !== null ? { ...lb, index: i } : null))
+				}
+			/>
+		</div>
+	);
+}
+
+function IssueRow({
+	issue,
+	active,
+	onClick,
+}: {
+	issue: IssueDTO;
+	active: boolean;
+	onClick: () => void;
+}) {
+	const photos = [...(issue.rectification?.photos ?? []), ...issue.original_photos];
+	const time = issue.rectification?.submitted_at ?? issue.updated_at;
+	return (
+		<button
+			type="button"
+			onClick={onClick}
+			aria-pressed={active}
+			className={cn(
+				"flex h-[46px] w-full items-center gap-3 rounded-[11px] pr-3.5 pl-3 text-left transition-colors",
+				active ? "bg-clay-soft" : "hover:bg-ivory",
+			)}
+		>
+			<span className="min-w-0 flex-1 truncate font-medium">
+				{getIssueDisplayTitle(issue)}
+			</span>
+			<span className="flex w-[76px] shrink-0 items-center gap-1.5">
+				{photos[0] ? (
+					<span className="h-[30px] w-11 shrink-0 overflow-hidden rounded-[7px] bg-oat">
+						<img
+							src={photos[0].thumb_url}
+							alt=""
+							className="size-full object-cover"
+							loading="lazy"
+						/>
+					</span>
+				) : (
+					<span className="h-[30px] w-11" />
+				)}
+				{photos.length > 1 && (
+					<span className="num text-[12.5px] text-muted">{photos.length}</span>
+				)}
+			</span>
+			<span className="flex w-[110px] shrink-0 items-center gap-2 text-[13px] text-ink-2">
+				{issue.assignee_id ? (
+					<>
+						<span className="font-num flex size-[22px] shrink-0 items-center justify-center rounded-full bg-oat-2 text-[11px] font-semibold">
+							{issue.assignee_name.slice(0, 1)}
+						</span>
+						<span className="truncate">{issue.assignee_name}</span>
+					</>
+				) : (
+					<span className="text-muted">待认领</span>
+				)}
+			</span>
+			<span className="w-[76px] shrink-0 text-right text-[13px] text-muted">
+				{formatRelativeTime(time)}
+			</span>
+		</button>
+	);
+}
+
+/* ===================== 责任人 ===================== */
+
+function AssigneesTab({
+	formId,
+	form,
+	assignees,
+	progress,
+	onAddIssue,
+	onOpenIssues,
+}: {
+	formId: string;
+	form: FormDTO;
+	assignees: AssigneeDTO[];
+	progress: AssigneeProgressDTO[];
+	onAddIssue: (assigneeId: string) => void;
+	onOpenIssues: (assigneeId: string) => void;
+}) {
+	const batchPaste = useBatchPasteAssignees(formId);
+	const deleteAssignee = useDeleteAssignee(formId);
+	const [pasteOpen, setPasteOpen] = useState(false);
+	const [pasteText, setPasteText] = useState("");
+	const [confirmRemove, setConfirmRemove] = useState<AssigneeDTO | null>(null);
+
+	const existingKeys = useMemo(
+		() => new Set(assignees.map((a) => `${a.name}\u0000${a.label}`)),
+		[assignees],
+	);
+	const preview = useMemo(
+		() => parseAssigneePaste(pasteText, existingKeys),
+		[pasteText, existingKeys],
+	);
+	const byId = useMemo(() => new Map(progress.map((p) => [p.assignee.id, p])), [progress]);
+	const shareUrl = `${window.location.origin}/f/${form.share_token}`;
+
+	const importPaste = async () => {
+		if (!preview.readyCount) return;
 		try {
 			const res = await batchPaste.mutateAsync(pasteText);
 			toast.success(
-				`已新增 ${res.created.length} 位责任人${res.skipped > 0 ? `（忽略 ${res.skipped} 条重复）` : ""}`,
+				`已添加 ${res.created.length} 位责任人${res.skipped ? `，忽略 ${res.skipped} 条重复` : ""}`,
 			);
 			setPasteText("");
+			setPasteOpen(false);
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : "导入失败");
 		}
 	};
 
-	const handleRemoveAssignee = async (id: string, name: string) => {
+	const remove = async (a: AssigneeDTO, force = false) => {
 		try {
-			await deleteAssignee.mutateAsync({ id });
-			toast.success(`已移除责任人「${name}」`);
+			await deleteAssignee.mutateAsync({ id: a.id, force });
+			toast.success(`已移除「${a.name}」`);
+			setConfirmRemove(null);
 		} catch (err) {
 			const msg = err instanceof Error ? err.message : "移除失败";
-			if (msg.includes("问题")) {
-				if (
-					window.confirm(
-						`「${name}」名下已有整改问题，强制删除将一并移除其记录，确认继续？`,
-					)
-				) {
-					await deleteAssignee.mutateAsync({ id, force: true });
-					toast.success(`已移除「${name}」及其问题`);
-				}
+			if (!force && msg.includes("问题")) {
+				setConfirmRemove(a);
 				return;
 			}
 			toast.error(msg);
 		}
 	};
 
-	const handleSaveSettings = async () => {
-		if (!editTitle.trim()) {
-			toast.error("表单标题不能为空");
+	return (
+		<div className="min-h-0 flex-1 overflow-y-auto px-3 pb-16 md:px-6">
+			<div className="flex flex-wrap items-center justify-between gap-3 px-3 pb-2">
+				<div className="flex items-center gap-1 text-muted">
+					<span className="num">{assignees.length}</span> 位责任人
+					<Tip>每个人都有专属直达链接，打开后直接进入自己的清单，不用再选名字。</Tip>
+				</div>
+				<button
+					type="button"
+					onClick={() => setPasteOpen((v) => !v)}
+					aria-expanded={pasteOpen}
+					className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-ivory-2 px-3.5 font-medium text-ink-2 hover:bg-oat"
+				>
+					<ClipboardPaste className="size-4" />
+					批量粘贴添加
+				</button>
+			</div>
+
+			<div className="lg-collapse" data-open={pasteOpen}>
+				<div>
+					<div className="mx-3 mb-4 rounded-2xl bg-ivory p-4">
+						<textarea
+							value={pasteText}
+							onChange={(e) => setPasteText(e.target.value)}
+							rows={4}
+							placeholder={
+								"每行一位：姓名 部门，可以从 Excel 直接复制两列\n张建国 一车间\n赵敏 安环部"
+							}
+							aria-label="粘贴责任人名单"
+							className="block w-full resize-none rounded-[10px] bg-white px-3 py-2.5 font-mono text-[13px] leading-relaxed outline-none focus:shadow-[inset_0_0_0_1.5px_var(--focus)]"
+						/>
+						<div className="mt-3 flex flex-wrap items-center gap-1.5">
+							{preview.rows.map((r) => (
+								<span
+									key={r.index}
+									className={cn(
+										"lg-pop inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[13px]",
+										r.status === "ready"
+											? "bg-white"
+											: "bg-st-rej-soft text-st-rej-fg line-through",
+									)}
+								>
+									{r.name}
+									{r.label && (
+										<span className="text-xs text-muted">{r.label}</span>
+									)}
+								</span>
+							))}
+							<span className="flex-1" />
+							<button
+								type="button"
+								disabled={!preview.readyCount || batchPaste.isPending}
+								onClick={() => void importPaste()}
+								className="h-9 rounded-[10px] bg-clay-strong px-4 font-medium text-white hover:bg-clay-deep disabled:bg-oat-2 disabled:text-[#9c9a92]"
+							>
+								添加 <span className="num">{preview.readyCount}</span> 位
+							</button>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			{assignees.map((a, i) => {
+				const p = byId.get(a.id);
+				const prog = p?.progress ?? EMPTY_PROGRESS;
+				return (
+					<div
+						key={a.id}
+						className="lg-rise group flex h-14 items-center gap-3 rounded-xl px-3 hover:bg-ivory"
+						style={{ "--i": Math.min(i, 12) } as React.CSSProperties}
+					>
+						<button
+							type="button"
+							onClick={() => onOpenIssues(a.id)}
+							className="flex min-w-0 flex-1 items-center gap-3 text-left"
+						>
+							<span className="font-num flex size-[30px] shrink-0 items-center justify-center rounded-full bg-oat font-semibold text-ink-2">
+								{a.name.slice(0, 1)}
+							</span>
+							<span className="min-w-0 truncate font-medium">{a.name}</span>
+							<span className="truncate text-[13px] text-muted">{a.label}</span>
+						</button>
+						<span className="flex w-[110px] items-center gap-2">
+							<ProgressRing
+								value={prog.total ? prog.rectified / prog.total : 0}
+								size={22}
+								stroke={3}
+							/>
+							<span className="num text-[14px]">
+								{prog.rectified}/{prog.total}
+							</span>
+						</span>
+						<span className="w-[84px]">
+							<AssigneeStatusDot
+								rejected={prog.rejected}
+								rectified={prog.rectified}
+								partial={prog.partial}
+								pending={prog.pending}
+							/>
+						</span>
+						<span className="hidden w-[96px] text-[13px] text-muted md:block">
+							{formatRelativeTime(p?.latest_submitted_at, "未提交")}
+						</span>
+						<span className="flex w-[220px] justify-end gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+							<button
+								type="button"
+								onClick={async () => {
+									await navigator.clipboard.writeText(`${shareUrl}?a=${a.id}`);
+									toast.success(`已复制「${a.name}」的直达链接`);
+								}}
+								className="h-8 rounded-[9px] px-2.5 text-[13px] text-ink-2 hover:bg-oat"
+							>
+								复制直达链接
+							</button>
+							<button
+								type="button"
+								onClick={() => onAddIssue(a.id)}
+								className="inline-flex h-8 items-center gap-1 rounded-[9px] px-2.5 text-[13px] text-ink-2 hover:bg-oat"
+							>
+								<UserPlus className="size-3.5" />
+								加问题
+							</button>
+							<button
+								type="button"
+								onClick={() => void remove(a)}
+								aria-label={`移除 ${a.name}`}
+								className="flex size-8 items-center justify-center rounded-[9px] text-muted hover:bg-st-rej-soft hover:text-st-rej-fg"
+							>
+								<X className="size-4" />
+							</button>
+						</span>
+					</div>
+				);
+			})}
+
+			<Sheet
+				open={Boolean(confirmRemove)}
+				onClose={() => setConfirmRemove(null)}
+				ariaLabel="确认移除责任人"
+				side="center"
+			>
+				<p className="font-serif text-xl">移除「{confirmRemove?.name}」？</p>
+				<p className="mt-2 leading-relaxed text-muted">
+					TA 名下已有整改问题，移除会一并删除这些问题和已上传的整改记录，无法恢复。
+				</p>
+				<div className="mt-6 flex justify-end gap-2">
+					<button
+						type="button"
+						onClick={() => setConfirmRemove(null)}
+						className="h-9 rounded-[10px] px-4 font-medium text-ink-2 hover:bg-ivory-2"
+					>
+						取消
+					</button>
+					<button
+						type="button"
+						onClick={() => confirmRemove && void remove(confirmRemove, true)}
+						className="h-9 rounded-[10px] bg-st-rej px-4 font-medium text-white hover:bg-st-rej-fg"
+					>
+						连同问题一起移除
+					</button>
+				</div>
+			</Sheet>
+		</div>
+	);
+}
+
+/* ===================== 概览 ===================== */
+
+function Ledger({
+	overall,
+	okRatio,
+	unsubmitted,
+	unassigned,
+	today,
+	onUnassigned,
+}: {
+	overall: ProgressDTO;
+	okRatio: number;
+	unsubmitted: number;
+	unassigned: number;
+	today: number;
+	onUnassigned: () => void;
+}) {
+	const item = (label: string, value: number, sub?: React.ReactNode, color?: string) => (
+		<div className="w-[120px]">
+			<div className="text-[13px] text-muted">{label}</div>
+			<div className="num mt-1 text-[36px] leading-none font-medium" style={{ color }}>
+				{value}
+			</div>
+			<div className="mt-2 min-h-[18px] text-[12.5px] text-muted">{sub}</div>
+		</div>
+	);
+	return (
+		<div className="flex flex-wrap items-end gap-x-11 gap-y-6 pt-4 pb-2">
+			<div className="flex items-center gap-4">
+				<ProgressRing value={okRatio} size={84} stroke={9}>
+					<span className="num text-lg font-semibold">{Math.round(okRatio * 100)}%</span>
+				</ProgressRing>
+				<div>
+					<div className="text-[13px] text-muted">完全整改</div>
+					<div className="num mt-1 text-[30px] leading-none font-medium">
+						{overall.rectified}
+						<span className="text-base text-muted"> / {overall.total}</span>
+					</div>
+				</div>
+			</div>
+			{item(
+				"部分整改",
+				overall.partial,
+				<>
+					今日提交 <span className="num">{today}</span>
+				</>,
+				"var(--st-part-fg)",
+			)}
+			{item(
+				"待整改",
+				overall.pending,
+				<>
+					<span className="num">{unsubmitted}</span> 人还没提交
+				</>,
+			)}
+			{item(
+				"已驳回",
+				overall.rejected,
+				"等待重新提交",
+				overall.rejected ? "var(--st-rej-fg)" : undefined,
+			)}
+			<div className="w-[120px]">
+				<div className="text-[13px] text-muted">待认领</div>
+				<div className="num mt-1 text-[36px] leading-none font-medium">{unassigned}</div>
+				<button
+					type="button"
+					onClick={onUnassigned}
+					className="mt-2 text-[12.5px] font-medium text-clay-strong hover:text-clay-deep"
+				>
+					查看待认领 →
+				</button>
+			</div>
+		</div>
+	);
+}
+
+const ACTIVITY_TEXT: Record<ActivityEventDTO["kind"], string> = {
+	submitted: "提交了完全整改",
+	partial: "提交了部分整改",
+	rejected: "的整改被驳回",
+	created: "新增了问题",
+	claimed: "认领了问题",
+};
+
+function Activity({
+	events,
+	onOpen,
+}: {
+	events: ActivityEventDTO[];
+	onOpen: (issueId: string) => void;
+}) {
+	if (!events.length) return null;
+	return (
+		<section className="mt-8">
+			<h2 className="font-serif text-xl font-medium">最近动态</h2>
+			<ul className="relative mt-3 max-w-[720px]">
+				<span
+					className="absolute top-3 bottom-3 left-[13px] w-[1.5px] bg-oat"
+					aria-hidden="true"
+				/>
+				{events.slice(0, 8).map((ev) => (
+					<li key={`${ev.kind}-${ev.issue_id}-${ev.occurred_at}`}>
+						<button
+							type="button"
+							onClick={() => onOpen(ev.issue_id)}
+							className="relative flex w-full items-start gap-3 rounded-xl py-2 pr-3 text-left hover:bg-ivory"
+						>
+							<span className="font-num relative z-[1] flex size-7 shrink-0 items-center justify-center rounded-full bg-oat-2 text-xs font-semibold text-ink-2 ring-4 ring-white">
+								{(ev.assignee_name || "?").slice(0, 1)}
+							</span>
+							<span className="min-w-0 flex-1 leading-relaxed">
+								<b className="font-medium">{ev.assignee_name || "成员"}</b>{" "}
+								<span className="text-ink-2">{ACTIVITY_TEXT[ev.kind]}</span>
+								<span className="block truncate text-[13px] text-muted">
+									{ev.title || ev.description || "（仅照片问题）"} ·{" "}
+									{formatRelativeTime(ev.occurred_at)}
+								</span>
+							</span>
+						</button>
+					</li>
+				))}
+			</ul>
+		</section>
+	);
+}
+
+function FormDailyProgress({
+	formId,
+	from,
+	to,
+	onRangeChange,
+	onOpenExport,
+	onSelectAssignee,
+}: {
+	formId: string;
+	from: string;
+	to: string;
+	onRangeChange: (from: string, to: string) => void;
+	onOpenExport: () => void;
+	onSelectAssignee: (assigneeId: string | null) => void;
+}) {
+	const query = useFormDailyProgress(formId, from, to);
+	return (
+		<DailyProgressSection
+			title="每日进度与占比"
+			subtitle="区间内按问题去重统计；可导出含图表的 Excel，或打包全部题目与照片"
+			from={from}
+			to={to}
+			onRangeChange={onRangeChange}
+			report={query.data}
+			isLoading={query.isLoading}
+			error={query.error instanceof Error ? query.error : null}
+			exportUrl={getFormDailyExportUrl(formId, from, to)}
+			onOpenPackageExport={onOpenExport}
+			onSelectAssignee={onSelectAssignee}
+			compact
+		/>
+	);
+}
+
+/* ===================== 设置 ===================== */
+
+function SettingsTab({ form }: { form: FormDTO }) {
+	const updateForm = useUpdateForm(form.id);
+	const deleteForm = useDeleteForm();
+	const navigate = useNavigate();
+	const [title, setTitle] = useState(form.title);
+	const [desc, setDesc] = useState(form.description);
+	const [requireNote, setRequireNote] = useState(form.require_rectification_note);
+	const [confirmDelete, setConfirmDelete] = useState(false);
+
+	const dirty =
+		title !== form.title ||
+		desc !== form.description ||
+		requireNote !== form.require_rectification_note;
+
+	const save = async () => {
+		if (!title.trim()) {
+			toast.error("表单名称不能为空");
 			return;
 		}
 		try {
 			await updateForm.mutateAsync({
-				title: editTitle.trim(),
-				description: editDesc.trim(),
-				require_rectification_note: editRequireNote,
-				status: editStatus,
+				title: title.trim(),
+				description: desc.trim(),
+				require_rectification_note: requireNote,
 			});
-			toast.success("表单设置已保存");
+			toast.success("设置已保存");
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : "保存失败");
 		}
 	};
 
-	const handleDeleteForm = async () => {
-		if (!window.confirm(`确认删除表单「${form.title}」？该操作不可恢复。`)) return;
+	const remove = async () => {
 		try {
 			await deleteForm.mutateAsync(form.id);
 			toast.success("表单已删除");
@@ -395,1220 +1141,93 @@ function AdminFormWorkspacePage() {
 		}
 	};
 
-	const assigneeSelectOptions = [
-		{ value: "all", label: "全部责任人" },
-		{ value: "unassigned", label: `未指派 / 待认领（${unassignedCount}）` },
-		...assignees.map((a) => ({
-			value: a.id,
-			label: a.label ? `${a.name} · ${a.label}` : a.name,
-		})),
-	];
+	const field =
+		"mt-2 block w-full rounded-[10px] bg-ivory-2 px-3 outline-none transition focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]";
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col">
-			{/* 顶部标题栏 + HeroUI 操作按钮 + HeroUI Tabs */}
-			<header className="shrink-0 space-y-3 border-b border-border px-5 pt-5 pb-3 md:px-8">
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<div className="flex min-w-0 items-center gap-2.5">
-						<Link
-							to="/admin"
-							className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted transition hover:bg-default hover:text-foreground"
-							aria-label="返回全部表单"
-						>
-							<ArrowLeft className="size-4" />
-						</Link>
-						<h1 className="truncate text-lg font-semibold tracking-tight text-foreground md:text-xl">
-							{form.title}
-						</h1>
-						<FormStatusBadge status={form.status} />
-					</div>
-
-					<div className="flex flex-wrap items-center gap-2">
-						{form.status === "draft" && (
-							<Button
-								size="sm"
-								variant="secondary"
-								onPress={() =>
-									void navigate({
-										to: "/admin/forms/$formId/setup",
-										params: { formId: form.id },
-									})
-								}
-							>
-								继续向导设置
-							</Button>
-						)}
-						<Button
-							size="sm"
-							variant="secondary"
-							onPress={() => {
-								setEditingIssue(null);
-								setQuickAddDefaultAssignee(undefined);
-								setQuickAddOpen(true);
-							}}
-						>
-							<Plus className="size-3.5" />
-							配置 / 下发问题
-						</Button>
-						<Button size="sm" variant="secondary" onPress={() => setExportOpen(true)}>
-							<FolderArchive className="size-3.5" />
-							导出
-						</Button>
-						<Button size="sm" variant="primary" onPress={() => setShareOpen(true)}>
-							<Share2 className="size-3.5" />
-							分享
-						</Button>
-					</div>
+		<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-16 md:px-9">
+			<div className="flex max-w-[620px] flex-col gap-6 pt-3">
+				<label className="block font-medium">
+					表单名称
+					<input
+						value={title}
+						onChange={(e) => setTitle(e.target.value)}
+						className={cn(field, "h-10")}
+					/>
+				</label>
+				<label className="block font-medium">
+					填写须知
+					<textarea
+						value={desc}
+						onChange={(e) => setDesc(e.target.value)}
+						rows={3}
+						placeholder="会显示在责任人页面顶部，比如截止时间、拍照要求"
+						className={cn(field, "resize-none py-2.5 leading-relaxed font-normal")}
+					/>
+				</label>
+				<div className="rounded-2xl bg-ivory p-[18px]">
+					<SwitchRow
+						title="整改说明必填"
+						description="关闭时只需上传整改照片"
+						isSelected={requireNote}
+						onChange={setRequireNote}
+					/>
 				</div>
-
-				<Tabs
-					selectedKey={activeTab}
-					onSelectionChange={(k) => switchTab(String(k) as WorkspaceTab)}
-				>
-					<Tabs.ListContainer>
-						<Tabs.List aria-label="表单视图导航">
-							<Tabs.Tab id="overview">
-								概览
-								<Tabs.Indicator />
-							</Tabs.Tab>
-							<Tabs.Tab id="submissions">
-								问题与复核（{allIssues.length}）
-								<Tabs.Indicator />
-							</Tabs.Tab>
-							<Tabs.Tab id="assignees">
-								责任人（{assignees.length}）
-								<Tabs.Indicator />
-							</Tabs.Tab>
-							<Tabs.Tab id="settings">
-								设置
-								<Tabs.Indicator />
-							</Tabs.Tab>
-						</Tabs.List>
-					</Tabs.ListContainer>
-				</Tabs>
-			</header>
-
-			{/* ======================================================
-			    TAB 1: 概览（A2）
-			   ====================================================== */}
-			{activeTab === "overview" && (
-				<div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 md:px-8">
-					<div className="space-y-5">
-						{/* 5 张 HeroUI KPI Card */}
-						<div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-							<Card>
-								<Card.Content className="space-y-2 p-4">
-									<div className="flex items-center justify-between text-xs text-muted">
-										<span>整改进度（完全整改）</span>
-										<span className="tabular-nums">
-											{overall.completion_rate}%
-										</span>
-									</div>
-									<p className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
-										{overall.rectified}
-										<span className="text-sm font-normal text-muted">
-											{" "}
-											/ {overall.total} 项
-										</span>
-									</p>
-									<ProgressBar
-										aria-label="整体整改进度"
-										value={overall.completion_rate}
-										size="sm"
-										color={
-											overall.completion_rate === 100 ? "success" : "accent"
-										}
-									>
-										<ProgressBar.Track>
-											<ProgressBar.Fill />
-										</ProgressBar.Track>
-									</ProgressBar>
-								</Card.Content>
-							</Card>
-
-							<Card>
-								<Card.Content className="space-y-1.5 p-4">
-									<p className="text-xs text-muted">部分整改</p>
-									<p className="text-2xl font-semibold tracking-tight text-accent tabular-nums">
-										{overall.partial}
-										<span className="ml-1 text-sm font-normal text-muted">
-											条
-										</span>
-									</p>
-									<p className="text-xs text-muted tabular-nums">
-										今日提交 {todaySubmittedCount} 条
-									</p>
-								</Card.Content>
-							</Card>
-
-							<Card>
-								<Card.Content className="space-y-1.5 p-4">
-									<p className="text-xs text-muted">待整改 / 未提交</p>
-									<p className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
-										{overall.pending}
-										<span className="ml-1 text-sm font-normal text-muted">
-											条
-										</span>
-									</p>
-									<Button
-										size="sm"
-										variant="ghost"
-										onPress={() => setOverviewFilter("unsubmitted")}
-										className="-ml-2 h-6 px-2 text-xs text-accent"
-									>
-										{unsubmittedCount} 人未提交
-										<ArrowRight className="size-3" />
-									</Button>
-								</Card.Content>
-							</Card>
-
-							<Card>
-								<Card.Content className="space-y-1.5 p-4">
-									<p className="text-xs text-muted">已驳回</p>
-									<p
-										className={cn(
-											"text-2xl font-semibold tracking-tight tabular-nums",
-											overall.rejected > 0
-												? "text-danger"
-												: "text-foreground",
-										)}
-									>
-										{overall.rejected}
-										<span className="ml-1 text-sm font-normal text-muted">
-											条
-										</span>
-									</p>
-									<p className="text-xs text-muted">等待责任人重新提交</p>
-								</Card.Content>
-							</Card>
-
-							<Card className="col-span-2 lg:col-span-1">
-								<Card.Content className="space-y-1.5 p-4">
-									<p className="text-xs text-muted">暂未指派（待认领）</p>
-									<p
-										className={cn(
-											"text-2xl font-semibold tracking-tight tabular-nums",
-											unassignedCount > 0
-												? "text-warning"
-												: "text-foreground",
-										)}
-									>
-										{unassignedCount}
-										<span className="ml-1 text-sm font-normal text-muted">
-											条
-										</span>
-									</p>
-									<Button
-										size="sm"
-										variant="ghost"
-										onPress={() =>
-											switchTab("submissions", { assigneeId: "unassigned" })
-										}
-										className="-ml-2 h-6 px-2 text-xs text-accent"
-									>
-										查看待认领池
-										<ArrowRight className="size-3" />
-									</Button>
-								</Card.Content>
-							</Card>
-						</div>
-
-						{/* 双栏：左责任人进度表 + 右分享卡片与最近动态 */}
-						<div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-							<Card className="overflow-hidden p-0">
-								<div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-									<h2 className="text-sm font-semibold text-foreground">
-										责任人进度
-									</h2>
-									<Tabs
-										selectedKey={overviewFilter}
-										onSelectionChange={(k) =>
-											setOverviewFilter(
-												String(k) as "all" | "unsubmitted" | "rejected",
-											)
-										}
-									>
-										<Tabs.ListContainer>
-											<Tabs.List aria-label="按责任人进度筛选">
-												<Tabs.Tab id="all">
-													全部 {totalAssignees}
-													<Tabs.Indicator />
-												</Tabs.Tab>
-												<Tabs.Tab id="unsubmitted">
-													未提交 {unsubmittedCount}
-													<Tabs.Indicator />
-												</Tabs.Tab>
-												<Tabs.Tab id="rejected">
-													有驳回{" "}
-													{
-														assigneeProgressList.filter(
-															(a) => a.progress.rejected > 0,
-														).length
-													}
-													<Tabs.Indicator />
-												</Tabs.Tab>
-											</Tabs.List>
-										</Tabs.ListContainer>
-									</Tabs>
-								</div>
-
-								{filteredOverviewAssignees.length === 0 ? (
-									<div className="py-12 text-center text-xs text-muted">
-										{totalAssignees === 0
-											? "暂未导入责任人，前往「责任人」标签页批量导入后即可配置问题"
-											: "当前筛选下没有责任人"}
-									</div>
-								) : (
-									<div className="overflow-x-auto">
-										<table className="w-full border-collapse text-left text-xs">
-											<thead>
-												<tr className="border-b border-border bg-surface-secondary text-[11px] font-medium text-muted">
-													<th className="px-4 py-2.5">姓名 · 部门</th>
-													<th className="w-36 px-4 py-2.5">整改完成</th>
-													<th className="w-24 px-4 py-2.5 text-right">
-														占总进度
-													</th>
-													<th className="w-24 px-4 py-2.5">状态</th>
-													<th className="w-32 px-4 py-2.5">最近提交</th>
-													<th className="w-24 px-4 py-2.5 text-right">
-														操作
-													</th>
-												</tr>
-											</thead>
-											<tbody className="divide-y divide-border">
-												{filteredOverviewAssignees.map((ap) => (
-													<tr
-														key={ap.assignee.id}
-														onClick={() =>
-															switchTab("submissions", {
-																assigneeId: ap.assignee.id,
-															})
-														}
-														className="cursor-pointer transition hover:bg-surface-secondary/60"
-													>
-														<td className="px-4 py-3">
-															<span className="font-medium text-foreground">
-																{ap.assignee.name}
-															</span>
-															{ap.assignee.label && (
-																<span className="ml-2 text-muted">
-																	{ap.assignee.label}
-																</span>
-															)}
-														</td>
-														<td className="px-4 py-3 text-foreground tabular-nums">
-															<span>
-																{ap.progress.rectified} /{" "}
-																{ap.progress.total} 项
-															</span>
-															{ap.progress.partial > 0 && (
-																<span className="ml-1.5 text-[11px] text-accent">
-																	· 部分 {ap.progress.partial}
-																</span>
-															)}
-														</td>
-														<td className="px-4 py-3 text-right font-medium text-emerald-700 tabular-nums">
-															{overall.total > 0
-																? formatPercent(
-																		(ap.progress.rectified *
-																			100) /
-																			overall.total,
-																	)
-																: "0%"}
-														</td>
-														<td className="px-4 py-3">
-															<AssigneeStatusDot
-																rejected={ap.progress.rejected}
-																rectified={ap.progress.rectified}
-																partial={ap.progress.partial}
-																pending={ap.progress.pending}
-															/>
-														</td>
-														<td className="px-4 py-3 tabular-nums text-muted">
-															{formatRelativeTime(
-																ap.latest_submitted_at,
-															)}
-														</td>
-														<td
-															className="px-4 py-3 text-right"
-															onClick={(e) => e.stopPropagation()}
-														>
-															<div className="inline-flex items-center gap-1">
-																<Button
-																	size="sm"
-																	variant="ghost"
-																	onPress={() => {
-																		setEditingIssue(null);
-																		setQuickAddDefaultAssignee(
-																			ap.assignee.id,
-																		);
-																		setQuickAddOpen(true);
-																	}}
-																	className="h-7 px-2 text-xs"
-																>
-																	加问题
-																</Button>
-																<ChevronRight className="size-4 text-muted" />
-															</div>
-														</td>
-													</tr>
-												))}
-											</tbody>
-										</table>
-									</div>
-								)}
-							</Card>
-
-							{/* 右栏：分享链接 + 最近动态 */}
-							<div className="space-y-4">
-								<Card>
-									<Card.Header className="flex-row items-center justify-between pb-1">
-										<Card.Title>分享链接</Card.Title>
-										<Button
-											size="sm"
-											variant="ghost"
-											onPress={() => setShareOpen(true)}
-											className="h-7 px-2 text-xs text-muted"
-										>
-											分享设置
-										</Button>
-									</Card.Header>
-									<Card.Content className="space-y-3">
-										<div className="flex items-center gap-2">
-											<Input
-												readOnly
-												value={shareUrl}
-												fullWidth
-												className="font-mono text-[11px]"
-											/>
-											<Button
-												size="sm"
-												variant="primary"
-												onPress={() => void handleCopyShareUrl()}
-												className="shrink-0"
-											>
-												{copiedLink ? (
-													<Check className="size-3.5" />
-												) : (
-													<Copy className="size-3.5" />
-												)}
-												{copiedLink ? "已复制" : "复制"}
-											</Button>
-										</div>
-
-										<div className="flex items-center justify-between text-[11px] text-muted">
-											<span className="inline-flex items-center gap-1">
-												<KeyRound className="size-3" />
-												访问口令 ·{" "}
-												{form.has_passcode ? "已开启" : "未开启（免密）"}
-											</span>
-											<a
-												href={shareUrl}
-												target="_blank"
-												rel="noreferrer"
-												className="font-medium text-accent hover:underline"
-											>
-												预览手机页 →
-											</a>
-										</div>
-									</Card.Content>
-								</Card>
-
-								<Card>
-									<Card.Header className="pb-1">
-										<Card.Title>最近动态</Card.Title>
-									</Card.Header>
-									<Card.Content>
-										{recentActivity.length === 0 ? (
-											<p className="py-6 text-center text-xs text-muted">
-												暂未收到提交记录
-											</p>
-										) : (
-											<ul className="space-y-3">
-												{recentActivity.slice(0, 6).map((ev) => (
-													<li
-														key={`${ev.kind}-${ev.issue_id}-${ev.occurred_at}`}
-													>
-														<button
-															type="button"
-															onClick={() =>
-																switchTab("submissions", {
-																	issueId: ev.issue_id,
-																})
-															}
-															className="group flex w-full items-start gap-2.5 text-left"
-														>
-															<span
-																className={cn(
-																	"mt-1.5 size-1.5 shrink-0 rounded-full",
-																	ev.kind === "rejected"
-																		? "bg-danger"
-																		: ev.kind === "partial" ||
-																				ev.kind ===
-																					"claimed"
-																			? "bg-accent"
-																			: ev.kind === "created"
-																				? "bg-zinc-400"
-																				: "bg-success",
-																)}
-															/>
-															<div className="min-w-0 flex-1">
-																<p className="text-xs leading-snug text-foreground">
-																	{ev.kind === "rejected" ? (
-																		<>
-																			<span className="font-medium text-danger">
-																				已驳回
-																			</span>{" "}
-																			·{" "}
-																			{ev.assignee_name ||
-																				"未指派"}
-																		</>
-																	) : ev.kind === "partial" ? (
-																		<>
-																			<span className="font-medium">
-																				{ev.assignee_name ||
-																					"未指派"}
-																			</span>{" "}
-																			提交了部分整改
-																		</>
-																	) : ev.kind === "claimed" ? (
-																		<>
-																			<span className="font-medium">
-																				{ev.assignee_name ||
-																					"成员"}
-																			</span>{" "}
-																			认领了问题
-																		</>
-																	) : ev.kind === "created" ? (
-																		<>
-																			新增问题 ·{" "}
-																			<span className="font-medium">
-																				{ev.assignee_name ||
-																					"未指派"}
-																			</span>
-																		</>
-																	) : (
-																		<>
-																			<span className="font-medium">
-																				{ev.assignee_name ||
-																					"未指派"}
-																			</span>{" "}
-																			提交了完全整改
-																		</>
-																	)}
-																</p>
-																<p className="mt-0.5 truncate text-[11px] text-muted">
-																	{ev.title ||
-																		ev.description ||
-																		"（仅照片问题）"}
-																</p>
-																<p className="mt-0.5 text-[10px] text-muted tabular-nums">
-																	{formatRelativeTime(
-																		ev.occurred_at,
-																	)}
-																</p>
-															</div>
-														</button>
-													</li>
-												))}
-											</ul>
-										)}
-									</Card.Content>
-								</Card>
-							</div>
-						</div>
-						{/* 本表单每日完成进度与占比报表 */}
-						<DailyProgressSection
-							title="本表单每日进度与占比"
-							subtitle="统计每日整改趋势、累计完成率、每人进度及占总进度比例，支持导出含图表的 Excel 或全量题目图片 ZIP"
-							from={dailyFrom}
-							to={dailyTo}
-							onRangeChange={(nextFrom, nextTo) => {
-								setDailyFrom(nextFrom);
-								setDailyTo(nextTo);
-							}}
-							report={dailyProgressQuery.data}
-							isLoading={dailyProgressQuery.isLoading}
-							error={
-								dailyProgressQuery.error instanceof Error
-									? dailyProgressQuery.error
-									: null
-							}
-							exportUrl={getFormDailyExportUrl(formId, dailyFrom, dailyTo)}
-							onOpenPackageExport={() => setExportOpen(true)}
-							onSelectAssignee={(aid) =>
-								switchTab("submissions", {
-									assigneeId: aid ?? "unassigned",
-								})
-							}
-							compact
-						/>
-					</div>
+				<div className="flex justify-end">
+					<button
+						type="button"
+						disabled={!dirty || updateForm.isPending}
+						onClick={() => void save()}
+						className="h-9 w-[104px] rounded-[10px] bg-clay-strong font-medium text-white hover:bg-clay-deep disabled:bg-oat-2 disabled:text-[#9c9a92]"
+					>
+						{updateForm.isPending ? "保存中…" : "保存更改"}
+					</button>
 				</div>
-			)}
-
-			{/* ======================================================
-			    TAB 2: 问题与复核（A3 双栏复核）
-			   ====================================================== */}
-			{activeTab === "submissions" && (
-				<div className="flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4 md:px-8">
-					{/* 筛选条 */}
-					<div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2.5">
-						<div className="flex flex-wrap items-center gap-2">
-							<Tabs
-								selectedKey={statusFilter}
-								onSelectionChange={(k) =>
-									setStatusFilter(String(k) as "all" | IssueStatus)
-								}
-							>
-								<Tabs.ListContainer>
-									<Tabs.List aria-label="按整改状态筛选">
-										<Tabs.Tab id="all">
-											全部 {allIssues.length}
-											<Tabs.Indicator />
-										</Tabs.Tab>
-										<Tabs.Tab id="pending">
-											待整改{" "}
-											{allIssues.filter((i) => i.status === "pending").length}
-											<Tabs.Indicator />
-										</Tabs.Tab>
-										<Tabs.Tab id="partial">
-											部分整改{" "}
-											{allIssues.filter((i) => i.status === "partial").length}
-											<Tabs.Indicator />
-										</Tabs.Tab>
-										<Tabs.Tab id="rectified">
-											完全整改{" "}
-											{
-												allIssues.filter((i) => i.status === "rectified")
-													.length
-											}
-											<Tabs.Indicator />
-										</Tabs.Tab>
-										<Tabs.Tab id="rejected">
-											已驳回{" "}
-											{
-												allIssues.filter((i) => i.status === "rejected")
-													.length
-											}
-											<Tabs.Indicator />
-										</Tabs.Tab>
-									</Tabs.List>
-								</Tabs.ListContainer>
-							</Tabs>
-
-							<div className="w-44">
-								<AppSelect
-									ariaLabel="按责任人筛选"
-									options={assigneeSelectOptions}
-									value={assigneeFilter}
-									onChange={setAssigneeFilter}
-								/>
-							</div>
+				<div className="flex items-center gap-3 pt-6">
+					<div className="flex-1">
+						<div className="font-medium text-st-rej-fg">删除表单</div>
+						<div className="mt-0.5 text-[13px] text-muted">
+							责任人、问题、整改记录和照片都会被永久删除
 						</div>
-
-						<SearchField
-							aria-label="搜索问题与记录"
-							value={issueSearch}
-							onChange={setIssueSearch}
-							className="w-full sm:w-56"
-						>
-							<SearchField.Group>
-								<SearchField.SearchIcon />
-								<SearchField.Input placeholder="搜索问题描述或姓名…" />
-								<SearchField.ClearButton />
-							</SearchField.Group>
-						</SearchField>
 					</div>
-
-					{/* 双栏 Master-Detail 复核区 */}
-					{issuesLoading ? (
-						<div className="flex flex-1 items-center justify-center gap-2 text-xs text-muted">
-							<Spinner size="sm" />
-							加载问题与提交记录中…
-						</div>
-					) : filteredIssues.length === 0 ? (
-						<Card
-							variant="secondary"
-							className="flex flex-1 items-center justify-center"
-						>
-							<Card.Content className="items-center gap-2 py-12 text-center">
-								<p className="text-sm font-medium text-foreground">
-									暂无符合条件的问题记录
-								</p>
-								<p className="text-xs text-muted">
-									点击右上角「配置 /
-									下发问题」，可一次给全部或指定责任人配置多条问题
-								</p>
-								<Button
-									size="sm"
-									variant="primary"
-									onPress={() => {
-										setEditingIssue(null);
-										setQuickAddDefaultAssignee(undefined);
-										setQuickAddOpen(true);
-									}}
-									className="mt-2"
-								>
-									<Plus className="size-4" />
-									配置 / 下发问题
-								</Button>
-							</Card.Content>
-						</Card>
-					) : (
-						<div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[340px_minmax(0,1fr)]">
-							{/* 左栏：记录列表 */}
-							<Card variant="secondary" className="min-h-0 overflow-y-auto p-2">
-								<div className="space-y-1.5">
-									{filteredIssues.map((iss) => {
-										const selected = activeIssue?.id === iss.id;
-										const timeRef =
-											iss.rectification?.submitted_at ?? iss.updated_at;
-										return (
-											<button
-												key={iss.id}
-												type="button"
-												onClick={() => setSelectedIssueId(iss.id)}
-												className={cn(
-													"w-full rounded-xl border p-3 text-left transition",
-													selected
-														? "border-accent bg-surface shadow-2xs ring-1 ring-accent"
-														: "border-transparent bg-surface/80 hover:border-border hover:bg-surface",
-												)}
-											>
-												<div className="flex items-start justify-between gap-2">
-													<div className="min-w-0 flex-1">
-														<p className="line-clamp-2 text-xs font-medium leading-relaxed text-foreground">
-															{getIssueDisplayTitle(iss)}
-														</p>
-														{iss.title.trim() &&
-															iss.description.trim() && (
-																<p className="mt-0.5 line-clamp-1 text-[11px] text-muted">
-																	{iss.description}
-																</p>
-															)}
-													</div>
-													<IssueStatusBadge status={iss.status} />
-												</div>
-												<div className="mt-2 flex items-center justify-between text-[11px] text-muted">
-													<span className="truncate">
-														{iss.assignee_id === null ? (
-															<Chip
-																size="sm"
-																variant="soft"
-																color="warning"
-															>
-																未指派
-															</Chip>
-														) : (
-															<>
-																{iss.assignee_name}
-																{iss.assignee_label
-																	? ` · ${iss.assignee_label}`
-																	: ""}
-															</>
-														)}
-													</span>
-													<span className="shrink-0 tabular-nums">
-														{formatRelativeTime(timeRef)}
-													</span>
-												</div>
-											</button>
-										);
-									})}
-								</div>
-							</Card>
-
-							{/* 右栏：选中项详情与复核 */}
-							{activeIssue && (
-								<Card className="flex min-h-0 flex-col overflow-hidden p-0">
-									<div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
-										<div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-											<div className="min-w-0 flex-1 space-y-1.5">
-												<div className="flex flex-wrap items-center gap-2">
-													<IssueStatusBadge status={activeIssue.status} />
-													{activeIssue.assignee_id === null ? (
-														<Chip
-															size="sm"
-															variant="soft"
-															color="warning"
-														>
-															未指派（待认领）
-														</Chip>
-													) : (
-														<span className="text-xs font-medium text-foreground">
-															{activeIssue.assignee_name}
-															{activeIssue.assignee_label
-																? ` · ${activeIssue.assignee_label}`
-																: ""}
-														</span>
-													)}
-													<span className="text-xs text-muted tabular-nums">
-														· 创建于{" "}
-														{formatDateTime(activeIssue.created_at)}
-													</span>
-													{activeIssue.rectification?.submitted_at && (
-														<span className="text-xs font-medium text-emerald-700 tabular-nums">
-															· 整改时间{" "}
-															{formatDateTime(
-																activeIssue.rectification
-																	.submitted_at,
-															)}
-														</span>
-													)}
-												</div>
-												<h2 className="text-base font-semibold leading-snug text-foreground">
-													{getIssueDisplayTitle(activeIssue)}
-												</h2>
-												{activeIssue.title.trim() &&
-													activeIssue.description.trim() && (
-														<p className="whitespace-pre-wrap text-xs leading-relaxed text-muted">
-															{activeIssue.description}
-														</p>
-													)}
-											</div>
-
-											<div className="flex items-center gap-1">
-												<Button
-													size="sm"
-													variant="ghost"
-													isIconOnly
-													aria-label="编辑该问题"
-													onPress={() => {
-														setEditingIssue(activeIssue);
-														setQuickAddOpen(true);
-													}}
-												>
-													<Pencil className="size-4" />
-												</Button>
-												<Button
-													size="sm"
-													variant="ghost"
-													isIconOnly
-													aria-label="删除此条记录"
-													onPress={() => {
-														if (
-															window.confirm("确认删除此条问题记录？")
-														) {
-															deleteIssue.mutate(activeIssue.id, {
-																onSuccess: () =>
-																	toast.success("已删除问题记录"),
-															});
-														}
-													}}
-												>
-													<Trash2 className="size-4 text-danger" />
-												</Button>
-											</div>
-										</div>
-
-										{activeIssue.status === "rejected" && (
-											<Alert status="danger">
-												<Alert.Indicator />
-												<Alert.Content>
-													<Alert.Title>
-														已驳回，等待责任人重新提交
-													</Alert.Title>
-													{activeIssue.rectification?.rejected_reason && (
-														<Alert.Description>
-															驳回原因：
-															{
-																activeIssue.rectification
-																	.rejected_reason
-															}
-														</Alert.Description>
-													)}
-												</Alert.Content>
-											</Alert>
-										)}
-
-										{/* 管理员下发的现场原图 */}
-										<div className="space-y-2">
-											<p className="text-xs font-semibold text-foreground">
-												问题现场原图 · {activeIssue.original_photos.length}{" "}
-												张
-											</p>
-											{activeIssue.original_photos.length === 0 ? (
-												<p className="rounded-xl border border-dashed border-border py-4 text-center text-xs text-muted">
-													下发问题时未附原图
-												</p>
-											) : (
-												<div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
-													{activeIssue.original_photos.map((p, idx) => (
-														<button
-															key={p.media_id}
-															type="button"
-															onClick={() =>
-																setLightbox({
-																	images: activeIssue.original_photos.map(
-																		(x, i) => ({
-																			url: x.full_url,
-																			alt: `现场原图 ${i + 1}`,
-																		}),
-																	),
-																	index: idx,
-																})
-															}
-															className="aspect-[4/3] overflow-hidden rounded-xl border border-border bg-default transition hover:opacity-90"
-														>
-															<img
-																src={p.thumb_url}
-																alt={`现场原图 ${idx + 1}`}
-																className="size-full object-cover"
-															/>
-														</button>
-													))}
-												</div>
-											)}
-										</div>
-
-										{/* 责任人上传的整改后照片 */}
-										<div className="space-y-2">
-											<p className="text-xs font-semibold text-foreground">
-												整改后照片 ·{" "}
-												{activeIssue.rectification?.photos.length ?? 0} 张
-											</p>
-											{!activeIssue.rectification ||
-											activeIssue.rectification.photos.length === 0 ? (
-												<p className="rounded-xl border border-dashed border-border py-5 text-center text-xs text-muted">
-													责任人尚未上传整改后照片
-												</p>
-											) : (
-												<div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
-													{activeIssue.rectification.photos.map(
-														(p, idx) => (
-															<button
-																key={p.media_id}
-																type="button"
-																onClick={() =>
-																	setLightbox({
-																		images:
-																			activeIssue.rectification?.photos.map(
-																				(x, i) => ({
-																					url: x.full_url,
-																					alt: `整改后 ${i + 1}`,
-																				}),
-																			) ?? [],
-																		index: idx,
-																	})
-																}
-																className="aspect-[4/3] overflow-hidden rounded-xl border border-border bg-default transition hover:opacity-90"
-															>
-																<img
-																	src={p.thumb_url}
-																	alt={`整改后 ${idx + 1}`}
-																	className="size-full object-cover"
-																/>
-															</button>
-														),
-													)}
-												</div>
-											)}
-										</div>
-
-										{/* 整改说明 */}
-										<div className="space-y-1.5">
-											<p className="text-xs font-semibold text-foreground">
-												整改说明
-											</p>
-											<Card variant="secondary">
-												<Card.Content className="p-3 text-xs leading-relaxed text-foreground">
-													{activeIssue.rectification?.note || (
-														<span className="text-muted">
-															责任人未填写文字说明
-														</span>
-													)}
-												</Card.Content>
-											</Card>
-										</div>
-									</div>
-
-									{/* 底部复核动作条 */}
-									<div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-secondary/70 px-5 py-3">
-										<p className="text-[11px] text-muted">
-											照片合格无需操作；不合格请驳回，让责任人重新提交。
-										</p>
-										<div className="flex flex-wrap items-center gap-2">
-											<Button
-												size="sm"
-												variant="ghost"
-												onPress={() => setExportOpen(true)}
-											>
-												<FolderArchive className="size-3.5" />
-												导出整表包
-											</Button>
-											<Button
-												size="sm"
-												variant="secondary"
-												onPress={() =>
-													void handleDownloadIssuePhotos(activeIssue)
-												}
-											>
-												<Download className="size-3.5" />
-												下载本题照片（
-												{activeIssue.original_photos.length +
-													(activeIssue.rectification?.photos.length ?? 0)}
-												）
-											</Button>
-											{(activeIssue.status === "rectified" ||
-												activeIssue.status === "partial") && (
-												<Button
-													size="sm"
-													variant="danger-soft"
-													onPress={() => setRejectTarget(activeIssue)}
-												>
-													<RotateCcw className="size-3.5" />
-													驳回重改…
-												</Button>
-											)}
-										</div>
-									</div>
-								</Card>
-							)}
-						</div>
-					)}
+					<button
+						type="button"
+						onClick={() => setConfirmDelete(true)}
+						className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-st-rej-soft px-4 font-medium text-st-rej-fg hover:bg-[#f3dad3]"
+					>
+						<Trash2 className="size-4" />
+						删除表单
+					</button>
 				</div>
-			)}
+			</div>
 
-			{/* ======================================================
-			    TAB 3: 责任人管理
-			   ====================================================== */}
-			{activeTab === "assignees" && (
-				<div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 md:px-8">
-					<div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-						<Card className="overflow-hidden p-0">
-							<div className="flex items-center justify-between border-b border-border px-4 py-3">
-								<h2 className="text-sm font-semibold text-foreground">
-									已导入责任人（{assignees.length}）
-								</h2>
-								<span className="text-[11px] text-muted">
-									可随时增删或复制单人直达链接
-								</span>
-							</div>
-
-							{assignees.length === 0 ? (
-								<div className="py-12 text-center text-xs text-muted">
-									暂无责任人，请在右侧粘贴名单导入
-								</div>
-							) : (
-								<div className="divide-y divide-border">
-									{assignees.map((a) => (
-										<div
-											key={a.id}
-											className="flex items-center justify-between gap-3 px-4 py-3 text-xs"
-										>
-											<div className="flex min-w-0 items-center gap-2.5">
-												<Avatar size="sm">
-													<Avatar.Fallback>
-														{a.name.slice(0, 1)}
-													</Avatar.Fallback>
-												</Avatar>
-												<div className="min-w-0">
-													<p className="truncate font-medium text-foreground">
-														{a.name}
-													</p>
-													{a.label && (
-														<p className="truncate text-[11px] text-muted">
-															{a.label}
-														</p>
-													)}
-												</div>
-											</div>
-											<div className="flex shrink-0 items-center gap-1">
-												<Button
-													size="sm"
-													variant="ghost"
-													onPress={() =>
-														void handleCopyDirectUrl(a.id, a.name)
-													}
-												>
-													<Copy className="size-3" />
-													直达链接
-												</Button>
-												<Button
-													size="sm"
-													variant="ghost"
-													isIconOnly
-													onPress={() =>
-														void handleRemoveAssignee(a.id, a.name)
-													}
-													aria-label={`移除 ${a.name}`}
-												>
-													<Trash2 className="size-3.5 text-danger" />
-												</Button>
-											</div>
-										</div>
-									))}
-								</div>
-							)}
-						</Card>
-
-						<Card variant="secondary">
-							<Card.Header className="flex-row items-center justify-between pb-1">
-								<div className="flex items-center gap-1.5">
-									<UserPlus className="size-4" />
-									<Card.Title>批量追加责任人</Card.Title>
-								</div>
-								{pastePreview.rows.length > 0 && (
-									<Chip size="sm" variant="soft" color="success">
-										可导入 {pastePreview.readyCount} 人
-									</Chip>
-								)}
-							</Card.Header>
-							<Card.Content className="space-y-3">
-								<TextField
-									fullWidth
-									aria-label="批量粘贴追加责任人"
-									value={pasteText}
-									onChange={setPasteText}
-								>
-									<TextArea
-										rows={8}
-										placeholder={
-											"每行一位：姓名 + 空格 + 部门或工号（可选）\n例如：\n张建国 一车间\n赵敏 安环部"
-										}
-										className="bg-surface font-mono text-xs"
-									/>
-								</TextField>
-								<Button
-									fullWidth
-									variant="primary"
-									isDisabled={
-										pastePreview.readyCount === 0 || batchPaste.isPending
-									}
-									onPress={() => void handleBatchImportAssignees()}
-								>
-									{batchPaste.isPending
-										? "导入中…"
-										: pastePreview.readyCount > 0
-											? `追加导入 ${pastePreview.readyCount} 位责任人`
-											: "粘贴名单后点击导入"}
-								</Button>
-							</Card.Content>
-						</Card>
-					</div>
+			<Sheet
+				open={confirmDelete}
+				onClose={() => setConfirmDelete(false)}
+				ariaLabel="确认删除表单"
+				side="center"
+			>
+				<p className="font-serif text-xl">删除「{form.title}」？</p>
+				<p className="mt-2 leading-relaxed text-muted">
+					所有责任人、问题、整改记录与照片将被永久清除，无法恢复。
+				</p>
+				<div className="mt-6 flex justify-end gap-2">
+					<button
+						type="button"
+						onClick={() => setConfirmDelete(false)}
+						className="h-9 rounded-[10px] px-4 font-medium text-ink-2 hover:bg-ivory-2"
+					>
+						取消
+					</button>
+					<button
+						type="button"
+						onClick={() => void remove()}
+						className="h-9 rounded-[10px] bg-st-rej px-4 font-medium text-white hover:bg-st-rej-fg"
+					>
+						永久删除
+					</button>
 				</div>
-			)}
-
-			{/* ======================================================
-			    TAB 4: 设置
-			   ====================================================== */}
-			{activeTab === "settings" && (
-				<div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 md:px-8">
-					<div className="mx-auto max-w-2xl space-y-5">
-						<Card>
-							<Card.Header>
-								<Card.Title>表单配置</Card.Title>
-							</Card.Header>
-							<Card.Content className="space-y-4">
-								<TextField fullWidth value={editTitle} onChange={setEditTitle}>
-									<Label>表单标题</Label>
-									<Input />
-								</TextField>
-
-								<TextField fullWidth value={editDesc} onChange={setEditDesc}>
-									<Label>填写须知</Label>
-									<TextArea rows={3} />
-								</TextField>
-
-								<AppSelect
-									label="表单状态"
-									options={FORM_STATUS_OPTIONS}
-									value={editStatus}
-									onChange={(v) => setEditStatus(v as FormStatus)}
-								/>
-
-								<Separator />
-
-								<SwitchRow
-									title="要求责任人必填整改说明"
-									description="开启后责任人除上传整改后照片外还须填写整改文字说明"
-									isSelected={editRequireNote}
-									onChange={setEditRequireNote}
-								/>
-
-								<div className="flex justify-end pt-2">
-									<Button
-										variant="primary"
-										onPress={() => void handleSaveSettings()}
-										isDisabled={updateForm.isPending}
-									>
-										{updateForm.isPending ? "保存中…" : "保存设置"}
-									</Button>
-								</div>
-							</Card.Content>
-						</Card>
-
-						<Alert status="danger">
-							<Alert.Indicator />
-							<Alert.Content className="flex flex-row items-center justify-between gap-4">
-								<div>
-									<Alert.Title>删除表单</Alert.Title>
-									<Alert.Description>
-										永久删除本表单及其全部责任人、问题记录与照片，不可恢复。
-									</Alert.Description>
-								</div>
-								<Button
-									size="sm"
-									variant="danger-soft"
-									onPress={() => void handleDeleteForm()}
-									isDisabled={deleteForm.isPending}
-									className="shrink-0"
-								>
-									删除表单
-								</Button>
-							</Alert.Content>
-						</Alert>
-					</div>
-				</div>
-			)}
-
-			{/* 弹窗 */}
-			<ShareLinkDialog
-				open={shareOpen}
-				onClose={() => setShareOpen(false)}
-				form={form}
-				assignees={assignees}
-			/>
-
-			<ExportDialog
-				open={exportOpen}
-				onClose={() => setExportOpen(false)}
-				formId={form.id}
-				formTitle={form.title}
-				assignees={assigneeProgressList}
-				unassignedCount={unassignedCount}
-				issues={allIssues}
-				dailyFrom={dailyFrom}
-				dailyTo={dailyTo}
-			/>
-
-			<QuickAddIssueDialog
-				open={quickAddOpen}
-				onClose={() => {
-					setQuickAddOpen(false);
-					setEditingIssue(null);
-					setQuickAddDefaultAssignee(undefined);
-				}}
-				formId={form.id}
-				assignees={assignees}
-				defaultAssigneeId={quickAddDefaultAssignee}
-				editing={editingIssue}
-			/>
-
-			<RejectIssueDialog
-				onClose={() => setRejectTarget(null)}
-				formId={form.id}
-				issue={rejectTarget}
-			/>
-
-			<PhotoLightbox
-				images={lightbox?.images ?? []}
-				index={lightbox ? lightbox.index : null}
-				onChange={(idx) =>
-					setLightbox((prev) => (prev && idx !== null ? { ...prev, index: idx } : null))
-				}
-			/>
+			</Sheet>
 		</div>
 	);
 }
