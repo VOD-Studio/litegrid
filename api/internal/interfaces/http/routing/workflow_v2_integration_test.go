@@ -201,6 +201,13 @@ func TestWorkflowV2PartialUnassignedPerItemAndReports(t *testing.T) {
 	resp, body = doJSON(t, adminClient, http.MethodGet, ts.URL+"/api/v1/admin/reports/daily", nil)
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
 	var dailyResp struct {
+		EarliestIssueDate string `json:"earliest_issue_date"`
+		PeriodSummary     struct {
+			RectifiedCount      int `json:"rectified_count"`
+			PartialCount        int `json:"partial_count"`
+			RejectedCount       int `json:"rejected_count"`
+			ActiveAssigneeCount int `json:"active_assignee_count"`
+		} `json:"period_summary"`
 		Days []struct {
 			Date           string `json:"date"`
 			RectifiedCount int    `json:"rectified_count"`
@@ -211,8 +218,20 @@ func TestWorkflowV2PartialUnassignedPerItemAndReports(t *testing.T) {
 			Total     int `json:"total"`
 			Rectified int `json:"rectified"`
 		} `json:"overall"`
+		AssigneeSummaries []struct {
+			AssigneeName           string  `json:"assignee_name"`
+			TaskSharePct           float64 `json:"task_share_pct"`
+			OverallContributionPct float64 `json:"overall_contribution_pct"`
+			CompletedSharePct      float64 `json:"completed_share_pct"`
+		} `json:"assignee_summaries"`
 	}
 	require.NoError(t, json.Unmarshal(body, &dailyResp))
+	require.NotEmpty(t, dailyResp.EarliestIssueDate)
+	require.Equal(t, 1, dailyResp.PeriodSummary.RectifiedCount)
+	require.Equal(t, 1, dailyResp.PeriodSummary.PartialCount)
+	require.Equal(t, 1, dailyResp.PeriodSummary.RejectedCount)
+	require.Equal(t, 1, dailyResp.PeriodSummary.ActiveAssigneeCount)
+	require.NotEmpty(t, dailyResp.AssigneeSummaries)
 	require.Len(t, dailyResp.Days, 14)
 	lastDay := dailyResp.Days[len(dailyResp.Days)-1]
 	require.Equal(t, 1, lastDay.RectifiedCount)
@@ -224,7 +243,53 @@ func TestWorkflowV2PartialUnassignedPerItemAndReports(t *testing.T) {
 	dailyWB, err := excelize.OpenReader(bytes.NewReader(xlsxBytes))
 	require.NoError(t, err)
 	defer func() { _ = dailyWB.Close() }()
-	require.Equal(t, []string{"每日进度总览", "按表单每日进度", "按责任人每日进度"}, dailyWB.GetSheetList())
+	require.Equal(t, []string{"每日进度总览", "按责任人进度汇总", "按表单每日进度", "按责任人每日进度", "责任人×日期矩阵", "图表总览"}, dailyWB.GetSheetList())
+
+	// 6b. 单表单「仅导出未指派」筛选验证（不误导已指派责任人）
+	resp, body = doJSON(t, adminClient, http.MethodPost, ts.URL+"/api/v1/admin/forms/"+f1.ID+"/exports", map[string]any{
+		"assignee_ids":       []string{},
+		"include_unassigned": true,
+	})
+	require.Equal(t, http.StatusAccepted, resp.StatusCode, string(body))
+	var unJob struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(body, &unJob))
+	var unDownloadURL string
+	for range 40 {
+		resp, body = doJSON(t, adminClient, http.MethodGet, ts.URL+"/api/v1/admin/forms/"+f1.ID+"/exports/"+unJob.ID, nil)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		var poll struct {
+			Status      string `json:"status"`
+			DownloadURL string `json:"download_url"`
+		}
+		require.NoError(t, json.Unmarshal(body, &poll))
+		if poll.Status == "completed" {
+			unDownloadURL = poll.DownloadURL
+			break
+		}
+		require.NotEqual(t, "failed", poll.Status, string(body))
+		time.Sleep(50 * time.Millisecond)
+	}
+	require.NotEmpty(t, unDownloadURL)
+	resp, unZipBytes := doJSON(t, adminClient, http.MethodGet, ts.URL+unDownloadURL, nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	unZR, err := zip.NewReader(bytes.NewReader(unZipBytes), int64(len(unZipBytes)))
+	require.NoError(t, err)
+	for _, entry := range unZR.File {
+		if entry.Name == "汇总表.xlsx" {
+			rc, openErr := entry.Open()
+			require.NoError(t, openErr)
+			wb, wbErr := excelize.OpenReader(rc)
+			_ = rc.Close()
+			require.NoError(t, wbErr)
+			rows, _ := wb.GetRows("问题整改明细")
+			require.Len(t, rows, 3, "仅导出未指派应只包含表头 + 2 条未指派问题")
+			require.Equal(t, "未指派", rows[1][1])
+			require.Equal(t, "未指派", rows[2][1])
+			_ = wb.Close()
+		}
+	}
 
 	// 7. 跨表单全量数据 ZIP 异步导出
 	resp, body = doJSON(t, adminClient, http.MethodPost, ts.URL+"/api/v1/admin/exports", map[string]any{})
@@ -265,10 +330,10 @@ func TestWorkflowV2PartialUnassignedPerItemAndReports(t *testing.T) {
 			wb, wbErr := excelize.OpenReader(rc)
 			_ = rc.Close()
 			require.NoError(t, wbErr)
-			require.Equal(t, []string{"表单总览", "全部问题明细", "每日进度汇总", "按责任人每日进度"}, wb.GetSheetList())
+			require.Equal(t, []string{"表单总览", "按人进度汇总", "全部问题明细", "每日进度汇总", "按责任人每日进度", "责任人×日期矩阵", "图表总览"}, wb.GetSheetList())
 			rows, _ := wb.GetRows("全部问题明细")
 			require.GreaterOrEqual(t, len(rows), 13) // 表头 + 原表6条 + 副本6条
-			require.Equal(t, []string{"序号", "所属表单", "负责人", "区分标签", "状态", "问题标题", "问题内容", "整改说明", "退回原因", "整改时间", "创建时间", "原图缩略图", "整改图缩略图", "原图路径", "整改图路径"}, rows[0])
+			require.Equal(t, []string{"序号", "所属表单", "负责人", "区分标签", "状态", "问题标题", "问题内容", "整改说明", "退回原因", "整改时间", "创建时间", "原图缩略图", "整改图缩略图", "原图数", "整改图数", "原图路径", "整改图路径"}, rows[0])
 			_ = wb.Close()
 		}
 		if strings.HasPrefix(entry.Name, "photos/") && strings.HasSuffix(entry.Name, ".jpg") {

@@ -35,6 +35,8 @@ type Filter struct {
 	AssigneeIDs []uuid.UUID `json:"assignee_ids,omitempty"`
 	// IncludeUnassigned 当指定 AssigneeIDs 时是否同时包含未指派问题
 	IncludeUnassigned bool `json:"include_unassigned,omitempty"`
+	// UnassignedOnly 仅导出未指派（待认领）问题，不包含已指派责任人问题
+	UnassignedOnly bool `json:"unassigned_only,omitempty"`
 	// Statuses 可选限定问题状态列表
 	Statuses []form.IssueStatus `json:"statuses,omitempty"`
 	// From 可选每日进度汇总起始日期（YYYY-MM-DD）

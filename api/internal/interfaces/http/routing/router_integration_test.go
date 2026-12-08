@@ -431,18 +431,22 @@ func TestFullRectificationAndExportLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = wb.Close() }()
 
-	require.Equal(t, []string{"按人进度汇总", "问题整改明细", "每日进度汇总"}, wb.GetSheetList())
+	require.Equal(t, []string{"按人进度汇总", "问题整改明细", "每日进度汇总", "按责任人每日进度", "责任人×日期矩阵", "图表总览"}, wb.GetSheetList())
 	summaryRows, err := wb.GetRows("按人进度汇总")
 	require.NoError(t, err)
-	require.GreaterOrEqual(t, len(summaryRows), 4) // 表头 + 3 位责任人
+	require.GreaterOrEqual(t, len(summaryRows), 5) // 表头 + 3 位责任人 + 合计
 	require.Equal(t, "张伟", summaryRows[1][0])
 	require.Equal(t, "一车间", summaryRows[1][1])
-	require.Equal(t, "50%", summaryRows[1][7])
+	require.Equal(t, "50.0%", summaryRows[1][7])
+	require.Equal(t, "100.0%", summaryRows[1][8])
+	require.Equal(t, "50.0%", summaryRows[1][9])
+	require.Equal(t, "100.0%", summaryRows[1][10])
 
 	detailRows, err := wb.GetRows("问题整改明细")
 	require.NoError(t, err)
 	require.Len(t, detailRows, 3) // 表头 + 2 条问题
 	require.Equal(t, "完全整改", detailRows[1][3])
+	require.Equal(t, "配电箱门未锁且堆放杂物", detailRows[1][4]) // 无独立标题时自动回填
 	require.Equal(t, "已补拍清晰正面照", detailRows[1][6])
 
 	origPics, err := wb.GetPictures("问题整改明细", "K2")

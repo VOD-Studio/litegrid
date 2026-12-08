@@ -2,6 +2,7 @@ package form
 
 import (
 	"context"
+	"math"
 	"strings"
 	"time"
 
@@ -314,6 +315,14 @@ func (p Progress) State() string {
 	return "not_started"
 }
 
+// RoundPercent 计算保留 1 位小数的百分比（0.0-100.0）；分母或分子非正时返回 0。
+func RoundPercent(numerator, denominator int) float64 {
+	if denominator <= 0 || numerator <= 0 {
+		return 0
+	}
+	return math.Round(float64(numerator)*1000.0/float64(denominator)) / 10.0
+}
+
 // ComputeProgress 根据四种状态计数汇总 Progress。
 func ComputeProgress(pending, partial, rectified, rejected int) Progress {
 	return Progress{
@@ -373,14 +382,74 @@ type DailyProgressRow struct {
 	PartialCount int
 	// RectifiedCount 当日完成完全整改的问题数（去重）
 	RectifiedCount int
+	// NetRectifiedCount 当日净达标完全整改数（当前状态为 rectified 且最后提交日在当日）
+	NetRectifiedCount int
 	// RejectedCount 当日被退回的问题数（去重）
 	RejectedCount int
 	// CumulativeTotal 截至当日累计存在的问题总数
 	CumulativeTotal int
 	// CumulativeRectified 截至当日累计处于完全整改状态的问题数
 	CumulativeRectified int
-	// CompletionRate 截至当日累计完成率（0-100）
+	// RemainingCount 截至当日剩余未完全整改的问题数
+	RemainingCount int
+	// CompletionRate 截至当日累计完成率整数（0-100）
 	CompletionRate int
+	// CompletionRatePct 截至当日累计完成率百分比（0.0-100.0，保留 1 位小数）
+	CompletionRatePct float64
+}
+
+// DailyPeriodSummary 所选日期区间内跨天去重后的汇总指标。
+type DailyPeriodSummary struct {
+	// CreatedCount 区间内新增问题总数
+	CreatedCount int
+	// PartialCount 区间内提交过部分整改的去重问题数
+	PartialCount int
+	// RectifiedCount 区间内提交过完全整改的去重问题数
+	RectifiedCount int
+	// NetRectifiedCount 区间内净达标完全整改数（与累计完成增量口径一致）
+	NetRectifiedCount int
+	// RejectedCount 区间内被退回的去重问题数
+	RejectedCount int
+	// ActiveDays 区间内至少有一条新增、整改或退回动态的天数
+	ActiveDays int
+	// ActiveAssigneeCount 区间内至少提交过一次整改的责任人数
+	ActiveAssigneeCount int
+}
+
+// AssigneeReportRow 单名责任人（或未指派桶）在报表范围内的实时进度、占总进度比例与区间活跃汇总。
+type AssigneeReportRow struct {
+	// FormID 所属表单 ID
+	FormID uuid.UUID
+	// FormTitle 所属表单标题
+	FormTitle string
+	// AssigneeID 责任人 ID；未指派汇总行为 nil
+	AssigneeID *uuid.UUID
+	// AssigneeName 责任人姓名（未指派显示「未指派」）
+	AssigneeName string
+	// AssigneeLabel 责任人区分标签
+	AssigneeLabel string
+	// Progress 该责任人当前的实时问题进度
+	Progress Progress
+	// CompletionRatePct 个人完成率（个人完全整改 ÷ 个人总题数，保留 1 位小数）
+	CompletionRatePct float64
+	// TaskSharePct 任务量占比（个人总题数 ÷ 范围总题数，保留 1 位小数）
+	TaskSharePct float64
+	// OverallContributionPct 占总进度贡献（个人完全整改 ÷ 范围总题数，全员之和等于总完成率）
+	OverallContributionPct float64
+	// CompletedSharePct 占已完成占比（个人完全整改 ÷ 范围总完全整改数，全员之和为 100%）
+	CompletedSharePct float64
+	// PeriodRectified 所选区间内提交完全整改的去重问题数
+	PeriodRectified int
+	// PeriodPartial 所选区间内提交部分整改的去重问题数
+	PeriodPartial int
+	// PeriodRejected 所选区间内被退回的去重问题数
+	PeriodRejected int
+	// FirstAssignedAt 名下最早问题创建时间
+	FirstAssignedAt *time.Time
+	// FirstSubmittedAt 名下最早一次整改提交时间
+	FirstSubmittedAt *time.Time
+	// LatestSubmittedAt 名下最近一次整改提交时间
+	LatestSubmittedAt *time.Time
 }
 
 // DailyFormProgressRow 单日 × 单表单的工作进度明细行。
@@ -409,6 +478,8 @@ type DailyAssigneeProgressRow struct {
 	FormID uuid.UUID
 	// FormTitle 所属表单标题
 	FormTitle string
+	// AssigneeID 责任人 ID；未指派时为 nil
+	AssigneeID *uuid.UUID
 	// AssigneeName 责任人姓名（未指派显示「未指派」）
 	AssigneeName string
 	// AssigneeLabel 责任人区分标签
@@ -427,16 +498,22 @@ type DailyProgressReport struct {
 	From string
 	// To 统计截止日期（YYYY-MM-DD）
 	To string
+	// EarliestIssueDate 范围内最早问题创建日期（YYYY-MM-DD，无问题时为空）
+	EarliestIssueDate string
 	// Overall 范围内当前实时整体进度
 	Overall Progress
 	// UnassignedCount 范围内当前未指派问题数
 	UnassignedCount int
+	// PeriodSummary 区间内跨天去重汇总指标
+	PeriodSummary DailyPeriodSummary
 	// Days 按日汇总序列（升序，覆盖 from..to 每一天）
 	Days []DailyProgressRow
 	// ByForm 按日 × 表单明细（仅包含有变更的条目）
 	ByForm []DailyFormProgressRow
 	// ByAssignee 按日 × 责任人明细（仅包含有整改/驳回变更的条目）
 	ByAssignee []DailyAssigneeProgressRow
+	// AssigneeSummaries 按责任人实时进度与占总进度比例汇总（含 0 活跃成员与未指派桶）
+	AssigneeSummaries []AssigneeReportRow
 }
 
 // SelfReportRecord 责任人自主填报单条整改项的事务持久化载体。

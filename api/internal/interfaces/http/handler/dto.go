@@ -141,14 +141,27 @@ func ToActivityEventDTO(ev form.ActivityEvent) ActivityEventDTO {
 }
 
 type DailyProgressRowDTO struct {
-	Date                string `json:"date"`
-	CreatedCount        int    `json:"created_count"`
-	PartialCount        int    `json:"partial_count"`
-	RectifiedCount      int    `json:"rectified_count"`
-	RejectedCount       int    `json:"rejected_count"`
-	CumulativeTotal     int    `json:"cumulative_total"`
-	CumulativeRectified int    `json:"cumulative_rectified"`
-	CompletionRate      int    `json:"completion_rate"`
+	Date                string  `json:"date"`
+	CreatedCount        int     `json:"created_count"`
+	PartialCount        int     `json:"partial_count"`
+	RectifiedCount      int     `json:"rectified_count"`
+	NetRectifiedCount   int     `json:"net_rectified_count"`
+	RejectedCount       int     `json:"rejected_count"`
+	CumulativeTotal     int     `json:"cumulative_total"`
+	CumulativeRectified int     `json:"cumulative_rectified"`
+	RemainingCount      int     `json:"remaining_count"`
+	CompletionRate      int     `json:"completion_rate"`
+	CompletionRatePct   float64 `json:"completion_rate_pct"`
+}
+
+type DailyPeriodSummaryDTO struct {
+	CreatedCount        int `json:"created_count"`
+	PartialCount        int `json:"partial_count"`
+	RectifiedCount      int `json:"rectified_count"`
+	NetRectifiedCount   int `json:"net_rectified_count"`
+	RejectedCount       int `json:"rejected_count"`
+	ActiveDays          int `json:"active_days"`
+	ActiveAssigneeCount int `json:"active_assignee_count"`
 }
 
 type DailyFormProgressRowDTO struct {
@@ -162,24 +175,48 @@ type DailyFormProgressRowDTO struct {
 }
 
 type DailyAssigneeProgressRowDTO struct {
-	Date           string    `json:"date"`
-	FormID         uuid.UUID `json:"form_id"`
-	FormTitle      string    `json:"form_title"`
-	AssigneeName   string    `json:"assignee_name"`
-	AssigneeLabel  string    `json:"assignee_label"`
-	PartialCount   int       `json:"partial_count"`
-	RectifiedCount int       `json:"rectified_count"`
-	RejectedCount  int       `json:"rejected_count"`
+	Date           string     `json:"date"`
+	FormID         uuid.UUID  `json:"form_id"`
+	FormTitle      string     `json:"form_title"`
+	AssigneeID     *uuid.UUID `json:"assignee_id"`
+	AssigneeName   string     `json:"assignee_name"`
+	AssigneeLabel  string     `json:"assignee_label"`
+	PartialCount   int        `json:"partial_count"`
+	RectifiedCount int        `json:"rectified_count"`
+	RejectedCount  int        `json:"rejected_count"`
+}
+
+// AssigneeReportRowDTO 责任人实时进度及占总体进度比例汇总。
+type AssigneeReportRowDTO struct {
+	FormID                 uuid.UUID   `json:"form_id"`
+	FormTitle              string      `json:"form_title"`
+	AssigneeID             *uuid.UUID  `json:"assignee_id"`
+	AssigneeName           string      `json:"assignee_name"`
+	AssigneeLabel          string      `json:"assignee_label"`
+	Progress               ProgressDTO `json:"progress"`
+	CompletionRatePct      float64     `json:"completion_rate_pct"`
+	TaskSharePct           float64     `json:"task_share_pct"`
+	OverallContributionPct float64     `json:"overall_contribution_pct"`
+	CompletedSharePct      float64     `json:"completed_share_pct"`
+	PeriodRectified        int         `json:"period_rectified"`
+	PeriodPartial          int         `json:"period_partial"`
+	PeriodRejected         int         `json:"period_rejected"`
+	FirstAssignedAt        *time.Time  `json:"first_assigned_at"`
+	FirstSubmittedAt       *time.Time  `json:"first_submitted_at"`
+	LatestSubmittedAt      *time.Time  `json:"latest_submitted_at"`
 }
 
 type DailyProgressReportDTO struct {
-	From            string                        `json:"from"`
-	To              string                        `json:"to"`
-	Overall         ProgressDTO                   `json:"overall"`
-	UnassignedCount int                           `json:"unassigned_count"`
-	Days            []DailyProgressRowDTO         `json:"days"`
-	ByForm          []DailyFormProgressRowDTO     `json:"by_form"`
-	ByAssignee      []DailyAssigneeProgressRowDTO `json:"by_assignee"`
+	From              string                        `json:"from"`
+	To                string                        `json:"to"`
+	EarliestIssueDate string                        `json:"earliest_issue_date"`
+	Overall           ProgressDTO                   `json:"overall"`
+	UnassignedCount   int                           `json:"unassigned_count"`
+	PeriodSummary     DailyPeriodSummaryDTO         `json:"period_summary"`
+	Days              []DailyProgressRowDTO         `json:"days"`
+	ByForm            []DailyFormProgressRowDTO     `json:"by_form"`
+	ByAssignee        []DailyAssigneeProgressRowDTO `json:"by_assignee"`
+	AssigneeSummaries []AssigneeReportRowDTO        `json:"assignee_summaries"`
 }
 
 func ToDailyProgressReportDTO(r *form.DailyProgressReport) DailyProgressReportDTO {
@@ -190,10 +227,13 @@ func ToDailyProgressReportDTO(r *form.DailyProgressReport) DailyProgressReportDT
 			CreatedCount:        d.CreatedCount,
 			PartialCount:        d.PartialCount,
 			RectifiedCount:      d.RectifiedCount,
+			NetRectifiedCount:   d.NetRectifiedCount,
 			RejectedCount:       d.RejectedCount,
 			CumulativeTotal:     d.CumulativeTotal,
 			CumulativeRectified: d.CumulativeRectified,
+			RemainingCount:      d.RemainingCount,
 			CompletionRate:      d.CompletionRate,
+			CompletionRatePct:   d.CompletionRatePct,
 		})
 	}
 	byForm := make([]DailyFormProgressRowDTO, 0, len(r.ByForm))
@@ -214,6 +254,7 @@ func ToDailyProgressReportDTO(r *form.DailyProgressReport) DailyProgressReportDT
 			Date:           a.Date,
 			FormID:         a.FormID,
 			FormTitle:      a.FormTitle,
+			AssigneeID:     a.AssigneeID,
 			AssigneeName:   a.AssigneeName,
 			AssigneeLabel:  a.AssigneeLabel,
 			PartialCount:   a.PartialCount,
@@ -221,14 +262,46 @@ func ToDailyProgressReportDTO(r *form.DailyProgressReport) DailyProgressReportDT
 			RejectedCount:  a.RejectedCount,
 		})
 	}
+	summaries := make([]AssigneeReportRowDTO, 0, len(r.AssigneeSummaries))
+	for _, s := range r.AssigneeSummaries {
+		summaries = append(summaries, AssigneeReportRowDTO{
+			FormID:                 s.FormID,
+			FormTitle:              s.FormTitle,
+			AssigneeID:             s.AssigneeID,
+			AssigneeName:           s.AssigneeName,
+			AssigneeLabel:          s.AssigneeLabel,
+			Progress:               ToProgressDTO(s.Progress),
+			CompletionRatePct:      s.CompletionRatePct,
+			TaskSharePct:           s.TaskSharePct,
+			OverallContributionPct: s.OverallContributionPct,
+			CompletedSharePct:      s.CompletedSharePct,
+			PeriodRectified:        s.PeriodRectified,
+			PeriodPartial:          s.PeriodPartial,
+			PeriodRejected:         s.PeriodRejected,
+			FirstAssignedAt:        s.FirstAssignedAt,
+			FirstSubmittedAt:       s.FirstSubmittedAt,
+			LatestSubmittedAt:      s.LatestSubmittedAt,
+		})
+	}
 	return DailyProgressReportDTO{
-		From:            r.From,
-		To:              r.To,
-		Overall:         ToProgressDTO(r.Overall),
-		UnassignedCount: r.UnassignedCount,
-		Days:            days,
-		ByForm:          byForm,
-		ByAssignee:      byAssignee,
+		From:              r.From,
+		To:                r.To,
+		EarliestIssueDate: r.EarliestIssueDate,
+		Overall:           ToProgressDTO(r.Overall),
+		UnassignedCount:   r.UnassignedCount,
+		PeriodSummary: DailyPeriodSummaryDTO{
+			CreatedCount:        r.PeriodSummary.CreatedCount,
+			PartialCount:        r.PeriodSummary.PartialCount,
+			RectifiedCount:      r.PeriodSummary.RectifiedCount,
+			NetRectifiedCount:   r.PeriodSummary.NetRectifiedCount,
+			RejectedCount:       r.PeriodSummary.RejectedCount,
+			ActiveDays:          r.PeriodSummary.ActiveDays,
+			ActiveAssigneeCount: r.PeriodSummary.ActiveAssigneeCount,
+		},
+		Days:              days,
+		ByForm:            byForm,
+		ByAssignee:        byAssignee,
+		AssigneeSummaries: summaries,
 	}
 }
 

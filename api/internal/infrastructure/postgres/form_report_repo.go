@@ -103,25 +103,28 @@ func (r *FormRepository) GetDailyProgressReport(
 	fromStr := fromDay.Format("2006-01-02")
 	toStr := toDay.Format("2006-01-02")
 
-	// 1. 当前实时整体进度与未指派数
+	// 1. 当前实时整体进度、未指派数与最早问题创建日
 	var overallPending, overallPartial, overallRectified, overallRejected, unassigned int
+	var earliestIssueDate string
 	overallWhere := ""
-	var overallArgs []any
+	overallArgs := []any{tzName}
 	if len(formIDs) > 0 {
-		overallWhere = "WHERE form_id = ANY($1)"
-		overallArgs = []any{formIDs}
+		overallWhere = "WHERE form_id = ANY($2)"
+		overallArgs = append(overallArgs, formIDs)
 	}
 	if err := r.pool.QueryRow(ctx, `
 		SELECT COALESCE(COUNT(*) FILTER (WHERE status = 'pending'), 0),
 		       COALESCE(COUNT(*) FILTER (WHERE status = 'partial'), 0),
 		       COALESCE(COUNT(*) FILTER (WHERE status = 'rectified'), 0),
 		       COALESCE(COUNT(*) FILTER (WHERE status = 'rejected'), 0),
-		       COALESCE(COUNT(*) FILTER (WHERE assignee_id IS NULL), 0)
+		       COALESCE(COUNT(*) FILTER (WHERE assignee_id IS NULL), 0),
+		       COALESCE(to_char(MIN((created_at AT TIME ZONE $1)::date), 'YYYY-MM-DD'), '')
 		FROM issues `+overallWhere, overallArgs...).Scan(
-		&overallPending, &overallPartial, &overallRectified, &overallRejected, &unassigned,
+		&overallPending, &overallPartial, &overallRectified, &overallRejected, &unassigned, &earliestIssueDate,
 	); err != nil {
 		return nil, shared.Internal("查询整体进度失败", err)
 	}
+	overall := form.ComputeProgress(overallPending, overallPartial, overallRectified, overallRejected)
 
 	// 2. 初始化连续日期桶
 	var dates []string
@@ -243,16 +246,52 @@ func (r *FormRepository) GetDailyProgressReport(
 	days := make([]form.DailyProgressRow, 0, len(dates))
 	runningTotal := baseTotal
 	runningRectified := baseRectified
+	var periodCreated, periodNetRectified, activeDays int
 	for _, d := range dates {
 		row := *byDate[d]
+		netRect := cumRectDelta[d]
+		row.NetRectifiedCount = netRect
 		runningTotal += row.CreatedCount
-		runningRectified += cumRectDelta[d]
+		runningRectified += netRect
 		row.CumulativeTotal = runningTotal
 		row.CumulativeRectified = runningRectified
+		row.RemainingCount = runningTotal - runningRectified
+		if row.RemainingCount < 0 {
+			row.RemainingCount = 0
+		}
 		if runningTotal > 0 {
 			row.CompletionRate = (runningRectified * 100) / runningTotal
+			row.CompletionRatePct = form.RoundPercent(runningRectified, runningTotal)
+		}
+		periodCreated += row.CreatedCount
+		periodNetRectified += netRect
+		if row.CreatedCount > 0 || row.PartialCount > 0 || row.RectifiedCount > 0 || row.RejectedCount > 0 {
+			activeDays++
 		}
 		days = append(days, row)
+	}
+
+	// 5b. 区间内跨天去重汇总（避免同一问题跨天重复提交被累加虚高）
+	periodSummary := form.DailyPeriodSummary{
+		CreatedCount:      periodCreated,
+		NetRectifiedCount: periodNetRectified,
+		ActiveDays:        activeDays,
+	}
+	if err := r.pool.QueryRow(ctx, `
+		SELECT COALESCE(COUNT(DISTINCT e.issue_id) FILTER (WHERE e.event_type = 'partial'), 0),
+		       COALESCE(COUNT(DISTINCT e.issue_id) FILTER (WHERE e.event_type = 'rectified'), 0),
+		       COALESCE(COUNT(DISTINCT e.issue_id) FILTER (WHERE e.event_type = 'rejected'), 0),
+		       COALESCE(COUNT(DISTINCT e.assignee_id) FILTER (WHERE e.event_type IN ('partial', 'rectified') AND e.assignee_id IS NOT NULL), 0)
+		FROM issue_events e
+		WHERE (e.occurred_at AT TIME ZONE $1)::date BETWEEN $2::date AND $3::date
+		  AND e.event_type IN ('partial', 'rectified', 'rejected')`+evFilter, rangeArgs...,
+	).Scan(
+		&periodSummary.PartialCount,
+		&periodSummary.RectifiedCount,
+		&periodSummary.RejectedCount,
+		&periodSummary.ActiveAssigneeCount,
+	); err != nil {
+		return nil, shared.Internal("统计区间去重汇总失败", err)
 	}
 
 	// 6. 按日 × 表单明细
@@ -293,6 +332,7 @@ func (r *FormRepository) GetDailyProgressReport(
 		SELECT to_char((e.occurred_at AT TIME ZONE $1)::date, 'YYYY-MM-DD') AS day,
 		       e.form_id,
 		       f.title,
+		       e.assignee_id,
 		       COALESCE(NULLIF(a.name, ''), '未指派') AS assignee_name,
 		       COALESCE(a.label, '') AS assignee_label,
 		       COUNT(DISTINCT e.issue_id) FILTER (WHERE e.event_type = 'partial') AS partial_cnt,
@@ -303,7 +343,7 @@ func (r *FormRepository) GetDailyProgressReport(
 		LEFT JOIN assignees a ON a.id = e.assignee_id
 		WHERE (e.occurred_at AT TIME ZONE $1)::date BETWEEN $2::date AND $3::date
 		  AND e.event_type IN ('partial', 'rectified', 'rejected')`+evFilter+`
-		GROUP BY day, e.form_id, f.title, assignee_name, assignee_label
+		GROUP BY day, e.form_id, f.title, e.assignee_id, assignee_name, assignee_label
 		ORDER BY day DESC, f.title ASC, assignee_name ASC
 	`, rangeArgs...)
 	if err != nil {
@@ -313,7 +353,7 @@ func (r *FormRepository) GetDailyProgressReport(
 	for byAssigneeRows.Next() {
 		var row form.DailyAssigneeProgressRow
 		if err := byAssigneeRows.Scan(
-			&row.Date, &row.FormID, &row.FormTitle, &row.AssigneeName, &row.AssigneeLabel,
+			&row.Date, &row.FormID, &row.FormTitle, &row.AssigneeID, &row.AssigneeName, &row.AssigneeLabel,
 			&row.PartialCount, &row.RectifiedCount, &row.RejectedCount,
 		); err != nil {
 			byAssigneeRows.Close()
@@ -323,13 +363,218 @@ func (r *FormRepository) GetDailyProgressReport(
 	}
 	byAssigneeRows.Close()
 
+	// 8. 按责任人实时进度与占总进度比例汇总（含 0 活跃成员与未指派桶）
+	assigneeSummaries, err := r.queryAssigneeReportSummaries(ctx, formIDs, rangeArgs, evFilter, overall)
+	if err != nil {
+		return nil, err
+	}
+
 	return &form.DailyProgressReport{
-		From:            fromStr,
-		To:              toStr,
-		Overall:         form.ComputeProgress(overallPending, overallPartial, overallRectified, overallRejected),
-		UnassignedCount: unassigned,
-		Days:            days,
-		ByForm:          byForm,
-		ByAssignee:      byAssignee,
+		From:              fromStr,
+		To:                toStr,
+		EarliestIssueDate: earliestIssueDate,
+		Overall:           overall,
+		UnassignedCount:   unassigned,
+		PeriodSummary:     periodSummary,
+		Days:              days,
+		ByForm:            byForm,
+		ByAssignee:        byAssignee,
+		AssigneeSummaries: assigneeSummaries,
 	}, nil
+}
+
+type assigneeSummaryKey struct {
+	formID     uuid.UUID
+	assigneeID uuid.UUID
+}
+
+type assigneeEventStats struct {
+	firstSubmittedAt *time.Time
+	periodRectified  int
+	periodPartial    int
+	periodRejected   int
+}
+
+func (r *FormRepository) queryAssigneeReportSummaries(
+	ctx context.Context,
+	formIDs []uuid.UUID,
+	rangeArgs []any,
+	evFilter string,
+	overall form.Progress,
+) ([]form.AssigneeReportRow, error) {
+	statsByKey := make(map[assigneeSummaryKey]assigneeEventStats)
+	evRows, err := r.pool.Query(ctx, `
+		SELECT e.form_id,
+		       e.assignee_id,
+		       MIN(e.occurred_at) FILTER (WHERE e.event_type IN ('partial', 'rectified')) AS first_submitted_at,
+		       COALESCE(COUNT(DISTINCT e.issue_id) FILTER (
+		           WHERE (e.occurred_at AT TIME ZONE $1)::date BETWEEN $2::date AND $3::date
+		             AND e.event_type = 'rectified'
+		       ), 0) AS period_rectified,
+		       COALESCE(COUNT(DISTINCT e.issue_id) FILTER (
+		           WHERE (e.occurred_at AT TIME ZONE $1)::date BETWEEN $2::date AND $3::date
+		             AND e.event_type = 'partial'
+		       ), 0) AS period_partial,
+		       COALESCE(COUNT(DISTINCT e.issue_id) FILTER (
+		           WHERE (e.occurred_at AT TIME ZONE $1)::date BETWEEN $2::date AND $3::date
+		             AND e.event_type = 'rejected'
+		       ), 0) AS period_rejected
+		FROM issue_events e
+		WHERE e.event_type IN ('partial', 'rectified', 'rejected')`+evFilter+`
+		GROUP BY e.form_id, e.assignee_id
+	`, rangeArgs...)
+	if err != nil {
+		return nil, shared.Internal("统计责任人区间提交活跃失败", err)
+	}
+	for evRows.Next() {
+		var fid uuid.UUID
+		var aid *uuid.UUID
+		var st assigneeEventStats
+		if err := evRows.Scan(&fid, &aid, &st.firstSubmittedAt, &st.periodRectified, &st.periodPartial, &st.periodRejected); err != nil {
+			evRows.Close()
+			return nil, shared.Internal("读取责任人区间提交活跃失败", err)
+		}
+		statsByKey[assigneeSummaryKey{formID: fid, assigneeID: assigneeBucketKey(aid)}] = st
+	}
+	evRows.Close()
+
+	var scopeArgs []any
+	assigneeWhere := ""
+	unassignedWhere := "WHERE i.assignee_id IS NULL"
+	if len(formIDs) > 0 {
+		scopeArgs = []any{formIDs}
+		assigneeWhere = "WHERE a.form_id = ANY($1)"
+		unassignedWhere = "WHERE i.assignee_id IS NULL AND i.form_id = ANY($1)"
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT f.id, f.title, a.id, a.name, a.label,
+		       COALESCE(COUNT(i.id) FILTER (WHERE i.status = 'pending'), 0) AS pending_cnt,
+		       COALESCE(COUNT(i.id) FILTER (WHERE i.status = 'partial'), 0) AS partial_cnt,
+		       COALESCE(COUNT(i.id) FILTER (WHERE i.status = 'rectified'), 0) AS rectified_cnt,
+		       COALESCE(COUNT(i.id) FILTER (WHERE i.status = 'rejected'), 0) AS rejected_cnt,
+		       MIN(i.created_at) AS first_assigned_at,
+		       MAX(rec.submitted_at) AS latest_submitted_at
+		FROM assignees a
+		JOIN forms f ON f.id = a.form_id
+		LEFT JOIN issues i ON i.assignee_id = a.id AND i.form_id = a.form_id
+		LEFT JOIN rectifications rec ON rec.issue_id = i.id
+		`+assigneeWhere+`
+		GROUP BY f.id, f.title, f.updated_at, a.id, a.name, a.label, a.sort_order, a.created_at
+		ORDER BY f.updated_at DESC, f.id ASC, a.sort_order ASC, a.created_at ASC
+	`, scopeArgs...)
+	if err != nil {
+		return nil, shared.Internal("查询责任人进度汇总失败", err)
+	}
+	defer rows.Close()
+
+	out := make([]form.AssigneeReportRow, 0)
+	for rows.Next() {
+		var fid, aid uuid.UUID
+		var fTitle, aName, aLabel string
+		var pending, partial, rectified, rejected int
+		var firstAssigned, latestSubmitted *time.Time
+		if err := rows.Scan(
+			&fid, &fTitle, &aid, &aName, &aLabel,
+			&pending, &partial, &rectified, &rejected,
+			&firstAssigned, &latestSubmitted,
+		); err != nil {
+			return nil, shared.Internal("读取责任人进度汇总失败", err)
+		}
+		aidCopy := aid
+		prog := form.ComputeProgress(pending, partial, rectified, rejected)
+		ev := statsByKey[assigneeSummaryKey{formID: fid, assigneeID: aid}]
+		firstSub := ev.firstSubmittedAt
+		if firstSub == nil {
+			firstSub = latestSubmitted
+		}
+		out = append(out, form.AssigneeReportRow{
+			FormID:                 fid,
+			FormTitle:              fTitle,
+			AssigneeID:             &aidCopy,
+			AssigneeName:           aName,
+			AssigneeLabel:          aLabel,
+			Progress:               prog,
+			CompletionRatePct:      form.RoundPercent(prog.Rectified, prog.Total),
+			TaskSharePct:           form.RoundPercent(prog.Total, overall.Total),
+			OverallContributionPct: form.RoundPercent(prog.Rectified, overall.Total),
+			CompletedSharePct:      form.RoundPercent(prog.Rectified, overall.Rectified),
+			PeriodRectified:        ev.periodRectified,
+			PeriodPartial:          ev.periodPartial,
+			PeriodRejected:         ev.periodRejected,
+			FirstAssignedAt:        firstAssigned,
+			FirstSubmittedAt:       firstSub,
+			LatestSubmittedAt:      latestSubmitted,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, shared.Internal("遍历责任人进度汇总失败", err)
+	}
+
+	// 追加各表单未指派问题桶（仅当该表单存在未指派问题时）
+	unRows, err := r.pool.Query(ctx, `
+		SELECT f.id, f.title,
+		       COALESCE(COUNT(i.id) FILTER (WHERE i.status = 'pending'), 0) AS pending_cnt,
+		       COALESCE(COUNT(i.id) FILTER (WHERE i.status = 'partial'), 0) AS partial_cnt,
+		       COALESCE(COUNT(i.id) FILTER (WHERE i.status = 'rectified'), 0) AS rectified_cnt,
+		       COALESCE(COUNT(i.id) FILTER (WHERE i.status = 'rejected'), 0) AS rejected_cnt,
+		       MIN(i.created_at) AS first_assigned_at,
+		       MAX(rec.submitted_at) AS latest_submitted_at
+		FROM issues i
+		JOIN forms f ON f.id = i.form_id
+		LEFT JOIN rectifications rec ON rec.issue_id = i.id
+		`+unassignedWhere+`
+		GROUP BY f.id, f.title, f.updated_at
+		ORDER BY f.updated_at DESC, f.id ASC
+	`, scopeArgs...)
+	if err != nil {
+		return nil, shared.Internal("查询未指派问题汇总失败", err)
+	}
+	defer unRows.Close()
+
+	for unRows.Next() {
+		var fid uuid.UUID
+		var fTitle string
+		var pending, partial, rectified, rejected int
+		var firstAssigned, latestSubmitted *time.Time
+		if err := unRows.Scan(
+			&fid, &fTitle,
+			&pending, &partial, &rectified, &rejected,
+			&firstAssigned, &latestSubmitted,
+		); err != nil {
+			return nil, shared.Internal("读取未指派问题汇总失败", err)
+		}
+		prog := form.ComputeProgress(pending, partial, rectified, rejected)
+		if prog.Total == 0 {
+			continue
+		}
+		ev := statsByKey[assigneeSummaryKey{formID: fid, assigneeID: uuid.Nil}]
+		firstSub := ev.firstSubmittedAt
+		if firstSub == nil {
+			firstSub = latestSubmitted
+		}
+		out = append(out, form.AssigneeReportRow{
+			FormID:                 fid,
+			FormTitle:              fTitle,
+			AssigneeID:             nil,
+			AssigneeName:           "未指派",
+			AssigneeLabel:          "待认领",
+			Progress:               prog,
+			CompletionRatePct:      form.RoundPercent(prog.Rectified, prog.Total),
+			TaskSharePct:           form.RoundPercent(prog.Total, overall.Total),
+			OverallContributionPct: form.RoundPercent(prog.Rectified, overall.Total),
+			CompletedSharePct:      form.RoundPercent(prog.Rectified, overall.Rectified),
+			PeriodRectified:        ev.periodRectified,
+			PeriodPartial:          ev.periodPartial,
+			PeriodRejected:         ev.periodRejected,
+			FirstAssignedAt:        firstAssigned,
+			FirstSubmittedAt:       firstSub,
+			LatestSubmittedAt:      latestSubmitted,
+		})
+	}
+	if err := unRows.Err(); err != nil {
+		return nil, shared.Internal("遍历未指派问题汇总失败", err)
+	}
+
+	return out, nil
 }
