@@ -1,23 +1,137 @@
 @import "tailwindcss";
 @import "@heroui/styles";
 
+/*
+ * Litegrid 主题（Claude 色彩体系）：只改令牌，不改 HeroUI 组件结构。
+ * - 象牙底 + 白色纸面 + 暖灰阶，层次靠色块与柔和阴影而非描边。
+ * - 唯一强调色为 Clay；主按钮用加深的 #C15F3C 保证白字对比度 ≥ 4.5。
+ * - 字段为无边框的暖色块，聚焦用内描边，避免在 overflow:hidden 容器里被裁切。
+ */
 @layer base {
-	:root {
+	:root,
+	.light,
+	.default,
+	[data-theme="light"],
+	[data-theme="default"] {
 		color-scheme: light;
+
+		--background: #faf9f5;
+		--foreground: #141413;
+		--muted: #73726c;
+
+		--surface: #ffffff;
+		--surface-foreground: #141413;
+		--surface-secondary: #f5f4ed;
+		--surface-tertiary: #f0eee6;
+		--overlay: #ffffff;
+		--overlay-foreground: #141413;
+
+		--default: #f0eee6;
+		--default-foreground: #3d3d3a;
+
+		--accent: #c15f3c;
+		--accent-foreground: #ffffff;
+		--focus: #d97757;
+		--link: #c15f3c;
+
+		--success: #6b8a47;
+		--success-foreground: #ffffff;
+		--warning: #c9a82d;
+		--warning-foreground: #141413;
+		--danger: #b5483a;
+		--danger-foreground: #ffffff;
+
+		--border: #e8e6dc;
+		--separator: #f0eee6;
+		--segment: #ffffff;
+		--segment-foreground: #141413;
+
+		--radius: 0.625rem;
+		--field-radius: 0.625rem;
+		--field-background: #f5f4ed;
+		--field-foreground: #141413;
+		--field-placeholder: #9c9a92;
+		--field-border: transparent;
+		--field-border-width: 0px;
+		--field-shadow: none;
+		--field-focus: #ffffff;
+
+		/* 阴影规范对齐 violet：只有一档环境软阴影，浮层不加描边 */
+		--shadow-soft: 0 4px 24px rgb(0 0 0 / 0.05);
+		--surface-shadow: var(--shadow-soft);
+		--overlay-shadow: var(--shadow-soft);
+		--backdrop: rgba(20, 20, 19, 0.28);
+
+		/* 业务状态色：完全整改 / 部分整改 / 驳回 / 待整改 */
+		--st-ok: #6b8a47;
+		--st-ok-soft: #eef2e6;
+		--st-ok-fg: #4f6833;
+		--st-part: #c9a82d;
+		--st-part-soft: #f7f0d6;
+		--st-part-fg: #7a6417;
+		--st-rej: #b5483a;
+		--st-rej-soft: #f8e9e5;
+		--st-rej-fg: #9a3a2e;
+		--st-pend: #b0aea5;
+		--st-pend-soft: #f0eee6;
+		--st-pend-fg: #5e5d59;
 	}
 
 	body {
 		font-family:
-			-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
-			"Segoe UI", Roboto, sans-serif;
-		background-color: #f3f4f6;
-		color: #18181b;
+			"Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+			"Microsoft YaHei", "Segoe UI", sans-serif;
+		background-color: var(--background);
+		color: var(--foreground);
 		-webkit-font-smoothing: antialiased;
 	}
 
 	th {
 		white-space: nowrap;
 	}
+
+	/* 字段聚焦统一用内描边：不会被父容器 overflow 裁切，也不改变布局尺寸 */
+	.input:focus-visible,
+	.input[data-focus-visible="true"],
+	.textarea:focus-visible,
+	.textarea[data-focus-visible="true"],
+	.input:focus,
+	.textarea:focus {
+		background-color: #ffffff;
+		box-shadow: inset 0 0 0 1.5px var(--focus);
+		outline: none;
+	}
+}
+
+@theme inline {
+	--color-ivory: #faf9f5;
+	--color-ivory-2: #f5f4ed;
+	--color-oat: #f0eee6;
+	--color-oat-2: #e8e6dc;
+	--color-clay: #d97757;
+	--color-clay-strong: #c15f3c;
+	--color-clay-deep: #a94f30;
+	--color-clay-soft: #fbeee7;
+	--color-ink: #141413;
+	--color-ink-2: #3d3d3a;
+	--color-st-ok: var(--st-ok);
+	--color-st-ok-soft: var(--st-ok-soft);
+	--color-st-ok-fg: var(--st-ok-fg);
+	--color-st-part: var(--st-part);
+	--color-st-part-soft: var(--st-part-soft);
+	--color-st-part-fg: var(--st-part-fg);
+	--color-st-rej: var(--st-rej);
+	--color-st-rej-soft: var(--st-rej-soft);
+	--color-st-rej-fg: var(--st-rej-fg);
+	--color-st-pend: var(--st-pend);
+	--color-st-pend-soft: var(--st-pend-soft);
+	--color-st-pend-fg: var(--st-pend-fg);
+	--font-serif: "Noto Serif SC", "Source Serif 4", Georgia, serif;
+	--font-num: "Source Serif 4", Georgia, serif;
+	--font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+	--shadow-soft: 0 4px 24px rgb(0 0 0 / 0.05);
+	--ease-spring: cubic-bezier(0.3, 1.25, 0.4, 1);
+	--ease-out-soft: cubic-bezier(0.2, 1, 0.25, 1);
 }
 
 /* HeroUI v3 中文 CJK 排版修正：
@@ -50,7 +164,245 @@
 	}
 }
 
-/* 后台双栏侧栏（参照 violet 深色图标轨 + 浅灰分区面板 + 白色圆角工作区） */
+@layer utilities {
+	/** 数字统一用衬线等宽数字，位数变化时不抖动 */
+	.num {
+		font-family: var(--font-num);
+		font-variant-numeric: tabular-nums lining-nums;
+	}
+}
+
+/* ===== 动效：入场、弹出与抽屉 ===== */
+@keyframes lg-rise {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+}
+
+@keyframes lg-pop {
+	from {
+		opacity: 0;
+		transform: scale(0.6);
+	}
+}
+
+@keyframes lg-menu-in {
+	from {
+		opacity: 0;
+		transform: scale(0.95) translateY(-4px);
+	}
+}
+
+@keyframes lg-shake {
+	20% {
+		transform: translateX(-6px);
+	}
+	40% {
+		transform: translateX(6px);
+	}
+	60% {
+		transform: translateX(-4px);
+	}
+	80% {
+		transform: translateX(2px);
+	}
+}
+
+@keyframes lg-flash {
+	0% {
+		opacity: 0.9;
+	}
+	100% {
+		opacity: 0;
+	}
+}
+
+@keyframes lg-draw {
+	to {
+		stroke-dashoffset: 0;
+	}
+}
+
+.lg-rise {
+	animation: lg-rise 0.42s var(--ease-out-soft) both;
+	animation-delay: calc(var(--i, 0) * 32ms);
+}
+
+.lg-pop {
+	animation: lg-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+.lg-menu-in {
+	animation: lg-menu-in 0.2s cubic-bezier(0.2, 1.1, 0.3, 1) both;
+	transform-origin: top right;
+}
+
+.lg-shake {
+	animation: lg-shake 0.42s;
+}
+
+/** 可折叠区：grid 行高过渡，展开时允许溢出（菜单/聚焦环不被裁切） */
+.lg-collapse {
+	display: grid;
+	grid-template-rows: 1fr;
+	transition: grid-template-rows 0.36s cubic-bezier(0.3, 1, 0.3, 1);
+}
+
+.lg-collapse[data-open="false"] {
+	grid-template-rows: 0fr;
+}
+
+.lg-collapse > * {
+	min-height: 0;
+}
+
+.lg-collapse[data-open="false"] > * {
+	overflow: hidden;
+}
+
+/* ===== 浮层：遮罩与抽屉（动效令牌对齐 violet） ===== */
+@keyframes lg-fade-in {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes lg-fade-out {
+	to {
+		opacity: 0;
+	}
+}
+
+@keyframes lg-sheet-right-in {
+	from {
+		transform: translateX(calc(100% + 24px));
+	}
+}
+
+@keyframes lg-sheet-right-out {
+	to {
+		transform: translateX(calc(100% + 24px));
+	}
+}
+
+@keyframes lg-sheet-bottom-in {
+	from {
+		transform: translateY(100%);
+	}
+}
+
+@keyframes lg-sheet-bottom-out {
+	to {
+		transform: translateY(100%);
+	}
+}
+
+@keyframes lg-dialog-in {
+	from {
+		opacity: 0;
+		transform: translate(-50%, -46%) scale(0.96);
+	}
+}
+
+@keyframes lg-dialog-out {
+	to {
+		opacity: 0;
+		transform: translate(-50%, -48%) scale(0.98);
+	}
+}
+
+.lg-overlay[data-entering] {
+	animation: lg-fade-in 0.32s ease-out;
+}
+
+.lg-overlay[data-exiting] {
+	animation: lg-fade-out 0.22s ease-in forwards;
+}
+
+.lg-sheet[data-side="right"][data-entering] {
+	animation: lg-sheet-right-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lg-sheet[data-side="right"][data-exiting] {
+	animation: lg-sheet-right-out 0.22s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.lg-sheet[data-side="bottom"][data-entering] {
+	animation: lg-sheet-bottom-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lg-sheet[data-side="bottom"][data-exiting] {
+	animation: lg-sheet-bottom-out 0.22s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.lg-sheet[data-side="center"][data-entering] {
+	animation: lg-dialog-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lg-sheet[data-side="center"][data-exiting] {
+	animation: lg-dialog-out 0.18s ease-in forwards;
+}
+
+/* ===== 说明提示气泡 ===== */
+.lg-tip {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 9999px;
+	color: #9c9a92;
+	transition:
+		color 0.12s,
+		background-color 0.12s;
+}
+
+.lg-tip:hover,
+.lg-tip:focus-visible {
+	color: var(--foreground);
+	background: var(--surface-secondary);
+}
+
+.lg-tip__bubble {
+	position: absolute;
+	left: 50%;
+	bottom: calc(100% + 8px);
+	z-index: 60;
+	width: max-content;
+	max-width: 300px;
+	padding: 9px 12px;
+	border-radius: 10px;
+	background: var(--foreground);
+	color: #f5f4ed;
+	font-size: 12.5px;
+	font-weight: 400;
+	line-height: 1.65;
+	text-align: left;
+	white-space: normal;
+	box-shadow: var(--shadow-soft);
+	opacity: 0;
+	pointer-events: none;
+	transform: translate(-50%, 4px);
+	transition:
+		opacity 0.15s,
+		transform 0.2s cubic-bezier(0.2, 1.1, 0.3, 1);
+}
+
+.lg-tip[data-placement="bottom"] .lg-tip__bubble {
+	top: calc(100% + 8px);
+	bottom: auto;
+	transform: translate(-50%, -4px);
+}
+
+.lg-tip:hover .lg-tip__bubble,
+.lg-tip:focus-visible .lg-tip__bubble {
+	opacity: 1;
+	transform: translate(-50%, 0);
+}
+
+/* 旧后台图标轨（新侧栏接入后移除） */
 .lg-admin-rail {
 	background: #18181b;
 	color: rgba(255, 255, 255, 0.62);
@@ -75,4 +427,15 @@
 /* 移动端底部安全区适配 */
 .safe-bottom {
 	padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		/* biome-ignore lint/complexity/noImportantStyles: 减弱动效需要压过组件内联的动画与过渡 */
+		animation-duration: 0.01ms !important;
+		/* biome-ignore lint/complexity/noImportantStyles: 同上 */
+		transition-duration: 0.01ms !important;
+	}
 }
