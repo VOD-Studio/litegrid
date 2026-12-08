@@ -1,0 +1,54 @@
+name: Release Please
+
+# 只维护「发版 PR」（版本号 + CHANGELOG），不直接打 tag。
+# 发版 PR 合入 main 且 CI 全量验收通过后，由 release-tag.yml 打 tag 并触发 release.yml。
+#
+# 默认用 GITHUB_TOKEN；配置了 RELEASE_PLEASE_TOKEN（PAT）时优先用它。
+# GITHUB_TOKEN 创建的 PR 不会自动触发 pull_request 事件，因此在 PR 更新后
+# 显式 workflow_dispatch 一次 CI，让必需检查挂到发版 PR 的 head 提交上。
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  runner:
+    name: Pick runner
+    uses: ./.github/workflows/pick-runner.yml
+    secrets: inherit
+
+  release-please:
+    name: Maintain release PR
+    needs: runner
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 10
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          target-branch: main
+          skip-github-release: true
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      - name: Trigger CI on release PR head
+        if: steps.release.outputs.pr != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+        run: |
+          set -euo pipefail
+          gh workflow run ci.yml --ref "$HEAD_BRANCH"
+          echo "已为发版 PR 分支 ${HEAD_BRANCH} 触发 CI"
