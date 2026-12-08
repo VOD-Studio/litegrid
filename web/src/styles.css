@@ -344,6 +344,59 @@
 	animation: lg-dialog-out 0.18s ease-in forwards;
 }
 
+/* ===== 弹出菜单与气泡（React Aria Popover） ===== */
+.lg-popover {
+	min-width: 220px;
+	padding: 6px;
+	border-radius: 14px;
+	background: #ffffff;
+	box-shadow: var(--shadow-soft);
+	outline: none;
+}
+
+.lg-popover[data-entering] {
+	animation: lg-menu-in 0.18s cubic-bezier(0.2, 1.1, 0.3, 1);
+}
+
+.lg-popover[data-placement="top"][data-entering] {
+	transform-origin: bottom right;
+}
+
+.lg-popover[data-exiting] {
+	animation: lg-fade-out 0.12s ease-in forwards;
+}
+
+.lg-menu-item {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	height: 36px;
+	padding: 0 10px;
+	border-radius: 9px;
+	color: var(--color-ink-2);
+	cursor: default;
+	outline: none;
+	transition: background-color 0.1s;
+}
+
+.lg-menu-item[data-focused],
+.lg-menu-item[data-hovered] {
+	background: var(--color-ivory-2);
+	color: var(--foreground);
+}
+
+.lg-menu-item[data-danger="true"] {
+	color: var(--st-rej-fg);
+}
+
+.lg-menu-item[data-danger="true"][data-focused] {
+	background: var(--st-rej-soft);
+}
+
+.lg-menu-sep {
+	height: 6px;
+}
+
 /* ===== 说明提示气泡 ===== */
 .lg-tip {
 	position: relative;
