@@ -93,3 +93,20 @@ func TestAwaitingReview(t *testing.T) {
 	require.Error(t, form.CanConfirmReview(form.IssueStatusPending, false), "待整改的问题不应允许确认复核")
 	require.NoError(t, form.CanConfirmReview(form.IssueStatusRectified, true))
 }
+
+func TestEffectiveDueAt(t *testing.T) {
+	created := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	require.Nil(t, form.EffectiveDueAt(created, 0, nil), "不设期限时没有期限")
+
+	due := form.EffectiveDueAt(created, 7, nil)
+	require.NotNil(t, due)
+	require.Equal(t, created.AddDate(0, 0, 7), *due)
+
+	override := created.AddDate(0, 0, 10)
+	require.Equal(t, override, *form.EffectiveDueAt(created, 7, &override), "单独设置的期限优先")
+
+	require.Error(t, form.ValidateIssueDueAt(created, created.Add(-time.Hour)))
+	require.NoError(t, form.ValidateIssueDueAt(created, created.Add(time.Hour)))
+	require.Error(t, form.ValidateDueDays(366))
+	require.NoError(t, form.ValidateDueDays(0))
+}

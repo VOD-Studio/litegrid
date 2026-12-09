@@ -71,6 +71,10 @@ const (
 	MaxIssuePhotos         = 9
 	MaxRectificationPhotos = 9
 	DefaultMaxPhotos       = 6
+	// MaxDueDays 表单整改期限天数上限
+	MaxDueDays = 365
+	// DueSoonDays 「即将到期」窗口：期限落在此后若干天内的未完成问题
+	DueSoonDays = 3
 )
 
 // Form 顶层表单聚合根，持有 Share Link、生命周期状态与导出范围。
@@ -93,6 +97,8 @@ type Form struct {
 	MaxItemsPerAssignee int
 	// MaxPhotosPerField 单字段（现场照片 / 整改后照片）最多上传张数（1-9，默认 6）
 	MaxPhotosPerField int
+	// DueDays 整改期限：问题下发后多少天内完成；0 表示不设期限
+	DueDays int
 	// ShareToken 高熵随机分享令牌，可重置
 	ShareToken string
 	// PasscodeHash 可选访问口令 bcrypt 哈希；为空表示免口令
@@ -114,6 +120,14 @@ func (f *Form) EffectiveMaxPhotos() int {
 		return MaxRectificationPhotos
 	}
 	return f.MaxPhotosPerField
+}
+
+// ValidateDueDays 校验表单整改期限天数（0 表示不设期限）。
+func ValidateDueDays(days int) error {
+	if days < 0 || days > MaxDueDays {
+		return shared.Validation("整改期限须在 0 到 365 天之间")
+	}
+	return nil
 }
 
 // HasPasscode 判断该表单的分享链接是否启用了访问口令。
@@ -193,6 +207,10 @@ type Issue struct {
 	SortOrder int
 	// OriginalPhotos 问题原图列表（0-9 张）
 	OriginalPhotos []PhotoRef
+	// DueAt 生效的整改期限：单独设置的期限优先，否则为下发时间 + 表单期限天数；nil 表示不设期限
+	DueAt *time.Time
+	// DueOverridden 期限是否为单独设置（例如延期）
+	DueOverridden bool
 	// Rectification 当前整改反馈（尚未提交时为 nil）
 	Rectification *Rectification
 	// CreatedAt 创建时间
@@ -215,6 +233,26 @@ func (i *Issue) DisplayTitle() string {
 		return d
 	}
 	return "未命名问题"
+}
+
+// EffectiveDueAt 计算生效的整改期限：单独设置的期限优先，否则按表单期限天数从下发时间起算。
+func EffectiveDueAt(createdAt time.Time, dueDays int, override *time.Time) *time.Time {
+	if override != nil {
+		return override
+	}
+	if dueDays <= 0 {
+		return nil
+	}
+	due := createdAt.Add(time.Duration(dueDays) * 24 * time.Hour)
+	return &due
+}
+
+// ValidateIssueDueAt 校验单独设置的期限不早于问题下发时间。
+func ValidateIssueDueAt(createdAt, dueAt time.Time) error {
+	if !dueAt.After(createdAt) {
+		return shared.Validation("整改期限不能早于问题下发时间")
+	}
+	return nil
 }
 
 // AwaitingReview 判断问题是否处于待复核：完全或部分整改已提交、管理员尚未确认这次提交。
@@ -470,6 +508,20 @@ type AssigneeReportRow struct {
 	FirstSubmittedAt *time.Time
 	// LatestSubmittedAt 名下最近一次整改提交时间
 	LatestSubmittedAt *time.Time
+	// DueStats 名下问题的期限与时效
+	DueStats DueStats
+}
+
+// DueStats 一组问题当前的期限与时效统计（只看实时状态，不受报表日期区间影响）。
+type DueStats struct {
+	// OverdueCount 已过期限仍未完全整改的问题数
+	OverdueCount int
+	// DueSoonCount 期限在 DueSoonDays 天内、仍未完全整改的问题数
+	DueSoonCount int
+	// AvgRectifyDays 已完全整改问题从下发到最近一次提交的平均天数（保留 1 位小数）；没有已整改问题时为 nil
+	AvgRectifyDays *float64
+	// OldestOpenAt 仍未完全整改的问题里最早的下发时间；全部完成时为 nil
+	OldestOpenAt *time.Time
 }
 
 // DailyFormProgressRow 单日 × 单表单的工作进度明细行。
@@ -534,6 +586,8 @@ type DailyProgressReport struct {
 	ByAssignee []DailyAssigneeProgressRow
 	// AssigneeSummaries 按责任人实时进度与占总进度比例汇总（含 0 活跃成员与未指派桶）
 	AssigneeSummaries []AssigneeReportRow
+	// DueStats 范围内全部问题的期限与时效
+	DueStats DueStats
 }
 
 // SelfReportRecord 责任人自主填报单条整改项的事务持久化载体。
@@ -625,6 +679,8 @@ type Repository interface {
 	SetIssueReviewed(ctx context.Context, formID, issueID uuid.UUID, reviewedAt *time.Time) (*Issue, error)
 	// ListReviewQueue 列出所有收集中表单里待复核的问题，按提交时间从早到晚。
 	ListReviewQueue(ctx context.Context) ([]*Issue, error)
+	// SetIssueDueAt 写入单独设置的整改期限；dueAt 为 nil 表示恢复按表单期限天数计算。
+	SetIssueDueAt(ctx context.Context, formID, issueID uuid.UUID, dueAt *time.Time) (*Issue, error)
 	GetFormProgress(ctx context.Context, formID uuid.UUID) (Progress, error)
 	CountTodaySubmitted(ctx context.Context, formID uuid.UUID, since time.Time) (int, error)
 	ListRecentActivity(ctx context.Context, formID uuid.UUID, limit int) ([]ActivityEvent, error)

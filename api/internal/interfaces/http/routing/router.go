@@ -116,6 +116,7 @@ func NewRouter(d *Deps) chi.Router {
 					f.Post("/issues/{issueId}/reject", d.FormHandler.RejectIssue)
 					f.Post("/issues/{issueId}/review", d.FormHandler.ConfirmReview)
 					f.Delete("/issues/{issueId}/review", d.FormHandler.UndoReview)
+					f.Put("/issues/{issueId}/due", d.FormHandler.SetIssueDue)
 
 					f.Post("/media", d.FormHandler.UploadMedia)
 					f.Get("/media/{mediaId}", d.FormHandler.ServeMedia)

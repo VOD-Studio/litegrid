@@ -28,12 +28,12 @@ func (r *FormRepository) CreateForm(ctx context.Context, f *form.Form) error {
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO forms (
 			id, kind, collection_mode, title, description, status,
-			require_rectification_note, max_items_per_assignee, max_photos_per_field,
+			require_rectification_note, max_items_per_assignee, max_photos_per_field, due_days,
 			share_token, passcode_hash, created_by, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 	`, f.ID, string(f.Kind), string(f.CollectionMode), f.Title, f.Description, string(f.Status),
-		f.RequireRectificationNote, f.MaxItemsPerAssignee, f.EffectiveMaxPhotos(),
+		f.RequireRectificationNote, f.MaxItemsPerAssignee, f.EffectiveMaxPhotos(), f.DueDays,
 		f.ShareToken, f.PasscodeHash, f.CreatedBy, f.CreatedAt, f.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -57,11 +57,11 @@ func (r *FormRepository) getForm(ctx context.Context, where string, arg any) (*f
 	var kind, collectionMode, status string
 	err := r.pool.QueryRow(ctx, `
 		SELECT id, kind, collection_mode, title, description, status,
-		       require_rectification_note, max_items_per_assignee, max_photos_per_field,
+		       require_rectification_note, max_items_per_assignee, max_photos_per_field, due_days,
 		       share_token, passcode_hash, created_by, created_at, updated_at
 		FROM forms `+where, arg).Scan(
 		&f.ID, &kind, &collectionMode, &f.Title, &f.Description, &status,
-		&f.RequireRectificationNote, &f.MaxItemsPerAssignee, &f.MaxPhotosPerField,
+		&f.RequireRectificationNote, &f.MaxItemsPerAssignee, &f.MaxPhotosPerField, &f.DueDays,
 		&f.ShareToken, &f.PasscodeHash,
 		&f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
 	)
@@ -95,7 +95,7 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 
 	rows, err := r.pool.Query(ctx, `
 		SELECT f.id, f.kind, f.collection_mode, f.title, f.description, f.status,
-		       f.require_rectification_note, f.max_items_per_assignee, f.max_photos_per_field,
+		       f.require_rectification_note, f.max_items_per_assignee, f.max_photos_per_field, f.due_days,
 		       f.share_token, f.passcode_hash, f.created_by, f.created_at, f.updated_at,
 		       COALESCE(a.cnt, 0) AS assignee_count,
 		       COALESCE(i.submitted_assignee_cnt, 0) AS submitted_assignee_cnt,
@@ -140,7 +140,7 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 		var latestSubmitted *time.Time
 		if err := rows.Scan(
 			&f.ID, &kind, &collectionMode, &f.Title, &f.Description, &status,
-			&f.RequireRectificationNote, &f.MaxItemsPerAssignee, &f.MaxPhotosPerField,
+			&f.RequireRectificationNote, &f.MaxItemsPerAssignee, &f.MaxPhotosPerField, &f.DueDays,
 			&f.ShareToken, &f.PasscodeHash, &f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
 			&assigneeCount, &submittedAssigneeCount, &unassignedCount,
 			&pending, &partial, &rectified, &rejected, &latestSubmitted, &reviewCount,
@@ -168,11 +168,11 @@ func (r *FormRepository) UpdateForm(ctx context.Context, f *form.Form) error {
 		UPDATE forms
 		SET collection_mode = $2, title = $3, description = $4, status = $5,
 		    require_rectification_note = $6, max_items_per_assignee = $7, max_photos_per_field = $8,
-		    share_token = $9, passcode_hash = $10, updated_at = $11
+		    share_token = $9, passcode_hash = $10, updated_at = $11, due_days = $12
 		WHERE id = $1
 	`, f.ID, string(f.CollectionMode), f.Title, f.Description, string(f.Status),
 		f.RequireRectificationNote, f.MaxItemsPerAssignee, f.EffectiveMaxPhotos(),
-		f.ShareToken, f.PasscodeHash, f.UpdatedAt)
+		f.ShareToken, f.PasscodeHash, f.UpdatedAt, f.DueDays)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return shared.Conflict("分享令牌冲突，请重试")
@@ -207,12 +207,12 @@ func (r *FormRepository) DuplicateForm(ctx context.Context, sourceFormID uuid.UU
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO forms (
 			id, kind, collection_mode, title, description, status,
-			require_rectification_note, max_items_per_assignee, max_photos_per_field,
+			require_rectification_note, max_items_per_assignee, max_photos_per_field, due_days,
 			share_token, passcode_hash, created_by, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 	`, newForm.ID, string(newForm.Kind), string(newForm.CollectionMode), newForm.Title, newForm.Description, string(newForm.Status),
-		newForm.RequireRectificationNote, newForm.MaxItemsPerAssignee, newForm.EffectiveMaxPhotos(),
+		newForm.RequireRectificationNote, newForm.MaxItemsPerAssignee, newForm.EffectiveMaxPhotos(), newForm.DueDays,
 		newForm.ShareToken, newForm.PasscodeHash, newForm.CreatedBy, newForm.CreatedAt, newForm.UpdatedAt); err != nil {
 		return shared.Internal("创建副本表单失败", err)
 	}
@@ -696,6 +696,18 @@ func (r *FormRepository) ListReviewQueue(ctx context.Context) ([]*form.Issue, er
 		  AND rec.reviewed_at IS NULL`, nil, issueOrderSubmitted)
 }
 
+// SetIssueDueAt 写入或清空单独设置的整改期限。
+func (r *FormRepository) SetIssueDueAt(ctx context.Context, formID, issueID uuid.UUID, dueAt *time.Time) (*form.Issue, error) {
+	tag, err := r.pool.Exec(ctx, `UPDATE issues SET due_at = $3 WHERE form_id = $1 AND id = $2`, formID, issueID, dueAt)
+	if err != nil {
+		return nil, shared.Internal("更新整改期限失败", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, shared.NotFound("问题项")
+	}
+	return r.GetIssueByID(ctx, formID, issueID)
+}
+
 // SetIssueReviewed 在行锁内校验状态后写入或清空复核确认时间。
 func (r *FormRepository) SetIssueReviewed(ctx context.Context, formID, issueID uuid.UUID, reviewedAt *time.Time) (*form.Issue, error) {
 	tx, err := r.pool.Begin(ctx)
@@ -742,7 +754,7 @@ func (r *FormRepository) queryIssues(ctx context.Context, where string, args []a
 
 	rows, err := r.pool.Query(ctx, `
 		SELECT i.id, i.form_id, f.title, i.assignee_id, COALESCE(a.name, ''), COALESCE(a.label, ''),
-		       i.title, i.description, i.status, i.sort_order, i.created_at, i.updated_at,
+		       i.title, i.description, i.status, i.sort_order, i.created_at, i.updated_at, i.due_at, f.due_days,
 		       rec.issue_id, rec.note, rec.rejected_reason, rec.rejected_at, rec.submitted_at, rec.reviewed_at, rec.updated_at, rec.extra_payload
 		FROM issues i
 		JOIN forms f ON f.id = i.form_id
@@ -765,14 +777,18 @@ func (r *FormRepository) queryIssues(ctx context.Context, where string, args []a
 		var recNote, recRejectedReason *string
 		var recRejectedAt, recSubmittedAt, recReviewedAt, recUpdatedAt *time.Time
 		var recExtra []byte
+		var dueOverride *time.Time
+		var formDueDays int
 		if err := rows.Scan(
 			&iss.ID, &iss.FormID, &iss.FormTitle, &iss.AssigneeID, &iss.AssigneeName, &iss.AssigneeLabel,
-			&iss.Title, &iss.Description, &status, &iss.SortOrder, &iss.CreatedAt, &iss.UpdatedAt,
+			&iss.Title, &iss.Description, &status, &iss.SortOrder, &iss.CreatedAt, &iss.UpdatedAt, &dueOverride, &formDueDays,
 			&recIssueID, &recNote, &recRejectedReason, &recRejectedAt, &recSubmittedAt, &recReviewedAt, &recUpdatedAt, &recExtra,
 		); err != nil {
 			return nil, shared.Internal("读取问题列表失败", err)
 		}
 		iss.Status = form.IssueStatus(status)
+		iss.DueAt = form.EffectiveDueAt(iss.CreatedAt, formDueDays, dueOverride)
+		iss.DueOverridden = dueOverride != nil
 		iss.OriginalPhotos = []form.PhotoRef{}
 		if recIssueID != nil {
 			rec := &form.Rectification{

@@ -32,6 +32,10 @@ _Avoid_: Answer, reply, submission
 An Admin's confirmation of the current Rectification submission (`rectified` or `partial`), recorded on the Rectification without changing the Issue status. An Issue whose current submission is not yet confirmed is awaiting review（待复核）; resubmitting clears the confirmation, and rejecting removes it from the queue.
 _Avoid_: Approval, audit, check
 
+**Due Date（整改期限）**:
+The deadline by which an Issue should be fully rectified: a Form's due days counted from when the Issue was created, unless an Admin set a specific date for that Issue (postponement). An Issue past its due date and not yet `rectified` is overdue（超期）.
+_Avoid_: Deadline SLA, expiry, timeout
+
 **Progress（整改进度）**:
 The ratio of `rectified` Issues to total Issues for an Assignee or Form; `pending` and `rejected` Issues count as incomplete.
 _Avoid_: Completion rate, score
