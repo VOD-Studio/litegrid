@@ -11,7 +11,6 @@ import {
 	Area,
 	AreaChart,
 	Bar,
-	BarChart,
 	CartesianGrid,
 	Cell,
 	ComposedChart,
@@ -24,7 +23,7 @@ import {
 	YAxis,
 } from "recharts";
 
-/** 与全站整改状态一致的暖色体系；完成率折线用 Clay，剩余待闭环用暖灰 */
+/** 与全站整改状态一致的色系；完成率与累计推进使用钴蓝 #1F5BD8 */
 const STATUS_COLORS = {
 	rectified: "#23855a",
 	partial: "#c48a0a",
@@ -32,27 +31,26 @@ const STATUS_COLORS = {
 	pending: "#dde2e9",
 	created: "#8a93a3",
 	rate: "#1f5bd8",
-	remaining: "#5b6577",
 } as const;
 
-/** 责任人系列色：Anthropic 辅助色板（适用于数据可视化） */
+/** 责任人占比 8 色循环色板（对齐 UED Reports.dc.html） */
 const ASSIGNEE_PALETTE = [
 	"#1f5bd8",
-	"#5c8f2e",
 	"#14a3b8",
+	"#7c5cd6",
+	"#e0782e",
 	"#d6457a",
-	"#c48a0a",
-	"#14a3b8",
-	"#7c5cd6",
-	"#7c5cd6",
-	"#c9d8f5",
+	"#5c8f2e",
+	"#b8860b",
 	"#6b7a90",
 ] as const;
 
 const UNFINISHED_SLICE_COLOR = "#dde2e9";
-const INITIAL_CHART_DIM = { width: 640, height: 260 };
+const CHART_BODY_HEIGHT = 244;
+const INITIAL_CHART_DIM = { width: 640, height: CHART_BODY_HEIGHT };
+const MAX_VISIBLE_ASSIGNEES = 8;
 
-type ChartViewKey = "trend" | "cumulative" | "share" | "assignee_bar";
+type ChartViewKey = "trend" | "share" | "assignee_bar" | "cumulative";
 type ShareMetric = "overall" | "completed" | "task";
 type BarMetric = "count" | "overall_pct" | "rate_pct";
 
@@ -79,13 +77,81 @@ interface CustomTooltipProps {
 	payload?: TooltipPayloadItem[];
 }
 
-function formatAssigneeShortName(row: AssigneeReportRowDTO, includeForm: boolean): string {
-	const base = row.assignee_label
-		? `${row.assignee_name}·${row.assignee_label}`
-		: row.assignee_name || "未指派";
-	if (!includeForm || !row.form_title) return base;
-	const formShort = row.form_title.length > 6 ? `${row.form_title.slice(0, 6)}…` : row.form_title;
-	return `${base} (${formShort})`;
+interface AggregatedPerson {
+	key: string;
+	name: string;
+	label: string;
+	total: number;
+	rectified: number;
+	partial: number;
+	rejected: number;
+	pending: number;
+	ratePct: number;
+	overallPct: number;
+	completedPct: number;
+	taskPct: number;
+}
+
+/**
+ * 汇总图表使用的按责任人聚合数据：
+ * 多表单模式下按姓名+标签合并同一责任人，避免图表里出现重复人名与被截断的表单后缀。
+ */
+function aggregateAssignees(
+	rows: AssigneeReportRowDTO[],
+	overall: ProgressDTO,
+	mergeAcrossForms: boolean,
+): AggregatedPerson[] {
+	const map = new Map<
+		string,
+		{
+			key: string;
+			name: string;
+			label: string;
+			total: number;
+			rectified: number;
+			partial: number;
+			rejected: number;
+			pending: number;
+		}
+	>();
+
+	for (const r of rows) {
+		if (r.progress.total <= 0) continue;
+		const name = r.assignee_name || "未指派";
+		const label = r.assignee_label || "";
+		const key = mergeAcrossForms
+			? r.assignee_id || r.assignee_name
+				? `person:${name}\u0000${label}`
+				: "person:unassigned"
+			: `${r.form_id}:${r.assignee_id ?? "unassigned"}`;
+		const existing = map.get(key);
+		if (existing) {
+			existing.total += r.progress.total;
+			existing.rectified += r.progress.rectified;
+			existing.partial += r.progress.partial;
+			existing.rejected += r.progress.rejected;
+			existing.pending += r.progress.pending;
+		} else {
+			map.set(key, {
+				key,
+				name,
+				label,
+				total: r.progress.total,
+				rectified: r.progress.rectified,
+				partial: r.progress.partial,
+				rejected: r.progress.rejected,
+				pending: r.progress.pending,
+			});
+		}
+	}
+
+	return Array.from(map.values()).map((it) => ({
+		...it,
+		ratePct: it.total > 0 ? (it.rectified * 100) / it.total : 0,
+		overallPct: overall.total > 0 ? (it.rectified * 100) / overall.total : 0,
+		completedPct: overall.rectified > 0 ? (it.rectified * 100) / overall.rectified : 0,
+		taskPct: overall.total > 0 ? (it.total * 100) / overall.total : 0,
+	}));
 }
 
 function TrendTooltip({ active, payload }: CustomTooltipProps) {
@@ -202,78 +268,9 @@ function PieSliceTooltip({ active, payload }: CustomTooltipProps) {
 	);
 }
 
-interface AssigneeBarDatum {
-	label: string;
-	fullName: string;
-	formTitle: string;
-	total: number;
-	rectified: number;
-	partial: number;
-	rejected: number;
-	pending: number;
-	ratePct: number;
-	taskSharePct: number;
-	overallContribPct: number;
-	completedSharePct: number;
-	rectOverallPct: number;
-	partialOverallPct: number;
-	rejectedOverallPct: number;
-	pendingOverallPct: number;
-}
-
-function AssigneeBarTooltip({ active, payload }: CustomTooltipProps) {
-	if (!active || !payload || payload.length === 0) return null;
-	const d = payload[0]?.payload as AssigneeBarDatum | undefined;
-	if (!d) return null;
-	return (
-		<div className="min-w-[200px] rounded-xl bg-white/95 p-3 text-xs shadow-[var(--shadow-soft)] backdrop-blur-xs tabular-nums">
-			<p className="font-semibold text-foreground">{d.fullName}</p>
-			{d.formTitle && <p className="text-[11px] text-muted">{d.formTitle}</p>}
-			<div className="mt-2 space-y-1 border-t border-border pt-1.5">
-				<div className="flex justify-between gap-4">
-					<span className="text-st-ok-fg">完全整改</span>
-					<span className="font-medium">{d.rectified} 题</span>
-				</div>
-				<div className="flex justify-between gap-4">
-					<span className="text-st-part-fg">部分整改</span>
-					<span className="font-medium">{d.partial} 题</span>
-				</div>
-				<div className="flex justify-between gap-4">
-					<span className="text-st-rej-fg">已退回</span>
-					<span className="font-medium">{d.rejected} 题</span>
-				</div>
-				<div className="flex justify-between gap-4">
-					<span className="text-muted">待整改</span>
-					<span className="font-medium">{d.pending} 题</span>
-				</div>
-			</div>
-			<div className="mt-1.5 space-y-0.5 border-t border-border pt-1.5 text-[11px]">
-				<div className="flex justify-between gap-4">
-					<span className="text-muted">个人完成率</span>
-					<span className="font-semibold text-foreground">
-						{d.rectified}/{d.total} ({formatPercent(d.ratePct)})
-					</span>
-				</div>
-				<div className="flex justify-between gap-4">
-					<span className="text-muted">占总进度贡献</span>
-					<span className="font-semibold text-st-ok-fg">
-						{formatPercent(d.overallContribPct)}
-					</span>
-				</div>
-				<div className="flex justify-between gap-4">
-					<span className="text-muted">任务量 / 已完成占比</span>
-					<span className="text-foreground">
-						{formatPercent(d.taskSharePct)} / {formatPercent(d.completedSharePct)}
-					</span>
-				</div>
-			</div>
-		</div>
-	);
-}
-
 /**
- * 基于 Recharts 的四类进度可视化面板（对齐设计稿 .pane）：
- * 每日趋势柱线图、责任人占比环形图、责任人横向堆叠对比图与累计推进面积图。
+ * 四类进度可视化画布（对齐 UED Reports.dc.html .pane）：
+ * 四种视图固定统一高度 244px、无内部滚动条，切换不产生布局抖动。
  */
 export function DailyProgressCharts({
 	overall,
@@ -287,6 +284,7 @@ export function DailyProgressCharts({
 	const [showCreatedBar, setShowCreatedBar] = useState(false);
 	const [shareMetric, setShareMetric] = useState<ShareMetric>("overall");
 	const [barMetric, setBarMetric] = useState<BarMetric>("count");
+	const [hoveredCmpKey, setHoveredCmpKey] = useState<string | null>(null);
 
 	const trendData = useMemo(() => {
 		const filtered =
@@ -313,46 +311,53 @@ export function DailyProgressCharts({
 		[overall],
 	);
 
+	const people = useMemo(
+		() => aggregateAssignees(assigneeSummaries, overall, includeFormBreakdown),
+		[assigneeSummaries, overall, includeFormBreakdown],
+	);
+
 	const shareChartData = useMemo(() => {
 		const denom = shareMetric === "completed" ? overall.rectified : overall.total;
-		const ranked = assigneeSummaries
-			.map((row) => {
-				const value = shareMetric === "task" ? row.progress.total : row.progress.rectified;
+		const ranked = people
+			.map((p) => {
+				const value = shareMetric === "task" ? p.total : p.rectified;
 				const pct = denom > 0 ? (value * 100) / denom : 0;
 				return {
-					row,
-					name: formatAssigneeShortName(row, includeFormBreakdown),
+					key: p.key,
+					name: p.name,
 					value,
 					pct,
-					hint: `个人完成 ${row.progress.rectified}/${row.progress.total}（${formatPercent(row.completion_rate_pct)}）`,
+					hint: `个人完成 ${p.rectified}/${p.total}（${formatPercent(p.ratePct)}）`,
 				};
 			})
 			.filter((x) => x.value > 0)
 			.sort((a, b) => b.value - a.value);
 
-		const top = ranked.slice(0, 9).map((it, idx) => ({
-			name: it.name,
-			value: it.value,
-			pct: it.pct,
+		const cap =
+			ranked.length > MAX_VISIBLE_ASSIGNEES ? MAX_VISIBLE_ASSIGNEES - 1 : ranked.length;
+		const visible = ranked.slice(0, cap).map((it, idx) => ({
+			...it,
 			color: ASSIGNEE_PALETTE[idx % ASSIGNEE_PALETTE.length] as string,
-			hint: it.hint,
 		}));
 
-		if (ranked.length > 9) {
-			const restVal = ranked.slice(9).reduce((s, x) => s + x.value, 0);
-			top.push({
-				name: `其他 ${ranked.length - 9} 人`,
+		if (ranked.length > MAX_VISIBLE_ASSIGNEES) {
+			const rest = ranked.slice(cap);
+			const restVal = rest.reduce((s, x) => s + x.value, 0);
+			visible.push({
+				key: "others",
+				name: `其余 ${rest.length} 人`,
 				value: restVal,
 				pct: denom > 0 ? (restVal * 100) / denom : 0,
-				color: ASSIGNEE_PALETTE[9],
-				hint: "合并展示剩余成员",
+				color: ASSIGNEE_PALETTE[7],
+				hint: "合并展示其余责任人，完整明细见下方表格",
 			});
 		}
 
-		// 「占总进度」视图附带未完成灰区，直观呈现全盘 100% 中每人的贡献占比
+		const slices = [...visible];
 		if (shareMetric === "overall" && overall.total > overall.rectified) {
 			const unfinished = overall.total - overall.rectified;
-			top.push({
+			slices.push({
+				key: "unfinished",
 				name: "尚未完全整改",
 				value: unfinished,
 				pct: (unfinished * 100) / overall.total,
@@ -361,74 +366,83 @@ export function DailyProgressCharts({
 			});
 		}
 
-		const maxPct = Math.max(...ranked.map((x) => x.pct), 1);
-		return {
-			slices: top,
-			maxPct,
-			list: ranked.map((it, idx) => ({
-				...it,
-				color:
-					idx < 9
-						? (ASSIGNEE_PALETTE[idx % ASSIGNEE_PALETTE.length] as string)
-						: ASSIGNEE_PALETTE[9],
-			})),
-		};
-	}, [assigneeSummaries, includeFormBreakdown, overall, shareMetric]);
+		const maxPct = Math.max(...visible.map((x) => x.pct), 1);
+		return { slices, list: visible, maxPct };
+	}, [people, overall, shareMetric]);
 
-	const assigneeBarData = useMemo<AssigneeBarDatum[]>(() => {
-		const total = overall.total;
-		const rows = assigneeSummaries
-			.filter((r) => r.progress.total > 0)
-			.map((r) => {
-				const p = r.progress;
-				const fullName = r.assignee_label
-					? `${r.assignee_name}（${r.assignee_label}）`
-					: r.assignee_name || "未指派";
-				const shortName = formatAssigneeShortName(r, includeFormBreakdown);
-				const label = shortName.length > 12 ? `${shortName.slice(0, 12)}…` : shortName;
-				return {
-					label,
-					fullName,
-					formTitle: includeFormBreakdown ? r.form_title : "",
-					total: p.total,
-					rectified: p.rectified,
-					partial: p.partial,
-					rejected: p.rejected,
-					pending: p.pending,
-					ratePct: r.completion_rate_pct,
-					taskSharePct: r.task_share_pct,
-					overallContribPct: r.overall_contribution_pct,
-					completedSharePct: r.completed_share_pct,
-					rectOverallPct:
-						total > 0 ? Number(((p.rectified * 100) / total).toFixed(1)) : 0,
-					partialOverallPct:
-						total > 0 ? Number(((p.partial * 100) / total).toFixed(1)) : 0,
-					rejectedOverallPct:
-						total > 0 ? Number(((p.rejected * 100) / total).toFixed(1)) : 0,
-					pendingOverallPct:
-						total > 0 ? Number(((p.pending * 100) / total).toFixed(1)) : 0,
-				};
-			});
-
-		rows.sort((a, b) => {
+	const cmpRows = useMemo(() => {
+		const sorted = [...people].sort((a, b) => {
 			if (barMetric === "rate_pct") return b.ratePct - a.ratePct || b.rectified - a.rectified;
 			if (barMetric === "overall_pct")
-				return b.overallContribPct - a.overallContribPct || b.ratePct - a.ratePct;
+				return b.overallPct - a.overallPct || b.ratePct - a.ratePct;
 			return b.total - a.total || b.rectified - a.rectified;
 		});
-		return rows;
-	}, [assigneeSummaries, barMetric, includeFormBreakdown, overall.total]);
 
-	const barChartHeight = Math.max(220, assigneeBarData.length * 36 + 36);
+		const cap =
+			sorted.length > MAX_VISIBLE_ASSIGNEES ? MAX_VISIBLE_ASSIGNEES - 1 : sorted.length;
+		const display: AggregatedPerson[] = sorted.slice(0, cap);
+		if (sorted.length > MAX_VISIBLE_ASSIGNEES) {
+			const rest = sorted.slice(cap);
+			const total = rest.reduce((s, x) => s + x.total, 0);
+			const rectified = rest.reduce((s, x) => s + x.rectified, 0);
+			const partial = rest.reduce((s, x) => s + x.partial, 0);
+			const rejected = rest.reduce((s, x) => s + x.rejected, 0);
+			const pending = rest.reduce((s, x) => s + x.pending, 0);
+			display.push({
+				key: "others",
+				name: `其余 ${rest.length} 人`,
+				label: "",
+				total,
+				rectified,
+				partial,
+				rejected,
+				pending,
+				ratePct: total > 0 ? (rectified * 100) / total : 0,
+				overallPct: overall.total > 0 ? (rectified * 100) / overall.total : 0,
+				completedPct: overall.rectified > 0 ? (rectified * 100) / overall.rectified : 0,
+				taskPct: overall.total > 0 ? (total * 100) / overall.total : 0,
+			});
+		}
+
+		const maxCount = Math.max(...display.map((r) => r.total), 1);
+		const maxOverall = Math.max(...display.map((r) => r.overallPct), 0.1);
+
+		return display.map((p) => {
+			const scale =
+				barMetric === "count"
+					? p.total / maxCount
+					: barMetric === "overall_pct"
+						? p.overallPct / maxOverall
+						: 1;
+			const w1 = p.total > 0 ? (p.rectified / p.total) * 100 : 0;
+			const w2 = p.total > 0 ? (p.partial / p.total) * 100 : 0;
+			const w3 = p.total > 0 ? (p.rejected / p.total) * 100 : 0;
+			const w4 = Math.max(0, 100 - w1 - w2 - w3);
+			const valueText =
+				barMetric === "count"
+					? `${p.rectified} / ${p.total}`
+					: formatPercent(barMetric === "overall_pct" ? p.overallPct : p.ratePct);
+			return {
+				...p,
+				bw: Math.max(scale * 100, p.total > 0 ? 3 : 0),
+				w1,
+				w2,
+				w3,
+				w4,
+				valueText,
+			};
+		});
+	}, [people, barMetric, overall.rectified, overall.total]);
+
 	const latestRemaining =
 		trendData.length > 0
 			? trendData[trendData.length - 1].remaining
 			: Math.max(0, overall.total - overall.rectified);
 
 	return (
-		<div className="space-y-4">
-			{/* 顶栏：左侧四类图表分段切换，右侧随视图切换图例或口径 */}
-			<div className="flex flex-wrap items-center justify-between gap-3">
+		<div>
+			{/* 顶栏固定 34px 高度：左侧四类图表分段切换，右侧随视图切换图例或口径 */}
+			<div className="flex min-h-[34px] flex-wrap items-center justify-between gap-3">
 				<Segmented
 					ariaLabel="图表"
 					size="sm"
@@ -517,9 +531,10 @@ export function DailyProgressCharts({
 				)}
 			</div>
 
-			{/* 视图 1：每日趋势柱线组合图 */}
-			{chartView === "trend" && (
-				<div className="h-60 w-full min-w-0">
+			{/* 固定高度 244px 画布：四个视图统一占位，切换无任何高度抖动 */}
+			<div className="mt-4 h-[244px] w-full min-w-0">
+				{/* 视图 1：每日趋势柱线组合图 */}
+				{chartView === "trend" && (
 					<ResponsiveContainer
 						width="100%"
 						height="100%"
@@ -608,276 +623,239 @@ export function DailyProgressCharts({
 							/>
 						</ComposedChart>
 					</ResponsiveContainer>
-				</div>
-			)}
+				)}
 
-			{/* 视图 2：责任人占比环形图 + 双列条形图例 */}
-			{chartView === "share" &&
-				(shareChartData.slices.length === 0 ? (
-					<div className="py-16 text-center text-xs text-muted">
-						当前口径下暂无可展示的占比数据
-					</div>
-				) : (
-					<div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:pl-4">
-						<div className="relative mx-auto size-[200px] shrink-0">
-							<ResponsiveContainer
-								width="100%"
-								height="100%"
-								minWidth={0}
-								initialDimension={{ width: 200, height: 200 }}
-							>
-								<PieChart>
-									<Pie
-										data={shareChartData.slices}
-										dataKey="value"
-										nameKey="name"
-										cx="50%"
-										cy="50%"
-										innerRadius={64}
-										outerRadius={90}
-										paddingAngle={shareChartData.slices.length > 1 ? 1.5 : 0}
-										strokeWidth={0}
-									>
-										{shareChartData.slices.map((s) => (
-											<Cell key={s.name} fill={s.color} />
-										))}
-									</Pie>
-									<Tooltip content={<PieSliceTooltip />} />
-								</PieChart>
-							</ResponsiveContainer>
-							<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center tabular-nums">
-								<span className="num text-2xl font-semibold text-foreground">
-									{shareMetric === "overall"
-										? formatPercent(overallRatePct)
-										: shareMetric === "completed"
-											? `${overall.rectified}`
-											: `${overall.total}`}
-								</span>
-								<span className="mt-0.5 text-xs text-muted">
-									{shareMetric === "overall"
-										? "整体完成率"
-										: shareMetric === "completed"
-											? "已完成题"
-											: "全部题"}
-								</span>
-							</div>
+				{/* 视图 2：责任人占比环形图 + 双列条形图例（无滚动条） */}
+				{chartView === "share" &&
+					(shareChartData.slices.length === 0 ? (
+						<div className="flex h-full items-center justify-center text-xs text-muted">
+							当前口径下暂无可展示的占比数据
 						</div>
-
-						<div className="grid max-h-[210px] grid-cols-1 gap-x-10 gap-y-3 overflow-y-auto pr-1 sm:grid-cols-2">
-							{shareChartData.list.map((it) => (
-								<div
-									key={`${it.row.form_id}-${it.row.assignee_id ?? "unassigned"}`}
-									className="flex items-center gap-2.5 text-[13.5px]"
+					) : (
+						<div className="grid h-full grid-cols-1 items-center gap-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:pl-4">
+							<div className="relative mx-auto size-[200px] shrink-0">
+								<ResponsiveContainer
+									width="100%"
+									height="100%"
+									minWidth={0}
+									initialDimension={{ width: 200, height: 200 }}
 								>
-									<span
-										className="size-2.5 shrink-0 rounded-[3px]"
-										style={{ backgroundColor: it.color }}
-									/>
-									<span className="w-20 shrink-0 truncate text-foreground">
-										{it.name}
+									<PieChart>
+										<Pie
+											data={shareChartData.slices}
+											dataKey="value"
+											nameKey="name"
+											cx="50%"
+											cy="50%"
+											innerRadius={64}
+											outerRadius={90}
+											paddingAngle={
+												shareChartData.slices.length > 1 ? 1.5 : 0
+											}
+											strokeWidth={0}
+										>
+											{shareChartData.slices.map((s) => (
+												<Cell key={s.key} fill={s.color} />
+											))}
+										</Pie>
+										<Tooltip content={<PieSliceTooltip />} />
+									</PieChart>
+								</ResponsiveContainer>
+								<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center tabular-nums">
+									<span className="num text-2xl font-semibold text-foreground">
+										{shareMetric === "overall"
+											? formatPercent(overallRatePct)
+											: shareMetric === "completed"
+												? `${overall.rectified}`
+												: `${overall.total}`}
 									</span>
-									<span className="flex h-2.5 flex-1 overflow-hidden rounded-[5px] bg-mist">
-										<span
-											className="h-full rounded-[5px] transition-[width] duration-500"
-											style={{
-												width: `${Math.max(4, (it.pct / shareChartData.maxPct) * 100)}%`,
-												backgroundColor: it.color,
-											}}
-										/>
-									</span>
-									<span className="num w-14 shrink-0 text-right text-foreground">
-										{formatPercent(it.pct)}
+									<span className="mt-0.5 text-xs text-muted">
+										{shareMetric === "overall"
+											? "整体完成率"
+											: shareMetric === "completed"
+												? "已完成题"
+												: "全部题"}
 									</span>
 								</div>
-							))}
-						</div>
-					</div>
-				))}
+							</div>
 
-			{/* 视图 3：责任人对比横向堆叠条形图 */}
-			{chartView === "assignee_bar" &&
-				(assigneeBarData.length === 0 ? (
-					<div className="py-16 text-center text-xs text-muted">
-						暂无已分配问题的责任人数据
-					</div>
-				) : (
-					<div className="max-h-[420px] overflow-y-auto pr-1">
-						<div style={{ height: `${barChartHeight}px` }} className="w-full min-w-0">
-							<ResponsiveContainer
-								width="100%"
-								height="100%"
-								minWidth={0}
-								initialDimension={{ width: 640, height: barChartHeight }}
-							>
-								<BarChart
-									data={assigneeBarData}
-									layout="vertical"
-									margin={{ top: 4, right: 20, left: 8, bottom: 4 }}
-								>
-									<CartesianGrid
-										strokeDasharray="3 3"
-										horizontal={false}
-										stroke="#dde2e9"
-									/>
-									<XAxis
-										type="number"
-										allowDecimals={barMetric !== "count"}
-										domain={barMetric === "rate_pct" ? [0, 100] : [0, "auto"]}
-										unit={barMetric === "count" ? "" : "%"}
-										tick={{ fontSize: 11, fill: "#5b6577" }}
-										tickLine={false}
-										axisLine={{ stroke: "#dde2e9" }}
-									/>
-									<YAxis
-										type="category"
-										dataKey="label"
-										width={108}
-										tick={{ fontSize: 12, fill: "#0f1b2d" }}
-										tickLine={false}
-										axisLine={false}
-									/>
-									<Tooltip content={<AssigneeBarTooltip />} />
-									{barMetric === "rate_pct" ? (
-										<Bar
-											dataKey="ratePct"
-											name="个人完成率"
-											fill={STATUS_COLORS.rectified}
-											barSize={16}
-											radius={[0, 4, 4, 0]}
-											background={{ fill: "#dde2e9", radius: 4 }}
+							<div className="grid grid-cols-1 gap-x-10 gap-y-3 sm:grid-cols-2">
+								{shareChartData.list.map((it) => (
+									<div
+										key={it.key}
+										title={it.hint}
+										className="flex items-center gap-2.5 text-[13.5px]"
+									>
+										<span
+											className="size-2.5 shrink-0 rounded-[3px]"
+											style={{ backgroundColor: it.color }}
 										/>
-									) : barMetric === "overall_pct" ? (
-										<>
-											<Bar
-												dataKey="rectOverallPct"
-												name="完全整改占总%"
-												stackId="p"
-												fill={STATUS_COLORS.rectified}
-												barSize={16}
+										<span className="w-20 shrink-0 truncate text-foreground">
+											{it.name}
+										</span>
+										<span className="flex h-2.5 flex-1 overflow-hidden rounded-[5px] bg-mist">
+											<span
+												className="h-full rounded-[5px] transition-[width] duration-500 ease-out"
+												style={{
+													width: `${Math.max(4, (it.pct / shareChartData.maxPct) * 100)}%`,
+													backgroundColor: it.color,
+												}}
 											/>
-											<Bar
-												dataKey="partialOverallPct"
-												name="部分整改占总%"
-												stackId="p"
-												fill={STATUS_COLORS.partial}
-												barSize={16}
-											/>
-											<Bar
-												dataKey="rejectedOverallPct"
-												name="退回占总%"
-												stackId="p"
-												fill={STATUS_COLORS.rejected}
-												barSize={16}
-											/>
-											<Bar
-												dataKey="pendingOverallPct"
-												name="待整改占总%"
-												stackId="p"
-												fill={STATUS_COLORS.pending}
-												barSize={16}
-												radius={[0, 4, 4, 0]}
-											/>
-										</>
-									) : (
-										<>
-											<Bar
-												dataKey="rectified"
-												name="完全整改"
-												stackId="c"
-												fill={STATUS_COLORS.rectified}
-												barSize={16}
-											/>
-											<Bar
-												dataKey="partial"
-												name="部分整改"
-												stackId="c"
-												fill={STATUS_COLORS.partial}
-												barSize={16}
-											/>
-											<Bar
-												dataKey="rejected"
-												name="已退回"
-												stackId="c"
-												fill={STATUS_COLORS.rejected}
-												barSize={16}
-											/>
-											<Bar
-												dataKey="pending"
-												name="待整改"
-												stackId="c"
-												fill={STATUS_COLORS.pending}
-												barSize={16}
-												radius={[0, 4, 4, 0]}
-											/>
-										</>
-									)}
-								</BarChart>
-							</ResponsiveContainer>
+										</span>
+										<span className="num w-14 shrink-0 text-right text-foreground">
+											{formatPercent(it.pct)}
+										</span>
+									</div>
+								))}
+							</div>
+						</div>
+					))}
+
+				{/* 视图 3：责任人对比横向堆叠条（对齐设计稿 Reports.dc.html，无坐标轴与滚动条） */}
+				{chartView === "assignee_bar" &&
+					(cmpRows.length === 0 ? (
+						<div className="flex h-full items-center justify-center text-xs text-muted">
+							暂无已分配问题的责任人数据
+						</div>
+					) : (
+						<div
+							className={
+								cmpRows.length >= 6
+									? "flex h-full flex-col justify-between py-0.5"
+									: "flex h-full flex-col justify-center gap-4"
+							}
+						>
+							{cmpRows.map((r) => {
+								const dimmed = hoveredCmpKey !== null && hoveredCmpKey !== r.key;
+								const detailHint = `${r.name}${r.label ? `（${r.label}）` : ""}：完全 ${r.rectified} · 部分 ${r.partial} · 退回 ${r.rejected} · 待改 ${r.pending}（个人完成率 ${formatPercent(r.ratePct)} · 占总进度 ${formatPercent(r.overallPct)}）`;
+								return (
+									<div
+										key={r.key}
+										title={detailHint}
+										onMouseEnter={() => setHoveredCmpKey(r.key)}
+										onMouseLeave={() => setHoveredCmpKey(null)}
+										className="grid grid-cols-[92px_minmax(0,1fr)_72px] items-center gap-x-3.5 text-[13px] transition-opacity duration-150"
+										style={{ opacity: dimmed ? 0.45 : 1 }}
+									>
+										<span className="truncate text-foreground">{r.name}</span>
+										<div className="min-w-0">
+											<span
+												className="flex h-4 overflow-hidden rounded-[4px] transition-[width] duration-500 ease-out"
+												style={{ width: `${r.bw}%` }}
+											>
+												{r.w1 > 0 && (
+													<i
+														className="block h-full"
+														style={{
+															width: `${r.w1}%`,
+															backgroundColor:
+																STATUS_COLORS.rectified,
+														}}
+													/>
+												)}
+												{r.w2 > 0 && (
+													<i
+														className="block h-full"
+														style={{
+															width: `${r.w2}%`,
+															backgroundColor: STATUS_COLORS.partial,
+														}}
+													/>
+												)}
+												{r.w3 > 0 && (
+													<i
+														className="block h-full"
+														style={{
+															width: `${r.w3}%`,
+															backgroundColor: STATUS_COLORS.rejected,
+														}}
+													/>
+												)}
+												{r.w4 > 0 && (
+													<i
+														className="block h-full"
+														style={{
+															width: `${r.w4}%`,
+															backgroundColor: STATUS_COLORS.pending,
+														}}
+													/>
+												)}
+											</span>
+										</div>
+										<span className="num text-right text-foreground">
+											{r.valueText}
+										</span>
+									</div>
+								);
+							})}
+						</div>
+					))}
+
+				{/* 视图 4：累计推进面积图 */}
+				{chartView === "cumulative" && (
+					<div className="relative h-full w-full min-w-0">
+						<ResponsiveContainer
+							width="100%"
+							height="100%"
+							minWidth={0}
+							initialDimension={INITIAL_CHART_DIM}
+						>
+							<AreaChart
+								data={trendData}
+								margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
+							>
+								<defs>
+									<linearGradient id="lgCumRectGrad" x1="0" y1="0" x2="0" y2="1">
+										<stop offset="5%" stopColor="#1f5bd8" stopOpacity={0.22} />
+										<stop offset="95%" stopColor="#1f5bd8" stopOpacity={0.03} />
+									</linearGradient>
+								</defs>
+								<CartesianGrid
+									strokeDasharray="3 3"
+									vertical={false}
+									stroke="#dde2e9"
+								/>
+								<XAxis
+									dataKey="shortDate"
+									tick={{ fontSize: 11, fill: "#5b6577" }}
+									tickLine={false}
+									axisLine={{ stroke: "#dde2e9" }}
+								/>
+								<YAxis
+									allowDecimals={false}
+									tick={{ fontSize: 11, fill: "#5b6577" }}
+									tickLine={false}
+									axisLine={false}
+								/>
+								<Tooltip content={<CumulativeTooltip />} />
+								<Area
+									type="monotone"
+									dataKey="cumulative_total"
+									name="累计问题总数"
+									stroke="#b8c0cc"
+									fill="#eef1f5"
+									fillOpacity={0.9}
+									strokeWidth={1.6}
+								/>
+								<Area
+									type="monotone"
+									dataKey="cumulative_rectified"
+									name="累计完全整改"
+									stroke="#1f5bd8"
+									fill="url(#lgCumRectGrad)"
+									strokeWidth={2.4}
+								/>
+							</AreaChart>
+						</ResponsiveContainer>
+						<div className="pointer-events-none absolute top-2 right-3 rounded-lg bg-paper/90 px-2 py-0.5 text-[12.5px] text-ink-2">
+							剩余待闭环{" "}
+							<b className="num text-base font-semibold text-foreground">
+								{latestRemaining}
+							</b>
 						</div>
 					</div>
-				))}
-
-			{/* 视图 4：累计推进面积图 */}
-			{chartView === "cumulative" && (
-				<div className="relative h-60 w-full min-w-0">
-					<ResponsiveContainer
-						width="100%"
-						height="100%"
-						minWidth={0}
-						initialDimension={INITIAL_CHART_DIM}
-					>
-						<AreaChart
-							data={trendData}
-							margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
-						>
-							<defs>
-								<linearGradient id="litegridRectFill" x1="0" y1="0" x2="0" y2="1">
-									<stop offset="5%" stopColor="#1f5bd8" stopOpacity={0.22} />
-									<stop offset="95%" stopColor="#1f5bd8" stopOpacity={0.02} />
-								</linearGradient>
-							</defs>
-							<CartesianGrid
-								strokeDasharray="3 3"
-								vertical={false}
-								stroke="#dde2e9"
-							/>
-							<XAxis
-								dataKey="shortDate"
-								tick={{ fontSize: 11, fill: "#5b6577" }}
-								tickLine={false}
-								axisLine={{ stroke: "#dde2e9" }}
-							/>
-							<YAxis
-								allowDecimals={false}
-								tick={{ fontSize: 11, fill: "#5b6577" }}
-								tickLine={false}
-								axisLine={false}
-							/>
-							<Tooltip content={<CumulativeTooltip />} />
-							<Area
-								type="monotone"
-								dataKey="cumulative_total"
-								name="累计问题总数"
-								stroke="#b8c0cc"
-								strokeWidth={1.6}
-								fill="#eef1f5"
-								fillOpacity={0.85}
-							/>
-							<Area
-								type="monotone"
-								dataKey="cumulative_rectified"
-								name="累计完全整改"
-								stroke="#1f5bd8"
-								strokeWidth={2.4}
-								fill="url(#litegridRectFill)"
-							/>
-						</AreaChart>
-					</ResponsiveContainer>
-					<div className="pointer-events-none absolute top-2 right-3 rounded-lg bg-paper/90 px-2 py-0.5 text-[12.5px] text-ink-2">
-						剩余待闭环 <b className="num text-base font-semibold">{latestRemaining}</b>
-					</div>
-				</div>
-			)}
+				)}
+			</div>
 		</div>
 	);
 }

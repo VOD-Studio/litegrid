@@ -283,9 +283,13 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 			(screen.getByRole("switch", { name: "只看活跃日" }) as HTMLInputElement).checked,
 		).toBe(true);
 
-		// 切换到责任人占比图与矩阵表
+		// 切换到责任人占比图与责任人对比图（均无滚动条、对齐设计稿横向堆叠条）
 		fireEvent.click(screen.getByRole("tab", { name: "责任人占比" }));
 		expect(screen.getByRole("tablist", { name: "占比口径" })).toBeTruthy();
+
+		fireEvent.click(screen.getByRole("tab", { name: "责任人对比" }));
+		expect(screen.getByRole("tablist", { name: "对比口径" })).toBeTruthy();
+		expect(screen.getByText("7 / 9")).toBeTruthy();
 
 		fireEvent.click(screen.getByRole("tab", { name: /责任人×日期/ }));
 		expect(screen.getByText("当日合计")).toBeTruthy();
