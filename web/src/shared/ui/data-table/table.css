@@ -111,16 +111,6 @@
 		font-weight: 600;
 	}
 
-	.v-table__footer > .v-table__row > :first-child {
-		border-start-start-radius: 10px;
-		border-end-start-radius: 10px;
-	}
-
-	.v-table__footer > .v-table__row > :last-child {
-		border-start-end-radius: 10px;
-		border-end-end-radius: 10px;
-	}
-
 	.v-table__caption {
 		margin-block-start: 1rem;
 		color: var(--muted);
@@ -412,6 +402,10 @@
 
 	.v-table__expanded[data-open] > .v-table__cell {
 		border-block-end: 1px solid var(--v-table-rule-soft);
+	}
+
+	.v-table:has(> .v-table__footer) > .v-table__body > .v-table__row:last-child > .v-table__cell {
+		border-block-end-color: transparent;
 	}
 
 	.v-table__collapse {
