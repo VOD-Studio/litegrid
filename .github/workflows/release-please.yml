@@ -47,8 +47,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          HEAD_BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+          # 不在表达式里 fromJSON：没有发版 PR 时 outputs.pr 为空，env 先于 if 求值会直接报模板错误
+          RELEASE_PR: ${{ steps.release.outputs.pr }}
         run: |
           set -euo pipefail
+          HEAD_BRANCH=$(jq -r '.headBranchName' <<<"$RELEASE_PR")
           gh workflow run ci.yml --ref "$HEAD_BRANCH"
           echo "已为发版 PR 分支 ${HEAD_BRANCH} 触发 CI"
