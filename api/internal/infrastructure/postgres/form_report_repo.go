@@ -83,6 +83,18 @@ func (r *FormRepository) ListRecentActivity(ctx context.Context, formID uuid.UUI
 }
 
 // GetDailyProgressReport 按自然日聚合单表单或跨表单的每日完成进度报表。
+// effectiveDueSQL 生效期限：单独设置的期限优先，否则下发时间 + 表单期限天数；不设期限时为 NULL。
+// 依赖别名 i（issues）与 f（forms）。
+const effectiveDueSQL = `COALESCE(i.due_at, CASE WHEN f.due_days > 0 THEN i.created_at + make_interval(days => f.due_days) END)`
+
+// dueStatsSQL 期限与时效聚合列（依赖别名 i、f、rec），按实时状态统计，不受报表日期区间影响。
+var dueStatsSQL = fmt.Sprintf(`
+		       COALESCE(COUNT(i.id) FILTER (WHERE i.status <> 'rectified' AND %[1]s < NOW()), 0) AS overdue_cnt,
+		       COALESCE(COUNT(i.id) FILTER (WHERE i.status <> 'rectified' AND %[1]s >= NOW() AND %[1]s < NOW() + make_interval(days => %[2]d)), 0) AS due_soon_cnt,
+		       ROUND((AVG(EXTRACT(EPOCH FROM (rec.submitted_at - i.created_at)) / 86400.0)
+		             FILTER (WHERE i.status = 'rectified' AND rec.submitted_at IS NOT NULL))::numeric, 1)::float8 AS avg_rectify_days,
+		       MIN(i.created_at) FILTER (WHERE i.status <> 'rectified') AS oldest_open_at`, effectiveDueSQL, form.DueSoonDays)
+
 func (r *FormRepository) GetDailyProgressReport(
 	ctx context.Context,
 	formIDs []uuid.UUID,
@@ -106,21 +118,26 @@ func (r *FormRepository) GetDailyProgressReport(
 	// 1. 当前实时整体进度、未指派数与最早问题创建日
 	var overallPending, overallPartial, overallRectified, overallRejected, unassigned int
 	var earliestIssueDate string
+	var overallDue form.DueStats
 	overallWhere := ""
 	overallArgs := []any{tzName}
 	if len(formIDs) > 0 {
-		overallWhere = "WHERE form_id = ANY($2)"
+		overallWhere = "WHERE i.form_id = ANY($2)"
 		overallArgs = append(overallArgs, formIDs)
 	}
 	if err := r.pool.QueryRow(ctx, `
-		SELECT COALESCE(COUNT(*) FILTER (WHERE status = 'pending'), 0),
-		       COALESCE(COUNT(*) FILTER (WHERE status = 'partial'), 0),
-		       COALESCE(COUNT(*) FILTER (WHERE status = 'rectified'), 0),
-		       COALESCE(COUNT(*) FILTER (WHERE status = 'rejected'), 0),
-		       COALESCE(COUNT(*) FILTER (WHERE assignee_id IS NULL), 0),
-		       COALESCE(to_char(MIN((created_at AT TIME ZONE $1)::date), 'YYYY-MM-DD'), '')
-		FROM issues `+overallWhere, overallArgs...).Scan(
+		SELECT COALESCE(COUNT(*) FILTER (WHERE i.status = 'pending'), 0),
+		       COALESCE(COUNT(*) FILTER (WHERE i.status = 'partial'), 0),
+		       COALESCE(COUNT(*) FILTER (WHERE i.status = 'rectified'), 0),
+		       COALESCE(COUNT(*) FILTER (WHERE i.status = 'rejected'), 0),
+		       COALESCE(COUNT(*) FILTER (WHERE i.assignee_id IS NULL), 0),
+		       COALESCE(to_char(MIN((i.created_at AT TIME ZONE $1)::date), 'YYYY-MM-DD'), ''),`+dueStatsSQL+`
+		FROM issues i
+		JOIN forms f ON f.id = i.form_id
+		LEFT JOIN rectifications rec ON rec.issue_id = i.id
+		`+overallWhere, overallArgs...).Scan(
 		&overallPending, &overallPartial, &overallRectified, &overallRejected, &unassigned, &earliestIssueDate,
+		&overallDue.OverdueCount, &overallDue.DueSoonCount, &overallDue.AvgRectifyDays, &overallDue.OldestOpenAt,
 	); err != nil {
 		return nil, shared.Internal("查询整体进度失败", err)
 	}
@@ -380,6 +397,7 @@ func (r *FormRepository) GetDailyProgressReport(
 		ByForm:            byForm,
 		ByAssignee:        byAssignee,
 		AssigneeSummaries: assigneeSummaries,
+		DueStats:          overallDue,
 	}, nil
 }
 
@@ -454,7 +472,7 @@ func (r *FormRepository) queryAssigneeReportSummaries(
 		       COALESCE(COUNT(i.id) FILTER (WHERE i.status = 'rectified'), 0) AS rectified_cnt,
 		       COALESCE(COUNT(i.id) FILTER (WHERE i.status = 'rejected'), 0) AS rejected_cnt,
 		       MIN(i.created_at) AS first_assigned_at,
-		       MAX(rec.submitted_at) AS latest_submitted_at
+		       MAX(rec.submitted_at) AS latest_submitted_at,`+dueStatsSQL+`
 		FROM assignees a
 		JOIN forms f ON f.id = a.form_id
 		LEFT JOIN issues i ON i.assignee_id = a.id AND i.form_id = a.form_id
@@ -474,10 +492,12 @@ func (r *FormRepository) queryAssigneeReportSummaries(
 		var fTitle, aName, aLabel string
 		var pending, partial, rectified, rejected int
 		var firstAssigned, latestSubmitted *time.Time
+		var due form.DueStats
 		if err := rows.Scan(
 			&fid, &fTitle, &aid, &aName, &aLabel,
 			&pending, &partial, &rectified, &rejected,
 			&firstAssigned, &latestSubmitted,
+			&due.OverdueCount, &due.DueSoonCount, &due.AvgRectifyDays, &due.OldestOpenAt,
 		); err != nil {
 			return nil, shared.Internal("读取责任人进度汇总失败", err)
 		}
@@ -505,6 +525,7 @@ func (r *FormRepository) queryAssigneeReportSummaries(
 			FirstAssignedAt:        firstAssigned,
 			FirstSubmittedAt:       firstSub,
 			LatestSubmittedAt:      latestSubmitted,
+			DueStats:               due,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -519,7 +540,7 @@ func (r *FormRepository) queryAssigneeReportSummaries(
 		       COALESCE(COUNT(i.id) FILTER (WHERE i.status = 'rectified'), 0) AS rectified_cnt,
 		       COALESCE(COUNT(i.id) FILTER (WHERE i.status = 'rejected'), 0) AS rejected_cnt,
 		       MIN(i.created_at) AS first_assigned_at,
-		       MAX(rec.submitted_at) AS latest_submitted_at
+		       MAX(rec.submitted_at) AS latest_submitted_at,`+dueStatsSQL+`
 		FROM issues i
 		JOIN forms f ON f.id = i.form_id
 		LEFT JOIN rectifications rec ON rec.issue_id = i.id
@@ -537,10 +558,12 @@ func (r *FormRepository) queryAssigneeReportSummaries(
 		var fTitle string
 		var pending, partial, rectified, rejected int
 		var firstAssigned, latestSubmitted *time.Time
+		var due form.DueStats
 		if err := unRows.Scan(
 			&fid, &fTitle,
 			&pending, &partial, &rectified, &rejected,
 			&firstAssigned, &latestSubmitted,
+			&due.OverdueCount, &due.DueSoonCount, &due.AvgRectifyDays, &due.OldestOpenAt,
 		); err != nil {
 			return nil, shared.Internal("读取未指派问题汇总失败", err)
 		}
@@ -570,6 +593,7 @@ func (r *FormRepository) queryAssigneeReportSummaries(
 			FirstAssignedAt:        firstAssigned,
 			FirstSubmittedAt:       firstSub,
 			LatestSubmittedAt:      latestSubmitted,
+			DueStats:               due,
 		})
 	}
 	if err := unRows.Err(); err != nil {

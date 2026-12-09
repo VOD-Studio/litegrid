@@ -43,7 +43,7 @@ export function DialogShell({
 				<Modal.Dialog>
 					<Modal.CloseTrigger />
 					<Modal.Header>
-						<Modal.Heading className="font-serif text-xl font-medium">
+						<Modal.Heading className="font-display text-xl font-semibold">
 							{title}
 						</Modal.Heading>
 						{description && (

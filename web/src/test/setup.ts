@@ -26,6 +26,13 @@ if (typeof Element !== "undefined" && typeof Element.prototype.getAnimations !==
 	Element.prototype.getAnimations = () => [];
 }
 
+// JSDOM 缺少指针捕获 API，补齐以兼容 sonner 的轻扫关闭与自定义拖动
+if (typeof Element !== "undefined" && typeof Element.prototype.setPointerCapture !== "function") {
+	Element.prototype.setPointerCapture = () => {};
+	Element.prototype.releasePointerCapture = () => {};
+	Element.prototype.hasPointerCapture = () => false;
+}
+
 afterEach(() => {
 	cleanup();
 });

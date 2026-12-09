@@ -5,6 +5,7 @@ import type {
 } from "@entities/form/model/types";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DailyProgressSection } from "../DailyProgressSection";
 import { ExportDialog } from "../ExportDialog";
@@ -24,6 +25,12 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 const sampleReport: DailyProgressReportDTO = {
+	due_stats: {
+		overdue_count: 2,
+		due_soon_count: 1,
+		avg_rectify_days: 2.5,
+		oldest_open_at: "2026-12-05T01:00:00Z",
+	},
 	from: "2026-12-01",
 	to: "2026-12-08",
 	earliest_issue_date: "2026-12-05",
@@ -192,6 +199,12 @@ const sampleReport: DailyProgressReportDTO = {
 			first_assigned_at: "2026-12-05T01:00:00Z",
 			first_submitted_at: "2026-12-05T08:00:00Z",
 			latest_submitted_at: "2026-12-08T08:00:00Z",
+			due_stats: {
+				overdue_count: 0,
+				due_soon_count: 0,
+				avg_rectify_days: null,
+				oldest_open_at: null,
+			},
 		},
 		{
 			form_id: "f-1",
@@ -218,6 +231,12 @@ const sampleReport: DailyProgressReportDTO = {
 			first_assigned_at: "2026-12-05T01:00:00Z",
 			first_submitted_at: "2026-12-06T08:00:00Z",
 			latest_submitted_at: "2026-12-08T06:00:00Z",
+			due_stats: {
+				overdue_count: 0,
+				due_soon_count: 0,
+				avg_rectify_days: null,
+				oldest_open_at: null,
+			},
 		},
 	],
 };
@@ -275,6 +294,47 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "全部周期" }));
 		expect(onRangeChange).toHaveBeenCalledWith("2026-12-05", expect.any(String));
+	});
+
+	it("汇总显示当前超期，超期与时效标签按超期数排序，日期改用范围选择器", async () => {
+		const user = userEvent.setup();
+		const onRangeChange = vi.fn();
+		render(
+			<DailyProgressSection
+				from="2026-12-01"
+				to="2026-12-08"
+				onRangeChange={onRangeChange}
+				report={{
+					...sampleReport,
+					assignee_summaries: sampleReport.assignee_summaries.map((r, i) =>
+						i === 1
+							? {
+									...r,
+									due_stats: {
+										...r.due_stats,
+										overdue_count: 2,
+										due_soon_count: 1,
+									},
+								}
+							: r,
+					),
+				}}
+				isLoading={false}
+				exportUrl="/export"
+			/>,
+		);
+		expect(screen.getByText("当前超期")).toBeTruthy();
+		expect(screen.getByText(/3 天内到期 1 · 平均 2.5 天整改/)).toBeTruthy();
+		expect(screen.queryByLabelText("开始日期")).toBeNull();
+
+		await user.click(screen.getByRole("tab", { name: /超期与时效/ }));
+		const rows = screen.getAllByRole("row").slice(1);
+		expect(rows[0].textContent).toContain("周伟");
+
+		await user.click(screen.getByRole("button", { name: /12 月 1 日 – 12 月 8 日/ }));
+		await user.click(await screen.findByRole("button", { name: /最近 7 天/ }));
+		await user.click(screen.getByRole("button", { name: "应用" }));
+		expect(onRangeChange).toHaveBeenCalledTimes(1);
 	});
 
 	it("ExportDialog 仅导出未指派时发送 unassigned_only 且重开弹窗自动重置筛选", async () => {
@@ -353,6 +413,8 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 					},
 				],
 				rectification: null,
+				due_at: null,
+				due_overridden: false,
 				created_at: "2026-12-05T00:00:00Z",
 				updated_at: "2026-12-05T00:00:00Z",
 			},
@@ -368,6 +430,8 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 				sort_order: 2,
 				original_photos: [],
 				rectification: null,
+				due_at: null,
+				due_overridden: false,
 				created_at: "2026-12-05T00:00:00Z",
 				updated_at: "2026-12-05T00:00:00Z",
 			},

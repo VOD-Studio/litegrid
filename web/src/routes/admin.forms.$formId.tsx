@@ -1,3 +1,4 @@
+import { getDueInfo } from "@entities/form/model/due";
 import {
 	type ActivityEventDTO,
 	type AssigneeDTO,
@@ -9,6 +10,8 @@ import {
 	type IssueStatus,
 	type ProgressDTO,
 } from "@entities/form/model/types";
+import { DueBadge } from "@entities/form/ui/DueBadge";
+import { issuePhotoUrls } from "@entities/form/ui/IssuePhotos";
 import { AssigneeStatusDot, IssueStatusIcon } from "@entities/form/ui/StatusBadge";
 import {
 	getFormDailyExportUrl,
@@ -33,7 +36,9 @@ import { parseAssigneePaste } from "@shared/lib/assignee-parser";
 import { cn } from "@shared/lib/cn";
 import { formatRelativeTime, offsetLocalISODate } from "@shared/lib/date";
 import { AppSelect } from "@shared/ui/AppSelect";
-import { PhotoLightbox } from "@shared/ui/PhotoLightbox";
+import { LIST_HIGHLIGHT_ITEM, useListHighlight } from "@shared/ui/ListHighlight";
+import { LoadingRegion, PageSkeleton, SkeletonRows } from "@shared/ui/Loading";
+import { preloadImages } from "@shared/ui/ProgressiveImage";
 import { ProgressRing } from "@shared/ui/ProgressRing";
 import { Segmented } from "@shared/ui/Segmented";
 import { Sheet } from "@shared/ui/Sheet";
@@ -137,9 +142,7 @@ function AdminFormWorkspacePage() {
 	};
 
 	if (isLoading || !form) {
-		return (
-			<div className="flex flex-1 items-center justify-center text-muted">正在打开表单…</div>
-		);
+		return <PageSkeleton variant="workspace" label="正在打开表单" />;
 	}
 
 	const setStatus = async (status: FormStatus) => {
@@ -152,6 +155,9 @@ function AdminFormWorkspacePage() {
 	};
 
 	const okRatio = overall.total ? overall.rectified / overall.total : 0;
+	const overdueCount = allIssues.filter(
+		(i) => getDueInfo(i.due_at, i.status)?.tone === "over",
+	).length;
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
@@ -165,7 +171,7 @@ function AdminFormWorkspacePage() {
 				</div>
 				<div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
 					<div className="flex min-w-0 items-center gap-3">
-						<h1 className="truncate font-serif text-[26px] leading-tight font-medium">
+						<h1 className="truncate font-display text-[26px] leading-tight font-semibold">
 							{form.title}
 						</h1>
 						<StatusMenu form={form} onChange={(s) => void setStatus(s)} />
@@ -174,7 +180,7 @@ function AdminFormWorkspacePage() {
 						<button
 							type="button"
 							onClick={() => setShareOpen(true)}
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-ivory-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-oat hover:text-foreground"
+							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-paper-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-mist hover:text-foreground"
 						>
 							<Link2 className="size-4" />
 							分享
@@ -182,7 +188,7 @@ function AdminFormWorkspacePage() {
 						<button
 							type="button"
 							onClick={() => setExportOpen(true)}
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-ivory-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-oat hover:text-foreground"
+							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-paper-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-mist hover:text-foreground"
 						>
 							<Download className="size-4" />
 							导出
@@ -190,7 +196,7 @@ function AdminFormWorkspacePage() {
 						<button
 							type="button"
 							onClick={() => setQuickAdd({ open: true })}
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-clay-strong px-4 font-medium text-white transition-colors hover:bg-clay-deep active:scale-[0.97]"
+							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand px-4 font-medium text-white transition-colors hover:bg-brand-deep active:scale-[0.97]"
 						>
 							<Plus className="size-4" />
 							添加问题
@@ -211,7 +217,7 @@ function AdminFormWorkspacePage() {
 						]}
 					/>
 					<div className="flex items-center gap-3 text-[13px] text-muted">
-						<span className="flex h-2 w-[200px] gap-0.5 overflow-hidden rounded bg-oat">
+						<span className="flex h-2 w-[200px] gap-0.5 overflow-hidden rounded bg-mist">
 							{(
 								[
 									["rectified", "var(--st-ok)"],
@@ -235,6 +241,11 @@ function AdminFormWorkspacePage() {
 							</span>
 							<span className="num"> / {overall.total}</span> 已整改
 						</span>
+						{overdueCount > 0 && (
+							<span className="num inline-flex h-[22px] items-center rounded-full bg-st-rej-soft px-2 text-xs font-medium text-st-rej-fg">
+								超期 {overdueCount}
+							</span>
+						)}
 					</div>
 				</div>
 			</header>
@@ -344,7 +355,7 @@ function StatusMenu({ form, onChange }: { form: FormDTO; onChange: (s: FormStatu
 			<Link
 				to="/admin/forms/$formId/setup"
 				params={{ formId: form.id }}
-				className="inline-flex h-7 items-center gap-1.5 rounded-full bg-st-pend-soft px-3 text-[13px] font-medium text-st-pend-fg hover:bg-oat-2"
+				className="inline-flex h-7 items-center gap-1.5 rounded-full bg-st-pend-soft px-3 text-[13px] font-medium text-st-pend-fg hover:bg-mist-2"
 			>
 				草稿 · 继续设置
 				<ChevronRight className="size-3.5" />
@@ -375,12 +386,12 @@ function StatusMenu({ form, onChange }: { form: FormDTO; onChange: (s: FormStatu
 					<MenuItem id="open" className="lg-menu-item">
 						<span className="size-2 rounded-full bg-st-ok" />
 						收集中
-						{open && <span className="ml-auto text-clay-strong">✓</span>}
+						{open && <span className="ml-auto text-brand">✓</span>}
 					</MenuItem>
 					<MenuItem id="closed" className="lg-menu-item">
 						<span className="size-2 rounded-full bg-st-pend" />
 						已关闭
-						{!open && <span className="ml-auto text-clay-strong">✓</span>}
+						{!open && <span className="ml-auto text-brand">✓</span>}
 					</MenuItem>
 				</Menu>
 			</Popover>
@@ -424,7 +435,7 @@ function IssuesTab({
 	const [peekId, setPeekId] = useState<string | null>(initialIssueId ?? null);
 	const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 	const [hidden, setHidden] = useState<Record<string, boolean>>({});
-	const [lightbox, setLightbox] = useState<{ urls: string[]; index: number } | null>(null);
+	const listRef = useListHighlight<HTMLDivElement>();
 
 	useEffect(() => {
 		if (initialAssignee) setWho(initialAssignee);
@@ -459,6 +470,15 @@ function IssuesTab({
 	const order = groups.flatMap((g) => g.rows);
 	const peek = order.find((i) => i.id === peekId) ?? null;
 	const peekIndex = peek ? order.indexOf(peek) : -1;
+	// 预取前后各 2 题的原图，切换时多半已在缓存里
+	useEffect(() => {
+		if (peekIndex < 0) return;
+		const near = [-2, -1, 1, 2]
+			.map((d) => order[(peekIndex + d + order.length) % order.length])
+			.filter((i): i is IssueDTO => Boolean(i) && i.id !== peekId);
+		preloadImages(near.flatMap(issuePhotoUrls));
+	}, [peekIndex, peekId, order]);
+
 	const go = (d: number) => {
 		if (!order.length) return;
 		const next = order[(peekIndex + d + order.length) % order.length];
@@ -537,14 +557,19 @@ function IssuesTab({
 	return (
 		<div className="relative min-h-0 flex-1">
 			<div
-				className="absolute inset-0 overflow-y-auto pb-20 pl-3 transition-[padding] duration-500 md:pl-6"
-				style={{
-					paddingRight: peek ? 574 : 24,
-					transitionTimingFunction: "cubic-bezier(0.2,1,0.25,1)",
-				}}
+				ref={listRef}
+				className="lg-hl absolute inset-0 overflow-y-auto pb-20 pl-3 transition-[padding] duration-500 md:pl-6"
+				style={
+					{
+						paddingRight: peek ? 574 : 24,
+						transitionTimingFunction: "cubic-bezier(0.2,1,0.25,1)",
+						"--hl-color": "var(--color-paper)",
+						"--hl-radius": "11px",
+					} as React.CSSProperties
+				}
 			>
 				<div className="flex flex-wrap items-center gap-2 px-3 pt-1 pb-2">
-					<label className="flex h-9 w-[220px] items-center gap-2 rounded-[10px] bg-ivory-2 px-3 text-muted focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)]">
+					<label className="flex h-9 w-[220px] items-center gap-2 rounded-[10px] bg-paper-2 px-3 text-muted focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)]">
 						<Search className="size-4 shrink-0" />
 						<input
 							value={q}
@@ -563,17 +588,21 @@ function IssuesTab({
 					/>
 				</div>
 
-				{loading && <div className="px-4 py-10 text-muted">正在加载问题…</div>}
+				{loading && (
+					<LoadingRegion label="正在加载问题" className="pt-2">
+						<SkeletonRows count={7} thumb />
+					</LoadingRegion>
+				)}
 				{!loading && issues.length === 0 && (
 					<div className="flex flex-col items-center py-20 text-center">
-						<p className="font-serif text-xl">还没有问题</p>
+						<p className="font-display text-xl">还没有问题</p>
 						<p className="mt-2 text-muted">
 							添加问题并指派给责任人，他们打开链接就能看到。
 						</p>
 						<button
 							type="button"
 							onClick={onAdd}
-							className="mt-6 inline-flex h-10 items-center gap-2 rounded-[10px] bg-clay-strong px-5 font-medium text-white hover:bg-clay-deep"
+							className="mt-6 inline-flex h-10 items-center gap-2 rounded-[10px] bg-brand px-5 font-medium text-white hover:bg-brand-deep"
 						>
 							<Plus className="size-4" />
 							添加问题
@@ -640,18 +669,9 @@ function IssuesTab({
 						onEdit={() => onEdit(peek)}
 						onDelete={() => removeWithUndo(peek)}
 						onDownload={() => void downloadPhotos(peek)}
-						onOpenPhotos={(urls, index) => setLightbox({ urls, index })}
 					/>
 				)}
 			</div>
-
-			<PhotoLightbox
-				images={(lightbox?.urls ?? []).map((url) => ({ url }))}
-				index={lightbox?.index ?? null}
-				onChange={(i) =>
-					setLightbox((lb) => (lb && i !== null ? { ...lb, index: i } : null))
-				}
-			/>
 		</div>
 	);
 }
@@ -670,11 +690,12 @@ function IssueRow({
 	return (
 		<button
 			type="button"
+			{...LIST_HIGHLIGHT_ITEM}
 			onClick={onClick}
 			aria-pressed={active}
 			className={cn(
-				"flex h-[46px] w-full items-center gap-3 rounded-[11px] pr-3.5 pl-3 text-left transition-colors",
-				active ? "bg-clay-soft" : "hover:bg-ivory",
+				"flex h-[46px] w-full items-center gap-3 rounded-[11px] pr-3.5 pl-3 text-left outline-none transition-colors focus-visible:shadow-[inset_0_0_0_2px_var(--color-brand)]",
+				active && "bg-brand-soft",
 			)}
 		>
 			<span className="min-w-0 flex-1 truncate font-medium">
@@ -682,7 +703,7 @@ function IssueRow({
 			</span>
 			<span className="flex w-[76px] shrink-0 items-center gap-1.5">
 				{photos[0] ? (
-					<span className="h-[30px] w-11 shrink-0 overflow-hidden rounded-[7px] bg-oat">
+					<span className="h-[30px] w-11 shrink-0 overflow-hidden rounded-[7px] bg-mist">
 						<img
 							src={photos[0].thumb_url}
 							alt=""
@@ -697,10 +718,13 @@ function IssueRow({
 					<span className="num text-[12.5px] text-muted">{photos.length}</span>
 				)}
 			</span>
+			<span className="w-[84px] shrink-0">
+				<DueBadge info={getDueInfo(issue.due_at, issue.status)} />
+			</span>
 			<span className="flex w-[110px] shrink-0 items-center gap-2 text-[13px] text-ink-2">
 				{issue.assignee_id ? (
 					<>
-						<span className="font-num flex size-[22px] shrink-0 items-center justify-center rounded-full bg-oat-2 text-[11px] font-semibold">
+						<span className="font-num flex size-[22px] shrink-0 items-center justify-center rounded-full bg-mist-2 text-[11px] font-semibold">
 							{issue.assignee_name.slice(0, 1)}
 						</span>
 						<span className="truncate">{issue.assignee_name}</span>
@@ -790,7 +814,7 @@ function AssigneesTab({
 					type="button"
 					onClick={() => setPasteOpen((v) => !v)}
 					aria-expanded={pasteOpen}
-					className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-ivory-2 px-3.5 font-medium text-ink-2 hover:bg-oat"
+					className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-paper-2 px-3.5 font-medium text-ink-2 hover:bg-mist"
 				>
 					<ClipboardPaste className="size-4" />
 					批量粘贴添加
@@ -799,7 +823,7 @@ function AssigneesTab({
 
 			<div className="lg-collapse" data-open={pasteOpen}>
 				<div>
-					<div className="mx-3 mb-4 rounded-2xl bg-ivory p-4">
+					<div className="mx-3 mb-4 rounded-2xl bg-paper p-4">
 						<textarea
 							value={pasteText}
 							onChange={(e) => setPasteText(e.target.value)}
@@ -832,7 +856,7 @@ function AssigneesTab({
 								type="button"
 								disabled={!preview.readyCount || batchPaste.isPending}
 								onClick={() => void importPaste()}
-								className="h-9 rounded-[10px] bg-clay-strong px-4 font-medium text-white hover:bg-clay-deep disabled:bg-oat-2 disabled:text-[#9c9a92]"
+								className="h-9 rounded-[10px] bg-brand px-4 font-medium text-white hover:bg-brand-deep disabled:bg-mist-2 disabled:text-[#8792a2]"
 							>
 								添加 <span className="num">{preview.readyCount}</span> 位
 							</button>
@@ -847,7 +871,7 @@ function AssigneesTab({
 				return (
 					<div
 						key={a.id}
-						className="lg-rise group flex h-14 items-center gap-3 rounded-xl px-3 hover:bg-ivory"
+						className="lg-rise group flex h-14 items-center gap-3 rounded-xl px-3 hover:bg-paper"
 						style={{ "--i": Math.min(i, 12) } as React.CSSProperties}
 					>
 						<button
@@ -855,7 +879,7 @@ function AssigneesTab({
 							onClick={() => onOpenIssues(a.id)}
 							className="flex min-w-0 flex-1 items-center gap-3 text-left"
 						>
-							<span className="font-num flex size-[30px] shrink-0 items-center justify-center rounded-full bg-oat font-semibold text-ink-2">
+							<span className="font-num flex size-[30px] shrink-0 items-center justify-center rounded-full bg-mist font-semibold text-ink-2">
 								{a.name.slice(0, 1)}
 							</span>
 							<span className="min-w-0 truncate font-medium">{a.name}</span>
@@ -889,14 +913,14 @@ function AssigneesTab({
 									await navigator.clipboard.writeText(`${shareUrl}?a=${a.id}`);
 									toast.success(`已复制「${a.name}」的直达链接`);
 								}}
-								className="h-8 rounded-[9px] px-2.5 text-[13px] text-ink-2 hover:bg-oat"
+								className="h-8 rounded-[9px] px-2.5 text-[13px] text-ink-2 hover:bg-mist"
 							>
 								复制直达链接
 							</button>
 							<button
 								type="button"
 								onClick={() => onAddIssue(a.id)}
-								className="inline-flex h-8 items-center gap-1 rounded-[9px] px-2.5 text-[13px] text-ink-2 hover:bg-oat"
+								className="inline-flex h-8 items-center gap-1 rounded-[9px] px-2.5 text-[13px] text-ink-2 hover:bg-mist"
 							>
 								<UserPlus className="size-3.5" />
 								加问题
@@ -920,7 +944,7 @@ function AssigneesTab({
 				ariaLabel="确认移除责任人"
 				side="center"
 			>
-				<p className="font-serif text-xl">移除「{confirmRemove?.name}」？</p>
+				<p className="font-display text-xl">移除「{confirmRemove?.name}」？</p>
 				<p className="mt-2 leading-relaxed text-muted">
 					TA 名下已有整改问题，移除会一并删除这些问题和已上传的整改记录，无法恢复。
 				</p>
@@ -928,7 +952,7 @@ function AssigneesTab({
 					<button
 						type="button"
 						onClick={() => setConfirmRemove(null)}
-						className="h-9 rounded-[10px] px-4 font-medium text-ink-2 hover:bg-ivory-2"
+						className="h-9 rounded-[10px] px-4 font-medium text-ink-2 hover:bg-paper-2"
 					>
 						取消
 					</button>
@@ -1012,7 +1036,7 @@ function Ledger({
 				<button
 					type="button"
 					onClick={onUnassigned}
-					className="mt-2 text-[12.5px] font-medium text-clay-strong hover:text-clay-deep"
+					className="mt-2 text-[12.5px] font-medium text-brand hover:text-brand-deep"
 				>
 					查看待认领 →
 				</button>
@@ -1039,10 +1063,10 @@ function Activity({
 	if (!events.length) return null;
 	return (
 		<section className="mt-8">
-			<h2 className="font-serif text-xl font-medium">最近动态</h2>
+			<h2 className="font-display text-xl font-semibold">最近动态</h2>
 			<ul className="relative mt-3 max-w-[720px]">
 				<span
-					className="absolute top-3 bottom-3 left-[13px] w-[1.5px] bg-oat"
+					className="absolute top-3 bottom-3 left-[13px] w-[1.5px] bg-mist"
 					aria-hidden="true"
 				/>
 				{events.slice(0, 8).map((ev) => (
@@ -1050,9 +1074,9 @@ function Activity({
 						<button
 							type="button"
 							onClick={() => onOpen(ev.issue_id)}
-							className="relative flex w-full items-start gap-3 rounded-xl py-2 pr-3 text-left hover:bg-ivory"
+							className="relative flex w-full items-start gap-3 rounded-xl py-2 pr-3 text-left hover:bg-paper"
 						>
-							<span className="font-num relative z-[1] flex size-7 shrink-0 items-center justify-center rounded-full bg-oat-2 text-xs font-semibold text-ink-2 ring-4 ring-white">
+							<span className="font-num relative z-[1] flex size-7 shrink-0 items-center justify-center rounded-full bg-mist-2 text-xs font-semibold text-ink-2 ring-4 ring-white">
 								{(ev.assignee_name || "?").slice(0, 1)}
 							</span>
 							<span className="min-w-0 flex-1 leading-relaxed">
@@ -1114,12 +1138,18 @@ function SettingsTab({ form }: { form: FormDTO }) {
 	const [title, setTitle] = useState(form.title);
 	const [desc, setDesc] = useState(form.description);
 	const [requireNote, setRequireNote] = useState(form.require_rectification_note);
+	const [dueDays, setDueDays] = useState(String(form.due_days));
 	const [confirmDelete, setConfirmDelete] = useState(false);
 
 	const dirty =
 		title !== form.title ||
 		desc !== form.description ||
-		requireNote !== form.require_rectification_note;
+		requireNote !== form.require_rectification_note ||
+		Number(dueDays) !== form.due_days;
+	const dueOptions = [0, 3, 5, 7, 10, 14, 30, form.due_days]
+		.filter((d, i, all) => all.indexOf(d) === i)
+		.sort((a, b) => a - b)
+		.map((d) => ({ value: String(d), label: d === 0 ? "不设期限" : `下发后 ${d} 天内` }));
 
 	const save = async () => {
 		if (!title.trim()) {
@@ -1131,6 +1161,7 @@ function SettingsTab({ form }: { form: FormDTO }) {
 				title: title.trim(),
 				description: desc.trim(),
 				require_rectification_note: requireNote,
+				due_days: Number(dueDays),
 			});
 			toast.success("设置已保存");
 		} catch (err) {
@@ -1149,7 +1180,7 @@ function SettingsTab({ form }: { form: FormDTO }) {
 	};
 
 	const field =
-		"mt-2 block w-full rounded-[10px] bg-ivory-2 px-3 outline-none transition focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]";
+		"mt-2 block w-full rounded-[10px] bg-paper-2 px-3 outline-none transition focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]";
 
 	return (
 		<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-16 md:px-9">
@@ -1172,7 +1203,22 @@ function SettingsTab({ form }: { form: FormDTO }) {
 						className={cn(field, "resize-none py-2.5 leading-relaxed font-normal")}
 					/>
 				</label>
-				<div className="rounded-2xl bg-ivory p-[18px]">
+				<div className="flex flex-col gap-4 rounded-2xl bg-paper p-[18px]">
+					<div className="flex items-center gap-3">
+						<div className="flex-1">
+							<div className="font-medium">整改期限</div>
+							<div className="mt-0.5 text-[13px] text-muted">
+								每个问题从下发时起算；单个问题可以在复核面板里延期
+							</div>
+						</div>
+						<AppSelect
+							ariaLabel="整改期限"
+							options={dueOptions}
+							value={dueDays}
+							onChange={setDueDays}
+							className="w-[168px]"
+						/>
+					</div>
 					<SwitchRow
 						title="整改说明必填"
 						description="关闭时只需上传整改照片"
@@ -1185,7 +1231,7 @@ function SettingsTab({ form }: { form: FormDTO }) {
 						type="button"
 						disabled={!dirty || updateForm.isPending}
 						onClick={() => void save()}
-						className="h-9 w-[104px] rounded-[10px] bg-clay-strong font-medium text-white hover:bg-clay-deep disabled:bg-oat-2 disabled:text-[#9c9a92]"
+						className="h-9 w-[104px] rounded-[10px] bg-brand font-medium text-white hover:bg-brand-deep disabled:bg-mist-2 disabled:text-[#8792a2]"
 					>
 						{updateForm.isPending ? "保存中…" : "保存更改"}
 					</button>
@@ -1200,7 +1246,7 @@ function SettingsTab({ form }: { form: FormDTO }) {
 					<button
 						type="button"
 						onClick={() => setConfirmDelete(true)}
-						className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-st-rej-soft px-4 font-medium text-st-rej-fg hover:bg-[#f3dad3]"
+						className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-st-rej-soft px-4 font-medium text-st-rej-fg hover:bg-[#f8d7d3]"
 					>
 						<Trash2 className="size-4" />
 						删除表单
@@ -1214,7 +1260,7 @@ function SettingsTab({ form }: { form: FormDTO }) {
 				ariaLabel="确认删除表单"
 				side="center"
 			>
-				<p className="font-serif text-xl">删除「{form.title}」？</p>
+				<p className="font-display text-xl">删除「{form.title}」？</p>
 				<p className="mt-2 leading-relaxed text-muted">
 					所有责任人、问题、整改记录与照片将被永久清除，无法恢复。
 				</p>
@@ -1222,7 +1268,7 @@ function SettingsTab({ form }: { form: FormDTO }) {
 					<button
 						type="button"
 						onClick={() => setConfirmDelete(false)}
-						className="h-9 rounded-[10px] px-4 font-medium text-ink-2 hover:bg-ivory-2"
+						className="h-9 rounded-[10px] px-4 font-medium text-ink-2 hover:bg-paper-2"
 					>
 						取消
 					</button>

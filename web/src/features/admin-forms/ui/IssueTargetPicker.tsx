@@ -46,17 +46,17 @@ export function IssueTargetPicker({
 		cn(
 			"ml-auto size-4 shrink-0 rounded-full transition-shadow",
 			on
-				? "shadow-[inset_0_0_0_5px_var(--color-clay-strong)]"
-				: "shadow-[inset_0_0_0_1.5px_#c2c0b6]",
+				? "shadow-[inset_0_0_0_5px_var(--color-brand)]"
+				: "shadow-[inset_0_0_0_1.5px_#b8c0cc]",
 		);
 	const row =
-		"flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13.5px] text-ink-2 hover:bg-ivory-2";
+		"flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13.5px] text-ink-2 hover:bg-paper-2";
 	return (
 		<DialogTrigger>
 			<AriaButton
 				aria-label={label}
 				className={cn(
-					"inline-flex h-[30px] items-center justify-between gap-1.5 rounded-full bg-ivory-2 pr-2 pl-2.5 text-[13px] font-medium whitespace-nowrap outline-none transition-colors hover:bg-oat data-[pressed]:bg-white data-[pressed]:shadow-[inset_0_0_0_1.5px_var(--focus)]",
+					"inline-flex h-[30px] items-center justify-between gap-1.5 rounded-full bg-paper-2 pr-2 pl-2.5 text-[13px] font-medium whitespace-nowrap outline-none transition-colors hover:bg-mist data-[pressed]:bg-white data-[pressed]:shadow-[inset_0_0_0_1.5px_var(--focus)]",
 					value.kind === "unassigned" ? "text-muted" : "text-ink-2",
 					fixedWidth ? "w-[150px]" : "max-w-[200px]",
 				)}
@@ -73,7 +73,7 @@ export function IssueTargetPicker({
 								onChange={(e) => setQ(e.target.value)}
 								placeholder="搜索姓名"
 								aria-label="搜索姓名"
-								className="mb-1 h-9 w-full rounded-[9px] bg-ivory-2 px-2.5 text-[13.5px] outline-none focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]"
+								className="mb-1 h-9 w-full rounded-[9px] bg-paper-2 px-2.5 text-[13.5px] outline-none focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]"
 							/>
 							<button
 								type="button"
@@ -100,7 +100,7 @@ export function IssueTargetPicker({
 								先不指派，进待认领
 								<span className={radio(value.kind === "unassigned")} />
 							</button>
-							<div className="mx-1.5 my-1 h-px bg-oat" />
+							<div className="mx-1.5 my-1 h-px bg-mist" />
 							<div className="max-h-[220px] overflow-y-auto">
 								{list.map((a) => {
 									const on = ids.includes(a.id);
@@ -119,7 +119,7 @@ export function IssueTargetPicker({
 												})
 											}
 										>
-											<span className="font-num flex size-6 shrink-0 items-center justify-center rounded-full bg-oat text-[11px] font-semibold">
+											<span className="font-num flex size-6 shrink-0 items-center justify-center rounded-full bg-mist text-[11px] font-semibold">
 												{a.name.slice(0, 1)}
 											</span>
 											{a.name}
@@ -130,8 +130,8 @@ export function IssueTargetPicker({
 												className={cn(
 													"ml-auto flex size-[18px] shrink-0 items-center justify-center rounded-md text-white",
 													on
-														? "bg-clay-strong"
-														: "shadow-[inset_0_0_0_1.5px_#c2c0b6]",
+														? "bg-brand"
+														: "shadow-[inset_0_0_0_1.5px_#b8c0cc]",
 												)}
 											>
 												{on && (

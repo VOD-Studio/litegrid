@@ -11,6 +11,7 @@ import { DailyProgressSection } from "@features/admin-forms/ui/DailyProgressSect
 import { Button, Card, Checkbox, Chip, Label, Spinner } from "@heroui/react";
 import { cn } from "@shared/lib/cn";
 import { formatBytes, formatDateTime, offsetLocalISODate } from "@shared/lib/date";
+import { LoadingRegion, SkeletonRows } from "@shared/ui/Loading";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Check, ChevronDown, Download, FolderArchive } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -142,7 +143,7 @@ function AdminReportsPage() {
 			<header className="shrink-0 px-5 pt-7 pb-2 md:px-10">
 				<div className="flex flex-wrap items-end justify-between gap-4">
 					<div>
-						<h1 className="font-serif text-[30px] leading-tight font-medium">
+						<h1 className="font-display text-[30px] leading-tight font-semibold">
 							每日进度与导出
 						</h1>
 						<p className="mt-2 text-muted">
@@ -151,7 +152,7 @@ function AdminReportsPage() {
 					</div>
 					{allForms.length > 0 && (
 						<DialogTrigger>
-							<AriaButton className="inline-flex h-9 w-[150px] items-center justify-between gap-2 rounded-[10px] bg-ivory-2 px-3 font-medium text-ink-2 outline-none hover:bg-oat">
+							<AriaButton className="inline-flex h-9 w-[150px] items-center justify-between gap-2 rounded-[10px] bg-paper-2 px-3 font-medium text-ink-2 outline-none hover:bg-mist">
 								<span className="truncate">
 									{selectedFormIds.length
 										? `${selectedFormIds.length} 个表单`
@@ -170,7 +171,7 @@ function AdminReportsPage() {
 										<button
 											type="button"
 											onClick={() => setSelectedFormIds([])}
-											className="font-medium text-clay-strong"
+											className="font-medium text-brand"
 										>
 											全部
 										</button>
@@ -185,14 +186,14 @@ function AdminReportsPage() {
 													role="checkbox"
 													aria-checked={on}
 													onClick={() => toggleFormId(f.id)}
-													className="flex h-10 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-ink-2 hover:bg-ivory-2"
+													className="flex h-10 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-ink-2 hover:bg-paper-2"
 												>
 													<span
 														className={cn(
 															"flex size-[18px] shrink-0 items-center justify-center rounded-md text-white",
 															on
-																? "bg-clay-strong"
-																: "shadow-[inset_0_0_0_1.5px_#c2c0b6]",
+																? "bg-brand"
+																: "shadow-[inset_0_0_0_1.5px_#b8c0cc]",
 														)}
 													>
 														{on && (
@@ -246,7 +247,7 @@ function AdminReportsPage() {
 					))}
 					<div className="ml-auto text-right">
 						<div className="text-[13px] text-muted">当前整体完成</div>
-						<div className="num mt-1 text-[36px] leading-none font-medium text-clay-strong">
+						<div className="num mt-1 text-[36px] leading-none font-medium text-brand">
 							{overall?.completion_rate ?? 0}
 							<span className="text-xl">%</span>
 						</div>
@@ -349,10 +350,9 @@ function AdminReportsPage() {
 						<div className="space-y-2">
 							<p className="text-xs font-medium text-muted">最近全量导出记录</p>
 							{exportsLoading ? (
-								<div className="flex items-center gap-2 py-4 text-xs text-muted">
-									<Spinner size="sm" />
-									加载导出记录…
-								</div>
+								<LoadingRegion label="正在加载导出记录">
+									<SkeletonRows count={2} rowClassName="h-12" />
+								</LoadingRegion>
 							) : exportJobs.length === 0 ? (
 								<div className="rounded-xl border border-dashed border-border py-6 text-center text-xs text-muted">
 									暂无全量导出记录，点击右上角按钮即可打包生成

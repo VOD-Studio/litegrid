@@ -68,11 +68,13 @@ type FormDTO struct {
 	RequireRectificationNote bool      `json:"require_rectification_note"`
 	MaxItemsPerAssignee      int       `json:"max_items_per_assignee"`
 	MaxPhotosPerField        int       `json:"max_photos_per_field"`
-	ShareToken               string    `json:"share_token"`
-	HasPasscode              bool      `json:"has_passcode"`
-	CreatedBy                uuid.UUID `json:"created_by"`
-	CreatedAt                time.Time `json:"created_at"`
-	UpdatedAt                time.Time `json:"updated_at"`
+	// DueDays 整改期限天数：问题下发后多少天内完成，0 表示不设期限
+	DueDays     int       `json:"due_days"`
+	ShareToken  string    `json:"share_token"`
+	HasPasscode bool      `json:"has_passcode"`
+	CreatedBy   uuid.UUID `json:"created_by"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 func ToFormDTO(f *form.Form) FormDTO {
@@ -86,6 +88,7 @@ func ToFormDTO(f *form.Form) FormDTO {
 		RequireRectificationNote: f.RequireRectificationNote,
 		MaxItemsPerAssignee:      f.MaxItemsPerAssignee,
 		MaxPhotosPerField:        f.EffectiveMaxPhotos(),
+		DueDays:                  f.DueDays,
 		ShareToken:               f.ShareToken,
 		HasPasscode:              f.HasPasscode(),
 		CreatedBy:                f.CreatedBy,
@@ -101,6 +104,8 @@ type FormSummaryDTO struct {
 	UnassignedCount        int         `json:"unassigned_count"`
 	Progress               ProgressDTO `json:"progress"`
 	LatestSubmittedAt      *time.Time  `json:"latest_submitted_at"`
+	// ReviewCount 已提交但管理员尚未确认的问题数
+	ReviewCount int `json:"review_count"`
 }
 
 func ToFormSummaryDTO(s *form.FormSummary) FormSummaryDTO {
@@ -111,6 +116,7 @@ func ToFormSummaryDTO(s *form.FormSummary) FormSummaryDTO {
 		UnassignedCount:        s.UnassignedCount,
 		Progress:               ToProgressDTO(s.Progress),
 		LatestSubmittedAt:      s.LatestSubmittedAt,
+		ReviewCount:            s.ReviewCount,
 	}
 }
 
@@ -186,6 +192,25 @@ type DailyAssigneeProgressRowDTO struct {
 	RejectedCount  int        `json:"rejected_count"`
 }
 
+// DueStatsDTO 期限与时效：按实时状态统计，不受报表日期区间影响。
+type DueStatsDTO struct {
+	OverdueCount int `json:"overdue_count"`
+	DueSoonCount int `json:"due_soon_count"`
+	// AvgRectifyDays 已完全整改问题从下发到提交的平均天数；没有已整改问题时为 null
+	AvgRectifyDays *float64 `json:"avg_rectify_days"`
+	// OldestOpenAt 仍未完全整改问题里最早的下发时间；全部完成时为 null
+	OldestOpenAt *time.Time `json:"oldest_open_at"`
+}
+
+func toDueStatsDTO(d form.DueStats) DueStatsDTO {
+	return DueStatsDTO{
+		OverdueCount:   d.OverdueCount,
+		DueSoonCount:   d.DueSoonCount,
+		AvgRectifyDays: d.AvgRectifyDays,
+		OldestOpenAt:   d.OldestOpenAt,
+	}
+}
+
 // AssigneeReportRowDTO 责任人实时进度及占总体进度比例汇总。
 type AssigneeReportRowDTO struct {
 	FormID                 uuid.UUID   `json:"form_id"`
@@ -204,6 +229,7 @@ type AssigneeReportRowDTO struct {
 	FirstAssignedAt        *time.Time  `json:"first_assigned_at"`
 	FirstSubmittedAt       *time.Time  `json:"first_submitted_at"`
 	LatestSubmittedAt      *time.Time  `json:"latest_submitted_at"`
+	DueStats               DueStatsDTO `json:"due_stats"`
 }
 
 type DailyProgressReportDTO struct {
@@ -217,6 +243,7 @@ type DailyProgressReportDTO struct {
 	ByForm            []DailyFormProgressRowDTO     `json:"by_form"`
 	ByAssignee        []DailyAssigneeProgressRowDTO `json:"by_assignee"`
 	AssigneeSummaries []AssigneeReportRowDTO        `json:"assignee_summaries"`
+	DueStats          DueStatsDTO                   `json:"due_stats"`
 }
 
 func ToDailyProgressReportDTO(r *form.DailyProgressReport) DailyProgressReportDTO {
@@ -281,6 +308,7 @@ func ToDailyProgressReportDTO(r *form.DailyProgressReport) DailyProgressReportDT
 			FirstAssignedAt:        s.FirstAssignedAt,
 			FirstSubmittedAt:       s.FirstSubmittedAt,
 			LatestSubmittedAt:      s.LatestSubmittedAt,
+			DueStats:               toDueStatsDTO(s.DueStats),
 		})
 	}
 	return DailyProgressReportDTO{
@@ -302,6 +330,7 @@ func ToDailyProgressReportDTO(r *form.DailyProgressReport) DailyProgressReportDT
 		ByForm:            byForm,
 		ByAssignee:        byAssignee,
 		AssigneeSummaries: summaries,
+		DueStats:          toDueStatsDTO(r.DueStats),
 	}
 }
 
@@ -366,12 +395,14 @@ func ToPhotoRefDTOs(refs []form.PhotoRef, urlPrefix string) []PhotoRefDTO {
 }
 
 type RectificationDTO struct {
-	Note           string        `json:"note"`
-	RejectedReason string        `json:"rejected_reason"`
-	RejectedAt     *time.Time    `json:"rejected_at"`
-	SubmittedAt    *time.Time    `json:"submitted_at"`
-	UpdatedAt      time.Time     `json:"updated_at"`
-	Photos         []PhotoRefDTO `json:"photos"`
+	Note           string     `json:"note"`
+	RejectedReason string     `json:"rejected_reason"`
+	RejectedAt     *time.Time `json:"rejected_at"`
+	SubmittedAt    *time.Time `json:"submitted_at"`
+	// ReviewedAt 管理员确认当前这次提交的时间；为 null 且已提交即待复核
+	ReviewedAt *time.Time    `json:"reviewed_at"`
+	UpdatedAt  time.Time     `json:"updated_at"`
+	Photos     []PhotoRefDTO `json:"photos"`
 }
 
 type IssueDTO struct {
@@ -387,8 +418,12 @@ type IssueDTO struct {
 	SortOrder      int               `json:"sort_order"`
 	OriginalPhotos []PhotoRefDTO     `json:"original_photos"`
 	Rectification  *RectificationDTO `json:"rectification"`
-	CreatedAt      time.Time         `json:"created_at"`
-	UpdatedAt      time.Time         `json:"updated_at"`
+	// DueAt 生效的整改期限（单独设置优先，否则下发时间 + 表单期限天数）；null 表示不设期限
+	DueAt *time.Time `json:"due_at"`
+	// DueOverridden 期限是否单独设置过（延期）
+	DueOverridden bool      `json:"due_overridden"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 func ToIssueDTO(iss *form.Issue, mediaURLPrefix string) IssueDTO {
@@ -399,6 +434,7 @@ func ToIssueDTO(iss *form.Issue, mediaURLPrefix string) IssueDTO {
 			RejectedReason: iss.Rectification.RejectedReason,
 			RejectedAt:     iss.Rectification.RejectedAt,
 			SubmittedAt:    iss.Rectification.SubmittedAt,
+			ReviewedAt:     iss.Rectification.ReviewedAt,
 			UpdatedAt:      iss.Rectification.UpdatedAt,
 			Photos:         ToPhotoRefDTOs(iss.Rectification.Photos, mediaURLPrefix),
 		}
@@ -416,6 +452,8 @@ func ToIssueDTO(iss *form.Issue, mediaURLPrefix string) IssueDTO {
 		SortOrder:      iss.SortOrder,
 		OriginalPhotos: ToPhotoRefDTOs(iss.OriginalPhotos, mediaURLPrefix),
 		Rectification:  recDTO,
+		DueAt:          iss.DueAt,
+		DueOverridden:  iss.DueOverridden,
 		CreatedAt:      iss.CreatedAt,
 		UpdatedAt:      iss.UpdatedAt,
 	}

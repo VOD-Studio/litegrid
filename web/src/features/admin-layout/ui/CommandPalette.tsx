@@ -2,7 +2,7 @@ import type { FormSummaryDTO } from "@entities/form/model/types";
 import { cn } from "@shared/lib/cn";
 import { ProgressRing } from "@shared/ui/ProgressRing";
 import { useNavigate } from "@tanstack/react-router";
-import { BarChart3, Plus, Search, ShieldCheck } from "lucide-react";
+import { BarChart3, Inbox, Plus, Search, ShieldCheck } from "lucide-react";
 import {
 	createContext,
 	type ReactNode,
@@ -85,6 +85,13 @@ export function CommandPaletteProvider({
 				run: go(() => void navigate({ to: "/admin/forms/new" })),
 			},
 			{
+				key: "review",
+				group: "操作",
+				label: "去复核新提交的整改",
+				icon: <Inbox className="size-4" />,
+				run: go(() => void navigate({ to: "/admin/review" })),
+			},
+			{
 				key: "reports",
 				group: "操作",
 				label: "查看每日进度与导出",
@@ -156,7 +163,7 @@ export function CommandPaletteProvider({
 				isOpen={open}
 				onOpenChange={setOpen}
 				isDismissable
-				className="lg-overlay fixed inset-0 z-50 bg-[rgba(20,20,19,0.22)] backdrop-blur-[2px]"
+				className="lg-overlay fixed inset-0 z-50 bg-[rgba(15,27,45,0.22)] backdrop-blur-[2px]"
 			>
 				<Modal
 					data-side="palette"
@@ -175,10 +182,10 @@ export function CommandPaletteProvider({
 								onKeyDown={onInputKey}
 								placeholder="搜索表单，或输入要做的事…"
 								aria-label="搜索表单或操作"
-								className="h-[58px] w-full bg-transparent pr-5 pl-[50px] text-base outline-none placeholder:text-[#9c9a92]"
+								className="h-[58px] w-full bg-transparent pr-5 pl-[50px] text-base outline-none placeholder:text-[#8792a2]"
 							/>
 						</div>
-						<div className="mx-4 h-px bg-oat" />
+						<div className="mx-4 h-px bg-mist" />
 						<div
 							ref={listRef}
 							className="max-h-[380px] overflow-y-auto px-2 pt-1.5 pb-2.5"
@@ -207,12 +214,12 @@ export function CommandPaletteProvider({
 											onClick={it.run}
 											className={cn(
 												"flex h-[42px] w-full items-center gap-3 rounded-[10px] px-3 text-left text-ink-2 transition-colors",
-												i === active && "bg-ivory-2 text-foreground",
+												i === active && "bg-paper-2 text-foreground",
 											)}
 										>
 											<span
 												className={cn(
-													"flex size-[26px] shrink-0 items-center justify-center rounded-[7px] bg-ivory-2 text-muted",
+													"flex size-[26px] shrink-0 items-center justify-center rounded-[7px] bg-paper-2 text-muted",
 													i === active && "bg-white",
 												)}
 											>
@@ -231,7 +238,7 @@ export function CommandPaletteProvider({
 								);
 							})}
 						</div>
-						<div className="flex gap-4 bg-ivory px-4 py-2.5 text-xs text-muted">
+						<div className="flex gap-4 bg-paper px-4 py-2.5 text-xs text-muted">
 							<span>↑↓ 选择</span>
 							<span>↵ 打开</span>
 							<span>Esc 关闭</span>

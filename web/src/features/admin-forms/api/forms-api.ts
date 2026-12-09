@@ -61,6 +61,8 @@ export interface UpdateFormPayload {
 	require_rectification_note?: boolean;
 	max_items_per_assignee?: number;
 	max_photos_per_field?: number;
+	/** 整改期限天数，0 表示不设期限 */
+	due_days?: number;
 	passcode?: string;
 }
 
@@ -109,6 +111,7 @@ export function useCreateForm() {
 			require_rectification_note: boolean;
 			max_items_per_assignee?: number;
 			max_photos_per_field?: number;
+			due_days?: number;
 			passcode: string;
 		}) =>
 			apiRequest<FormDTO>("/api/v1/admin/forms", {

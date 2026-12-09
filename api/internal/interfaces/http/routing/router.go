@@ -71,6 +71,9 @@ func NewRouter(d *Deps) chi.Router {
 				acc.Patch("/{id}", d.AuthHandler.UpdateAccount)
 			})
 
+			// 跨表单待复核队列
+			adm.Get("/review-queue", d.FormHandler.ListReviewQueue)
+
 			// 跨表单每日进度报表与全量数据导出
 			adm.Route("/reports", func(rep chi.Router) {
 				rep.Get("/daily", d.FormHandler.GetGlobalDailyProgress)
@@ -111,6 +114,9 @@ func NewRouter(d *Deps) chi.Router {
 					f.Patch("/issues/{issueId}", d.FormHandler.UpdateIssue)
 					f.Delete("/issues/{issueId}", d.FormHandler.DeleteIssue)
 					f.Post("/issues/{issueId}/reject", d.FormHandler.RejectIssue)
+					f.Post("/issues/{issueId}/review", d.FormHandler.ConfirmReview)
+					f.Delete("/issues/{issueId}/review", d.FormHandler.UndoReview)
+					f.Put("/issues/{issueId}/due", d.FormHandler.SetIssueDue)
 
 					f.Post("/media", d.FormHandler.UploadMedia)
 					f.Get("/media/{mediaId}", d.FormHandler.ServeMedia)

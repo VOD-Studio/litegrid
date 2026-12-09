@@ -32,6 +32,8 @@ export interface FormDTO {
 	require_rectification_note: boolean;
 	max_items_per_assignee: number;
 	max_photos_per_field: number;
+	/** 整改期限：问题下发后多少天内完成，0 表示不设期限 */
+	due_days: number;
 	share_token: string;
 	has_passcode: boolean;
 	created_by: string;
@@ -46,6 +48,8 @@ export interface FormSummaryDTO extends FormDTO {
 	unassigned_count: number;
 	progress: ProgressDTO;
 	latest_submitted_at: string | null;
+	/** 已提交整改、管理员尚未确认的问题数（待复核） */
+	review_count: number;
 }
 
 /** 表单最近动态条目 */
@@ -121,6 +125,17 @@ export interface DailyAssigneeProgressRowDTO {
 	rejected_count: number;
 }
 
+/** 期限与时效：按实时状态统计，不受报表日期区间影响 */
+export interface DueStatsDTO {
+	overdue_count: number;
+	/** 期限在 3 天内、仍未完全整改的问题数 */
+	due_soon_count: number;
+	/** 已完全整改问题从下发到提交的平均天数；没有已整改问题时为 null */
+	avg_rectify_days: number | null;
+	/** 仍未完全整改的问题里最早的下发时间；全部完成时为 null */
+	oldest_open_at: string | null;
+}
+
 /** 责任人实时进度及占总体进度比例汇总 */
 export interface AssigneeReportRowDTO {
 	form_id: string;
@@ -143,6 +158,7 @@ export interface AssigneeReportRowDTO {
 	first_assigned_at: string | null;
 	first_submitted_at: string | null;
 	latest_submitted_at: string | null;
+	due_stats: DueStatsDTO;
 }
 
 /** 每日完成进度聚合报表 */
@@ -157,6 +173,7 @@ export interface DailyProgressReportDTO {
 	by_form: DailyFormProgressRowDTO[];
 	by_assignee: DailyAssigneeProgressRowDTO[];
 	assignee_summaries: AssigneeReportRowDTO[];
+	due_stats: DueStatsDTO;
 }
 
 /** 责任人实体 */
@@ -193,6 +210,8 @@ export interface RectificationDTO {
 	rejected_reason: string;
 	rejected_at: string | null;
 	submitted_at: string | null;
+	/** 管理员确认当前这次提交的时间；为 null 且已提交即待复核 */
+	reviewed_at: string | null;
 	updated_at: string;
 	photos: PhotoRefDTO[];
 }
@@ -211,6 +230,10 @@ export interface IssueDTO {
 	sort_order: number;
 	original_photos: PhotoRefDTO[];
 	rectification: RectificationDTO | null;
+	/** 生效的整改期限（单独设置优先，否则下发时间 + 表单期限天数）；null 表示不设期限 */
+	due_at: string | null;
+	/** 期限是否单独设置过（延期） */
+	due_overridden: boolean;
 	created_at: string;
 	updated_at: string;
 }

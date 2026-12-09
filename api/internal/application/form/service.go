@@ -34,8 +34,10 @@ type CreateFormInput struct {
 	RequireRectificationNote bool
 	MaxItemsPerAssignee      int
 	MaxPhotosPerField        int
-	Passcode                 string
-	CreatedBy                uuid.UUID
+	// DueDays 整改期限天数；0 表示不设期限
+	DueDays   int
+	Passcode  string
+	CreatedBy uuid.UUID
 }
 
 // CreateForm 创建新的整改表单并生成高熵 Share Link 令牌。
@@ -68,6 +70,9 @@ func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.For
 	if maxPhotos < 1 || maxPhotos > form.MaxRectificationPhotos {
 		return nil, shared.Validation("单字段照片上限须在 1 到 9 张之间")
 	}
+	if err := form.ValidateDueDays(in.DueDays); err != nil {
+		return nil, err
+	}
 	passcodeHash, err := hashOptionalPasscode(in.Passcode)
 	if err != nil {
 		return nil, err
@@ -87,6 +92,7 @@ func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.For
 		RequireRectificationNote: in.RequireRectificationNote,
 		MaxItemsPerAssignee:      in.MaxItemsPerAssignee,
 		MaxPhotosPerField:        maxPhotos,
+		DueDays:                  in.DueDays,
 		ShareToken:               token,
 		PasscodeHash:             passcodeHash,
 		CreatedBy:                in.CreatedBy,
@@ -124,6 +130,8 @@ type UpdateFormInput struct {
 	RequireRectificationNote *bool
 	MaxItemsPerAssignee      *int
 	MaxPhotosPerField        *int
+	// DueDays 整改期限天数；nil 表示不修改，0 表示取消期限
+	DueDays *int
 	// Passcode 为 nil 表示不修改；为空字符串表示清除口令；非空表示设置新口令（4-16 字符）
 	Passcode *string
 }
@@ -169,6 +177,12 @@ func (s *Service) UpdateForm(ctx context.Context, id uuid.UUID, in UpdateFormInp
 			return nil, shared.Validation("单字段照片上限须在 1 到 9 张之间")
 		}
 		f.MaxPhotosPerField = *in.MaxPhotosPerField
+	}
+	if in.DueDays != nil {
+		if err := form.ValidateDueDays(*in.DueDays); err != nil {
+			return nil, err
+		}
+		f.DueDays = *in.DueDays
 	}
 	if in.Passcode != nil {
 		hash, err := hashOptionalPasscode(*in.Passcode)
@@ -221,6 +235,7 @@ func (s *Service) DuplicateForm(ctx context.Context, sourceID uuid.UUID, in Dupl
 		RequireRectificationNote: src.RequireRectificationNote,
 		MaxItemsPerAssignee:      src.MaxItemsPerAssignee,
 		MaxPhotosPerField:        src.EffectiveMaxPhotos(),
+		DueDays:                  src.DueDays,
 		ShareToken:               token,
 		PasscodeHash:             "",
 		CreatedBy:                in.CreatedBy,
@@ -815,6 +830,38 @@ func (s *Service) DeleteIssue(ctx context.Context, formID, issueID uuid.UUID) er
 // RejectIssue 管理员将完全整改或部分整改的问题退回重改，保留原整改照片并记录可选退回原因。
 func (s *Service) RejectIssue(ctx context.Context, formID, issueID uuid.UUID, reason string) (*form.Issue, error) {
 	return s.forms.RejectRectification(ctx, formID, issueID, strings.TrimSpace(reason), time.Now().UTC())
+}
+
+// ConfirmReview 管理员确认当前这次整改提交，问题离开待复核队列；状态不变。
+func (s *Service) ConfirmReview(ctx context.Context, formID, issueID uuid.UUID) (*form.Issue, error) {
+	now := time.Now().UTC()
+	return s.forms.SetIssueReviewed(ctx, formID, issueID, &now)
+}
+
+// UndoReview 撤销复核确认，问题回到待复核队列（用于「通过」后的撤销）。
+func (s *Service) UndoReview(ctx context.Context, formID, issueID uuid.UUID) (*form.Issue, error) {
+	return s.forms.SetIssueReviewed(ctx, formID, issueID, nil)
+}
+
+// SetIssueDueAt 单独设置某个问题的整改期限（延期）；dueAt 为 nil 时恢复按表单期限天数计算。
+func (s *Service) SetIssueDueAt(ctx context.Context, formID, issueID uuid.UUID, dueAt *time.Time) (*form.Issue, error) {
+	if dueAt != nil {
+		iss, err := s.forms.GetIssueByID(ctx, formID, issueID)
+		if err != nil {
+			return nil, err
+		}
+		if err := form.ValidateIssueDueAt(iss.CreatedAt, *dueAt); err != nil {
+			return nil, err
+		}
+		utc := dueAt.UTC()
+		dueAt = &utc
+	}
+	return s.forms.SetIssueDueAt(ctx, formID, issueID, dueAt)
+}
+
+// ListReviewQueue 列出跨表单的待复核问题。
+func (s *Service) ListReviewQueue(ctx context.Context) ([]*form.Issue, error) {
+	return s.forms.ListReviewQueue(ctx)
 }
 
 func (s *Service) findAssigneeByNameLabel(ctx context.Context, formID uuid.UUID, name, label string) (*form.Assignee, error) {

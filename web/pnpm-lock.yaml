@@ -14,6 +14,9 @@ importers:
       '@heroui/styles':
         specifier: ^3.2.8
         version: 3.2.8(tailwindcss@4.3.5)
+      '@internationalized/date':
+        specifier: ^3.12.4
+        version: 3.12.4
       '@tanstack/react-form':
         specifier: ^1.33.6
         version: 1.33.6(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

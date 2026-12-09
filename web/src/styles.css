@@ -2,10 +2,10 @@
 @import "@heroui/styles";
 
 /*
- * Litegrid 主题（Claude 色彩体系）：只改令牌，不改 HeroUI 组件结构。
- * - 象牙底 + 白色纸面 + 暖灰阶，层次靠色块与柔和阴影而非描边。
- * - 唯一强调色为 Clay；主按钮用加深的 #C15F3C 保证白字对比度 ≥ 4.5。
- * - 字段为无边框的暖色块，聚焦用内描边，避免在 overflow:hidden 容器里被裁切。
+ * Litegrid 主题（钴蓝·图纸）：只改令牌，不改 HeroUI 组件结构。
+ * - 冷白底 + 白色纸面 + 蓝灰阶，层次靠色块与单档软阴影而非描边。
+ * - 唯一强调色为钴蓝 #1f5bd8（白字对比度 5.9:1）；状态色另成一组且用图标形状区分。
+ * - 字段为无边框色块，聚焦用内描边，避免在 overflow 容器里被裁切。
  */
 @layer base {
 	:root,
@@ -15,42 +15,42 @@
 	[data-theme="default"] {
 		color-scheme: light;
 
-		--background: #faf9f5;
-		--foreground: #141413;
-		--muted: #73726c;
+		--background: #f5f7fa;
+		--foreground: #0f1b2d;
+		--muted: #5b6577;
 
 		--surface: #ffffff;
-		--surface-foreground: #141413;
-		--surface-secondary: #f5f4ed;
-		--surface-tertiary: #f0eee6;
+		--surface-foreground: #0f1b2d;
+		--surface-secondary: #eef1f5;
+		--surface-tertiary: #e7ebf0;
 		--overlay: #ffffff;
-		--overlay-foreground: #141413;
+		--overlay-foreground: #0f1b2d;
 
-		--default: #f0eee6;
-		--default-foreground: #3d3d3a;
+		--default: #e7ebf0;
+		--default-foreground: #2e3a4d;
 
-		--accent: #c15f3c;
+		--accent: #1f5bd8;
 		--accent-foreground: #ffffff;
-		--focus: #d97757;
-		--link: #c15f3c;
+		--focus: #1f5bd8;
+		--link: #1f5bd8;
 
-		--success: #6b8a47;
+		--success: #23855a;
 		--success-foreground: #ffffff;
-		--warning: #c9a82d;
-		--warning-foreground: #141413;
-		--danger: #b5483a;
+		--warning: #c48a0a;
+		--warning-foreground: #0f1b2d;
+		--danger: #c8372d;
 		--danger-foreground: #ffffff;
 
-		--border: #e8e6dc;
-		--separator: #f0eee6;
+		--border: #dde2e9;
+		--separator: #e7ebf0;
 		--segment: #ffffff;
-		--segment-foreground: #141413;
+		--segment-foreground: #0f1b2d;
 
 		--radius: 0.625rem;
 		--field-radius: 0.625rem;
-		--field-background: #f5f4ed;
-		--field-foreground: #141413;
-		--field-placeholder: #9c9a92;
+		--field-background: #eef1f5;
+		--field-foreground: #0f1b2d;
+		--field-placeholder: #8792a2;
 		--field-border: transparent;
 		--field-border-width: 0px;
 		--field-shadow: none;
@@ -60,27 +60,27 @@
 		--shadow-soft: 0 4px 24px rgb(0 0 0 / 0.05);
 		--surface-shadow: var(--shadow-soft);
 		--overlay-shadow: var(--shadow-soft);
-		--backdrop: rgba(20, 20, 19, 0.28);
+		--backdrop: rgba(15, 27, 45, 0.28);
 
-		/* 业务状态色：完全整改 / 部分整改 / 驳回 / 待整改 */
-		--st-ok: #6b8a47;
-		--st-ok-soft: #eef2e6;
-		--st-ok-fg: #4f6833;
-		--st-part: #c9a82d;
-		--st-part-soft: #f7f0d6;
-		--st-part-fg: #7a6417;
-		--st-rej: #b5483a;
-		--st-rej-soft: #f8e9e5;
-		--st-rej-fg: #9a3a2e;
-		--st-pend: #b0aea5;
-		--st-pend-soft: #f0eee6;
-		--st-pend-fg: #5e5d59;
+		/* 业务状态色：完全整改 / 部分整改 / 驳回 / 待整改；-fg 为浅底上的文字色（≥ 4.5:1） */
+		--st-ok: #23855a;
+		--st-ok-soft: #e3f3ea;
+		--st-ok-fg: #17683f;
+		--st-part: #c48a0a;
+		--st-part-soft: #fbf0d5;
+		--st-part-fg: #7f5a00;
+		--st-rej: #c8372d;
+		--st-rej-soft: #fce9e7;
+		--st-rej-fg: #a82a21;
+		--st-pend: #8a93a3;
+		--st-pend-soft: #e7ebf0;
+		--st-pend-fg: #4f5869;
 	}
 
 	body {
 		font-family:
-			"Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
-			"Microsoft YaHei", "Segoe UI", sans-serif;
+			Inter, "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC",
+			"Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
 		background-color: var(--background);
 		color: var(--foreground);
 		-webkit-font-smoothing: antialiased;
@@ -104,16 +104,15 @@
 }
 
 @theme inline {
-	--color-ivory: #faf9f5;
-	--color-ivory-2: #f5f4ed;
-	--color-oat: #f0eee6;
-	--color-oat-2: #e8e6dc;
-	--color-clay: #d97757;
-	--color-clay-strong: #c15f3c;
-	--color-clay-deep: #a94f30;
-	--color-clay-soft: #fbeee7;
-	--color-ink: #141413;
-	--color-ink-2: #3d3d3a;
+	--color-paper: #f5f7fa;
+	--color-paper-2: #eef1f5;
+	--color-mist: #e7ebf0;
+	--color-mist-2: #dde2e9;
+	--color-brand: #1f5bd8;
+	--color-brand-deep: #1747ae;
+	--color-brand-soft: #e8effc;
+	--color-ink: #0f1b2d;
+	--color-ink-2: #2e3a4d;
 	--color-st-ok: var(--st-ok);
 	--color-st-ok-soft: var(--st-ok-soft);
 	--color-st-ok-fg: var(--st-ok-fg);
@@ -126,8 +125,8 @@
 	--color-st-pend: var(--st-pend);
 	--color-st-pend-soft: var(--st-pend-soft);
 	--color-st-pend-fg: var(--st-pend-fg);
-	--font-serif: "Noto Serif SC", "Source Serif 4", Georgia, serif;
-	--font-num: "Source Serif 4", Georgia, serif;
+	--font-display: Inter, "Noto Sans SC", -apple-system, "PingFang SC", sans-serif;
+	--font-num: Inter, -apple-system, "Segoe UI", sans-serif;
 	--font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 	--shadow-soft: 0 4px 24px rgb(0 0 0 / 0.05);
 	--ease-spring: cubic-bezier(0.3, 1.25, 0.4, 1);
@@ -181,10 +180,10 @@
 }
 
 @layer utilities {
-	/** 数字统一用衬线等宽数字，位数变化时不抖动 */
+	/** 数字统一用等宽数字，位数变化时不抖动 */
 	.num {
 		font-family: var(--font-num);
-		font-variant-numeric: tabular-nums lining-nums;
+		font-variant-numeric: tabular-nums;
 	}
 }
 
@@ -238,6 +237,48 @@
 	to {
 		stroke-dashoffset: 0;
 	}
+}
+
+@keyframes lg-indeterminate {
+	from {
+		left: -30%;
+	}
+	to {
+		left: 100%;
+	}
+}
+
+/** 不确定进度条：原图加载中等 */
+.lg-indeterminate {
+	animation: lg-indeterminate 1s ease-in-out infinite;
+}
+
+/* ===== 加载：骨架闪光与延迟淡入 ===== */
+@keyframes lg-shimmer {
+	from {
+		background-position: 150% 0;
+	}
+	to {
+		background-position: -50% 0;
+	}
+}
+
+@keyframes lg-loading-in {
+	from {
+		opacity: 0;
+	}
+}
+
+.lg-skeleton {
+	border-radius: 8px;
+	background: linear-gradient(90deg, #e7ebf0 0%, #f1f4f8 45%, #e7ebf0 80%);
+	background-size: 200% 100%;
+	animation: lg-shimmer 1.4s ease-in-out infinite;
+}
+
+/** 骨架延迟 120ms 才出现，快速返回的请求不会闪一下 */
+.lg-loading-in {
+	animation: lg-loading-in 0.2s ease-out 0.12s both;
 }
 
 .lg-rise {
@@ -399,7 +440,7 @@
 
 .lg-menu-item[data-focused],
 .lg-menu-item[data-hovered] {
-	background: var(--color-ivory-2);
+	background: var(--color-paper-2);
 	color: var(--foreground);
 }
 
@@ -424,7 +465,7 @@
 	width: 22px;
 	height: 22px;
 	border-radius: 9999px;
-	color: #9c9a92;
+	color: #8792a2;
 	transition:
 		color 0.12s,
 		background-color 0.12s;
@@ -446,7 +487,7 @@
 	padding: 9px 12px;
 	border-radius: 10px;
 	background: var(--foreground);
-	color: #f5f4ed;
+	color: #eef1f5;
 	font-size: 12.5px;
 	font-weight: 400;
 	line-height: 1.65;
@@ -471,6 +512,43 @@
 .lg-tip:focus-visible .lg-tip__bubble {
 	opacity: 1;
 	transform: translate(-50%, 0);
+}
+
+/* ===== 列表悬停滑块（对应 violet ListHighlight） =====
+ * 容器 ::before 是一块底色，跟随 data-hl-item 条目滑动 280ms；从外面进入时只淡入（data-hl-jump）。
+ * 条目本身不写 :hover 底色；选中底色由条目自己画，压在滑块之上。
+ */
+.lg-hl {
+	position: relative;
+	isolation: isolate;
+}
+
+.lg-hl::before {
+	content: "";
+	position: absolute;
+	z-index: -1;
+	top: 0;
+	left: 0;
+	width: var(--hl-w, 0px);
+	height: var(--hl-h, 0px);
+	border-radius: var(--hl-radius, 10px);
+	background: var(--hl-color, var(--surface-secondary));
+	opacity: 0;
+	pointer-events: none;
+	transform: translate3d(var(--hl-x, 0px), var(--hl-y, 0px), 0);
+	transition:
+		transform 280ms cubic-bezier(0.32, 0.72, 0, 1),
+		width 280ms cubic-bezier(0.32, 0.72, 0, 1),
+		height 280ms cubic-bezier(0.32, 0.72, 0, 1),
+		opacity 120ms ease;
+}
+
+.lg-hl[data-hl-visible="true"]::before {
+	opacity: 1;
+}
+
+.lg-hl[data-hl-jump="true"]::before {
+	transition: opacity 120ms ease;
 }
 
 /* 移动端底部安全区适配 */

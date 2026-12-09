@@ -17,7 +17,7 @@ function firstError(errors: unknown[]) {
 	return typeof e === "string" ? e : ((e as { message?: string }).message ?? "");
 }
 
-/** 登录页：象牙底上淡淡的方格纹理（呼应标志），中间一张纸面卡片；失败时卡片轻摇并展开错误提示。 */
+/** 登录页：浅底上淡淡的方格纹理（呼应标志），中间一张纸面卡片；失败时卡片轻摇并展开错误提示。 */
 function LoginPage() {
 	const navigate = useNavigate();
 	const login = useLogin();
@@ -41,10 +41,10 @@ function LoginPage() {
 	});
 
 	const field =
-		"mt-1.5 block h-[46px] w-full rounded-xl bg-ivory-2 px-3.5 text-[15px] outline-none transition focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]";
+		"mt-1.5 block h-[46px] w-full rounded-xl bg-paper-2 px-3.5 text-[15px] outline-none transition focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]";
 
 	return (
-		<div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-ivory px-4 py-10">
+		<div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-paper px-4 py-10">
 			<div
 				aria-hidden="true"
 				className="absolute inset-0 [mask-image:radial-gradient(ellipse_60%_55%_at_50%_45%,#000_20%,transparent_75%)]"
@@ -62,14 +62,14 @@ function LoginPage() {
 				)}
 			>
 				<LogoMark size={40} />
-				<h1 className="mt-5 font-serif text-[26px] font-medium">登录 Litegrid</h1>
+				<h1 className="mt-5 font-display text-[26px] font-semibold">登录 Litegrid</h1>
 				<p className="mt-1.5 text-muted">管理整改表单、复核与导出</p>
 
 				<div className="lg-collapse" data-open={Boolean(error)}>
 					<div>
 						<p
 							role="alert"
-							className="mt-3.5 rounded-[10px] bg-st-rej-soft px-3 py-2.5 text-[13.5px] text-[#7e2f25]"
+							className="mt-3.5 rounded-[10px] bg-st-rej-soft px-3 py-2.5 text-[13.5px] text-[#8a2219]"
 						>
 							{error}
 						</p>
@@ -120,7 +120,7 @@ function LoginPage() {
 										type="button"
 										onClick={() => setShowPw((v) => !v)}
 										aria-label={showPw ? "隐藏密码" : "显示密码"}
-										className="absolute top-[13px] right-1.5 flex size-8 items-center justify-center rounded-lg text-muted hover:bg-oat"
+										className="absolute top-[13px] right-1.5 flex size-8 items-center justify-center rounded-lg text-muted hover:bg-mist"
 									>
 										{showPw ? (
 											<EyeOff className="size-[18px]" />
@@ -140,7 +140,7 @@ function LoginPage() {
 					<button
 						type="submit"
 						disabled={login.isPending}
-						className="flex h-12 w-full items-center justify-center gap-2 rounded-[13px] bg-clay-strong text-[15px] font-semibold text-white transition hover:bg-clay-deep active:scale-[0.98] disabled:opacity-70"
+						className="flex h-12 w-full items-center justify-center gap-2 rounded-[13px] bg-brand text-[15px] font-semibold text-white transition hover:bg-brand-deep active:scale-[0.98] disabled:opacity-70"
 					>
 						{login.isPending && (
 							<span className="size-[17px] animate-spin rounded-full border-[2.5px] border-white/35 border-t-white" />

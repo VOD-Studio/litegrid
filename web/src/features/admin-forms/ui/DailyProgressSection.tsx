@@ -1,14 +1,18 @@
 import type { AssigneeReportRowDTO, DailyProgressReportDTO } from "@entities/form/model/types";
-import { Card, Chip, ProgressBar, SearchField, Spinner, Tabs } from "@heroui/react";
+import { Card, Chip, ProgressBar, SearchField, Tabs } from "@heroui/react";
 import { cn } from "@shared/lib/cn";
-import { formatRelativeTime, offsetLocalISODate } from "@shared/lib/date";
+import { formatLocalISODate, formatRelativeTime, offsetLocalISODate } from "@shared/lib/date";
 import { formatPercent } from "@shared/lib/format";
+import { DateRangePicker, type DateRangePreset } from "@shared/ui/DateRangePicker";
+import { useListHighlight } from "@shared/ui/ListHighlight";
+import { PageSkeleton } from "@shared/ui/Loading";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { ArrowDownUp, CalendarDays, FileSpreadsheet, FolderArchive } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { DailyProgressCharts } from "./DailyProgressCharts";
 
 type RangePresetKey = "today" | "7d" | "14d" | "30d" | "all" | "custom";
-type TableTabKey = "summary" | "days" | "matrix" | "by_form" | "by_assignee";
+type TableTabKey = "summary" | "due" | "days" | "matrix" | "by_form" | "by_assignee";
 type SummarySortKey =
 	| "contribution"
 	| "rate"
@@ -284,6 +288,46 @@ export function DailyProgressSection({
 		);
 	}, [byAssignee, dailyAssigneeSearch, includeFormBreakdown]);
 
+	const rangePresets = useMemo<DateRangePreset[]>(() => {
+		const now = new Date();
+		const monthStart = formatLocalISODate(new Date(now.getFullYear(), now.getMonth(), 1));
+		const lastMonthStart = formatLocalISODate(
+			new Date(now.getFullYear(), now.getMonth() - 1, 1),
+		);
+		const lastMonthEnd = formatLocalISODate(new Date(now.getFullYear(), now.getMonth(), 0));
+		const list: DateRangePreset[] = [
+			{ label: "今天", range: { from: today, to: today } },
+			{ label: "最近 7 天", range: { from: offsetLocalISODate(-6), to: today } },
+			{ label: "最近 14 天", range: { from: offsetLocalISODate(-13), to: today } },
+			{ label: "最近 30 天", range: { from: offsetLocalISODate(-29), to: today } },
+			{ label: "本月", hint: "至今", range: { from: monthStart, to: today } },
+			{ label: "上个月", range: { from: lastMonthStart, to: lastMonthEnd } },
+		];
+		if (allRangeStart)
+			list.push({
+				label: "全部周期",
+				hint: "自最早一题",
+				range: { from: allRangeStart, to: today },
+			});
+		return list;
+	}, [today, allRangeStart]);
+
+	const dueStats = report?.due_stats;
+	const dueRows = useMemo(
+		() =>
+			[...assigneeSummaries]
+				.filter((r) => r.progress.total > 0)
+				.sort(
+					(a, b) =>
+						b.due_stats.overdue_count - a.due_stats.overdue_count ||
+						b.due_stats.due_soon_count - a.due_stats.due_soon_count ||
+						b.progress.total -
+							b.progress.rectified -
+							(a.progress.total - a.progress.rectified),
+				),
+		[assigneeSummaries],
+	);
+
 	const showEventDiffHint =
 		periodSummary.rectified_count > 0 &&
 		periodSummary.rectified_count !== periodSummary.net_rectified_count;
@@ -352,33 +396,17 @@ export function DailyProgressSection({
 							)}
 						</div>
 
-						<div className="flex items-center gap-1.5 rounded-xl bg-ivory px-2.5 py-1 text-xs">
-							<input
-								type="date"
-								aria-label="开始日期"
-								value={from}
-								max={to || undefined}
-								onChange={(e) => {
-									if (e.target.value) onRangeChange(e.target.value, to);
-								}}
-								className="bg-transparent text-xs text-foreground outline-none tabular-nums"
-							/>
-							<span className="text-muted">至</span>
-							<input
-								type="date"
-								aria-label="结束日期"
-								value={to}
-								min={from || undefined}
-								onChange={(e) => {
-									if (e.target.value) onRangeChange(from, e.target.value);
-								}}
-								className="bg-transparent text-xs text-foreground outline-none tabular-nums"
-							/>
-						</div>
+						<DateRangePicker
+							value={{ from, to }}
+							onChange={(r) => onRangeChange(r.from, r.to)}
+							presets={rangePresets}
+							min={allRangeStart || undefined}
+							max={today}
+						/>
 
 						<a
 							href={exportUrl}
-							className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-clay-strong px-3 text-xs font-medium text-white transition hover:bg-clay-deep"
+							className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-brand px-3 text-xs font-medium text-white transition hover:bg-brand-deep"
 						>
 							<FileSpreadsheet className="size-3.5" />
 							导出进度报表 (.xlsx)
@@ -388,7 +416,7 @@ export function DailyProgressSection({
 							<button
 								type="button"
 								onClick={onOpenPackageExport}
-								className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-ivory px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
+								className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-paper px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
 							>
 								<FolderArchive className="size-3.5 text-accent" />
 								导出明细与图 (.zip)
@@ -397,82 +425,110 @@ export function DailyProgressSection({
 					</div>
 				</div>
 
-				{/* 跨天去重汇总指标条 */}
-				<div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-					<div className="rounded-xl bg-surface-secondary/50 px-3 py-2.5">
-						<div className="flex items-center justify-between text-[11px] text-muted">
-							<span>当前整体完成</span>
-							<span className="font-medium text-st-ok-fg tabular-nums">
-								{formatPercent(overallRatePct)}
-							</span>
-						</div>
-						<p className="mt-0.5 text-lg font-semibold text-foreground tabular-nums">
-							{overall.rectified}
-							<span className="ml-1 text-xs font-normal text-muted">
-								/ {overall.total} 题
-							</span>
-						</p>
-						<p className="mt-0.5 text-[10px] text-muted tabular-nums">
-							部分 {overall.partial} · 待改 {overall.pending}
-							{overall.rejected > 0 ? ` · 退回 ${overall.rejected}` : ""}
-						</p>
-					</div>
-
-					<div className="rounded-xl bg-surface-secondary/50 px-3 py-2.5">
-						<p className="text-[11px] text-muted">区间净达标（去重）</p>
-						<p className="mt-0.5 text-lg font-semibold text-st-ok-fg tabular-nums">
+				{/* 区间汇总：排版而非卡片；当前超期按实时状态统计 */}
+				<div className="flex flex-wrap items-end gap-x-9 gap-y-5">
+					<Metric label="当前整体完成" className="min-w-[200px]">
+						<span className="num text-[34px] leading-none font-semibold text-st-ok-fg">
+							{overallRatePct.toFixed(1)}
+						</span>
+						<span className="num text-lg text-st-ok-fg">%</span>
+						<span className="num ml-2 text-sm text-muted">
+							{overall.rectified} / {overall.total} 题
+						</span>
+						<span
+							className="mt-2.5 flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-mist"
+							aria-hidden="true"
+						>
+							{(
+								[
+									[overall.rectified, "var(--st-ok)"],
+									[overall.partial, "var(--st-part)"],
+									[overall.rejected, "var(--st-rej)"],
+								] as const
+							).map(([n, c]) => (
+								<span
+									key={c}
+									className="h-full rounded-full"
+									style={{
+										width: `${overall.total ? (n / overall.total) * 100 : 0}%`,
+										background: c,
+									}}
+								/>
+							))}
+						</span>
+						<span className="num mt-1.5 block text-xs text-muted">
+							部分 {overall.partial} · 待改 {overall.pending} · 退回{" "}
+							{overall.rejected}
+						</span>
+					</Metric>
+					<Metric
+						label="区间净达标"
+						foot={
+							showEventDiffHint
+								? `区间提交过完全整改 ${periodSummary.rectified_count} 题（含重提）`
+								: "与累计完成增量口径一致"
+						}
+					>
+						<span className="num text-[34px] leading-none font-semibold">
 							{periodSummary.net_rectified_count}
-							{overall.total > 0 && periodSummary.net_rectified_count > 0 && (
-								<span className="ml-1.5 text-[11px] font-normal text-st-ok-fg">
-									+
-									{formatPercent(
-										(periodSummary.net_rectified_count * 100) / overall.total,
-									)}
-								</span>
-							)}
-						</p>
-						<p className="mt-0.5 text-[10px] text-muted tabular-nums">
-							{showEventDiffHint
-								? `区间提交过完全整改 ${periodSummary.rectified_count} 题（含重提/回退）`
-								: `与累计完成增量口径一致`}
-						</p>
-					</div>
-
-					<div className="rounded-xl bg-surface-secondary/50 px-3 py-2.5">
-						<p className="text-[11px] text-muted">区间部分整改（去重）</p>
-						<p className="mt-0.5 text-lg font-semibold text-accent tabular-nums">
+						</span>
+						{overall.total > 0 && periodSummary.net_rectified_count > 0 && (
+							<span className="num ml-1.5 text-[13px] text-st-ok-fg">
+								+
+								{formatPercent(
+									(periodSummary.net_rectified_count * 100) / overall.total,
+								)}
+							</span>
+						)}
+					</Metric>
+					<Metric
+						label="区间部分整改"
+						foot={
+							periodSummary.active_assignee_count > 0
+								? `活跃 ${periodSummary.active_assignee_count} 人 · ${periodSummary.active_days} 天`
+								: `活跃 ${periodSummary.active_days} 天`
+						}
+					>
+						<span className="num text-[34px] leading-none font-semibold">
 							{periodSummary.partial_count}
-						</p>
-						<p className="mt-0.5 text-[10px] text-muted tabular-nums">
-							{periodSummary.active_assignee_count > 0
-								? `区间活跃 ${periodSummary.active_assignee_count} 人 · ${periodSummary.active_days} 天`
-								: `活跃 ${periodSummary.active_days} 天`}
-						</p>
-					</div>
-
-					<div className="rounded-xl bg-surface-secondary/50 px-3 py-2.5">
-						<p className="text-[11px] text-muted">区间新增 / 退回</p>
-						<p className="mt-0.5 text-lg font-semibold text-foreground tabular-nums">
+						</span>
+					</Metric>
+					<Metric label="区间新增 / 退回" foot="退回按问题去重统计">
+						<span className="num text-[34px] leading-none font-semibold">
 							+{periodSummary.created_count}
-							{periodSummary.rejected_count > 0 && (
-								<span className="ml-2 text-sm font-medium text-danger">
-									退回 {periodSummary.rejected_count}
-								</span>
-							)}
-						</p>
-						<p className="mt-0.5 text-[10px] text-muted tabular-nums">
-							{periodSummary.rejected_count > 0
-								? "退回按问题去重统计"
-								: "区间内无退回重改记录"}
-						</p>
-					</div>
+						</span>
+						{periodSummary.rejected_count > 0 && (
+							<span className="num ml-2.5 text-lg font-semibold text-st-rej-fg">
+								退回 {periodSummary.rejected_count}
+							</span>
+						)}
+					</Metric>
+					{dueStats && (
+						<Metric
+							label="当前超期"
+							foot={`3 天内到期 ${dueStats.due_soon_count}${
+								dueStats.avg_rectify_days !== null
+									? ` · 平均 ${dueStats.avg_rectify_days.toFixed(1)} 天整改`
+									: ""
+							}`}
+						>
+							<span
+								className={cn(
+									"num text-[34px] leading-none font-semibold",
+									dueStats.overdue_count > 0
+										? "text-st-rej-fg"
+										: "text-foreground",
+								)}
+							>
+								{dueStats.overdue_count}
+							</span>
+							<span className="ml-1.5 text-[13px] text-muted">题未按期</span>
+						</Metric>
+					)}
 				</div>
 
 				{isLoading ? (
-					<div className="flex items-center justify-center gap-2 py-12 text-xs text-muted">
-						<Spinner size="sm" />
-						正在统计进度与占比数据…
-					</div>
+					<PageSkeleton variant="report" label="正在统计进度与占比" />
 				) : error ? (
 					<div className="rounded-xl border border-danger/30 bg-danger/5 px-4 py-6 text-center text-xs text-danger">
 						{error.message || "加载每日进度失败"}
@@ -508,6 +564,17 @@ export function DailyProgressSection({
 											责任人进度与占比（{assigneeSummaries.length}）
 											<Tabs.Indicator />
 										</Tabs.Tab>
+										{dueStats && (
+											<Tabs.Tab id="due">
+												超期与时效
+												{dueStats.overdue_count > 0 && (
+													<span className="num text-st-rej-fg">
+														（{dueStats.overdue_count}）
+													</span>
+												)}
+												<Tabs.Indicator />
+											</Tabs.Tab>
+										)}
 										<Tabs.Tab id="days">
 											按日汇总（{visibleDaysDesc.length} 天）
 											<Tabs.Indicator />
@@ -562,7 +629,7 @@ export function DailyProgressSection({
 												</SearchField>
 											</div>
 
-											<div className="max-h-96 overflow-auto rounded-xl">
+											<TableScroll className="max-h-96">
 												<table className="w-full min-w-[820px] border-collapse text-left text-xs">
 													<thead className="sticky top-0 z-10 bg-surface-secondary text-[11px] font-medium text-muted">
 														<tr className="border-b border-border">
@@ -675,6 +742,7 @@ export function DailyProgressSection({
 															);
 															return (
 																<tr
+																	data-hl-item=""
 																	key={`${row.form_id}-${row.assignee_id ?? "unassigned"}`}
 																	onClick={
 																		clickable
@@ -685,7 +753,7 @@ export function DailyProgressSection({
 																			: undefined
 																	}
 																	className={cn(
-																		"transition hover:bg-surface-secondary/50",
+																		"transition-colors",
 																		clickable &&
 																			"cursor-pointer",
 																	)}
@@ -842,10 +910,150 @@ export function DailyProgressSection({
 														</tr>
 													</tfoot>
 												</table>
-											</div>
+											</TableScroll>
 										</>
 									)}
 								</Tabs.Panel>
+
+								{dueStats && (
+									<Tabs.Panel id="due" className="space-y-2.5 pt-2.5">
+										<p className="text-[11px] text-muted">
+											按问题当前状态统计，不受上方日期范围影响；平均整改天数 =
+											下发到完全整改
+										</p>
+										<TableScroll className="max-h-96">
+											<table className="w-full min-w-[720px] border-collapse text-left text-xs">
+												<thead className="sticky top-0 z-10 bg-surface-secondary text-[11px] font-medium text-muted">
+													<tr className="border-b border-border">
+														<th className="px-3.5 py-2.5">责任人</th>
+														{includeFormBreakdown && (
+															<th className="px-3 py-2.5">
+																所属表单
+															</th>
+														)}
+														<th className="w-40 px-3 py-2.5">
+															未完成构成
+														</th>
+														<th className="px-2.5 py-2.5 text-right">
+															未完成
+														</th>
+														<th className="px-2.5 py-2.5 text-right">
+															已超期
+														</th>
+														<th className="px-2.5 py-2.5 text-right">
+															3 天内到期
+														</th>
+														<th className="px-2.5 py-2.5 text-right">
+															平均整改天数
+														</th>
+														<th className="px-3.5 py-2.5 text-right">
+															最久未整改
+														</th>
+													</tr>
+												</thead>
+												<tbody className="divide-y divide-border tabular-nums">
+													{dueRows.map((row) => {
+														const open =
+															row.progress.total -
+															row.progress.rectified;
+														const d = row.due_stats;
+														const oldest = d.oldest_open_at
+															? Math.max(
+																	0,
+																	Math.floor(
+																		(Date.now() -
+																			new Date(
+																				d.oldest_open_at,
+																			).getTime()) /
+																			86_400_000,
+																	),
+																)
+															: null;
+														const pct = (n: number) =>
+															open ? `${(n / open) * 100}%` : "0%";
+														return (
+															<tr
+																data-hl-item=""
+																key={`${row.form_id}-${row.assignee_id ?? "unassigned"}`}
+															>
+																<td className="px-3.5 py-2 font-medium text-foreground">
+																	{row.assignee_name || "未指派"}
+																	{row.assignee_label && (
+																		<span className="ml-1.5 text-[11px] font-normal text-muted">
+																			{row.assignee_label}
+																		</span>
+																	)}
+																</td>
+																{includeFormBreakdown && (
+																	<td className="max-w-[160px] truncate px-3 py-2 text-muted">
+																		{row.form_title}
+																	</td>
+																)}
+																<td className="px-3 py-2">
+																	<span
+																		className="flex h-2 overflow-hidden rounded-full bg-mist"
+																		aria-hidden="true"
+																	>
+																		<span
+																			className="h-full bg-st-rej"
+																			style={{
+																				width: pct(
+																					d.overdue_count,
+																				),
+																			}}
+																		/>
+																		<span
+																			className="h-full bg-st-part"
+																			style={{
+																				width: pct(
+																					d.due_soon_count,
+																				),
+																			}}
+																		/>
+																	</span>
+																</td>
+																<td className="px-2.5 py-2 text-right text-foreground">
+																	{open}
+																</td>
+																<td
+																	className={cn(
+																		"px-2.5 py-2 text-right",
+																		d.overdue_count > 0
+																			? "font-semibold text-st-rej-fg"
+																			: "text-muted",
+																	)}
+																>
+																	{d.overdue_count || "—"}
+																</td>
+																<td className="px-2.5 py-2 text-right text-st-part-fg">
+																	{d.due_soon_count || "—"}
+																</td>
+																<td className="px-2.5 py-2 text-right text-foreground">
+																	{d.avg_rectify_days !== null
+																		? `${d.avg_rectify_days.toFixed(1)} 天`
+																		: "—"}
+																</td>
+																<td
+																	className={cn(
+																		"px-3.5 py-2 text-right",
+																		oldest !== null &&
+																			oldest > 7
+																			? "text-st-rej-fg"
+																			: "text-muted",
+																	)}
+																>
+																	{oldest !== null
+																		? `${oldest} 天`
+																		: "—"}
+																</td>
+															</tr>
+														);
+													})}
+												</tbody>
+											</table>
+										</TableScroll>
+									</Tabs.Panel>
+								)}
 
 								{/* Tab 2: 按日汇总 */}
 								<Tabs.Panel id="days" className="space-y-2 pt-2.5">
@@ -865,7 +1073,7 @@ export function DailyProgressSection({
 											</button>
 										</div>
 									)}
-									<div className="max-h-80 overflow-auto rounded-xl">
+									<TableScroll className="max-h-80">
 										<table className="w-full min-w-[680px] border-collapse text-left text-xs">
 											<thead className="sticky top-0 bg-surface-secondary text-[11px] font-medium text-muted">
 												<tr className="border-b border-border">
@@ -905,10 +1113,7 @@ export function DailyProgressSection({
 																row.cumulative_rectified,
 														);
 													return (
-														<tr
-															key={row.date}
-															className="hover:bg-surface-secondary/50"
-														>
+														<tr data-hl-item="" key={row.date}>
 															<td className="px-3.5 py-2 font-medium text-foreground">
 																{row.date}
 															</td>
@@ -921,7 +1126,7 @@ export function DailyProgressSection({
 															<td className="px-3 py-2 text-right font-medium text-st-ok-fg">
 																{row.rectified_count || "—"}
 															</td>
-															<td className="px-3 py-2 text-right text-clay-strong">
+															<td className="px-3 py-2 text-right text-brand">
 																{row.net_rectified_count || "—"}
 															</td>
 															<td className="px-3 py-2 text-right text-danger">
@@ -964,7 +1169,7 @@ export function DailyProgressSection({
 												})}
 											</tbody>
 										</table>
-									</div>
+									</TableScroll>
 								</Tabs.Panel>
 
 								{/* Tab 3: 责任人×日期推进矩阵 */}
@@ -981,7 +1186,7 @@ export function DailyProgressSection({
 												题数（蓝色小标为当日部分整改），与导出 Excel
 												的「责任人×日期矩阵」工作表一致。
 											</p>
-											<div className="max-h-96 overflow-auto rounded-xl">
+											<TableScroll className="max-h-96">
 												<table className="w-full border-collapse text-left text-xs tabular-nums">
 													<thead className="sticky top-0 z-10 bg-surface-secondary text-[11px] font-medium text-muted">
 														<tr className="border-b border-border">
@@ -1017,6 +1222,7 @@ export function DailyProgressSection({
 															);
 															return (
 																<tr
+																	data-hl-item=""
 																	key={`${s.form_id}-${s.assignee_id ?? "unassigned"}`}
 																	className="hover:bg-surface-secondary/40"
 																>
@@ -1138,7 +1344,7 @@ export function DailyProgressSection({
 														</tr>
 													</tfoot>
 												</table>
-											</div>
+											</TableScroll>
 										</>
 									)}
 								</Tabs.Panel>
@@ -1150,7 +1356,7 @@ export function DailyProgressSection({
 												该日期区间内暂无表单动态记录
 											</p>
 										) : (
-											<div className="max-h-80 overflow-auto rounded-xl">
+											<TableScroll className="max-h-80">
 												<table className="w-full min-w-[540px] border-collapse text-left text-xs">
 													<thead className="sticky top-0 bg-surface-secondary text-[11px] font-medium text-muted">
 														<tr className="border-b border-border">
@@ -1173,8 +1379,8 @@ export function DailyProgressSection({
 													<tbody className="divide-y divide-border tabular-nums">
 														{byForm.map((row) => (
 															<tr
+																data-hl-item=""
 																key={`${row.date}-${row.form_id}`}
-																className="hover:bg-surface-secondary/50"
 															>
 																<td className="px-3.5 py-2 text-muted">
 																	{row.date}
@@ -1198,7 +1404,7 @@ export function DailyProgressSection({
 														))}
 													</tbody>
 												</table>
-											</div>
+											</TableScroll>
 										)}
 									</Tabs.Panel>
 								)}
@@ -1225,7 +1431,7 @@ export function DailyProgressSection({
 													</SearchField.Group>
 												</SearchField>
 											</div>
-											<div className="max-h-80 overflow-auto rounded-xl">
+											<TableScroll className="max-h-80">
 												<table className="w-full min-w-[540px] border-collapse text-left text-xs">
 													<thead className="sticky top-0 bg-surface-secondary text-[11px] font-medium text-muted">
 														<tr className="border-b border-border">
@@ -1250,8 +1456,8 @@ export function DailyProgressSection({
 													<tbody className="divide-y divide-border tabular-nums">
 														{filteredDailyAssignee.map((row) => (
 															<tr
+																data-hl-item=""
 																key={`${row.date}-${row.form_id}-${row.assignee_id ?? row.assignee_name}-${row.assignee_label}`}
-																className="hover:bg-surface-secondary/50"
 															>
 																<td className="px-3.5 py-2 text-muted">
 																	{row.date}
@@ -1282,7 +1488,7 @@ export function DailyProgressSection({
 														))}
 													</tbody>
 												</table>
-											</div>
+											</TableScroll>
 										</>
 									)}
 								</Tabs.Panel>
@@ -1292,6 +1498,43 @@ export function DailyProgressSection({
 				)}
 			</div>
 		</Card>
+	);
+}
+
+/** 汇总指标：小标签 + 大数字 + 底部说明（排版式，不用卡片）。 */
+function Metric({
+	label,
+	foot,
+	className,
+	children,
+}: {
+	label: string;
+	foot?: string;
+	className?: string;
+	children: ReactNode;
+}) {
+	return (
+		<div className={className}>
+			<div className="text-[13px] text-muted">{label}</div>
+			<div className="mt-1.5 flex flex-wrap items-baseline">{children}</div>
+			{foot && <div className="mt-1.5 text-xs text-muted">{foot}</div>}
+		</div>
+	);
+}
+
+/** 明细表的滚动容器：覆盖式滑块、表头下方渐隐，表体行带悬停滑块。 */
+function TableScroll({ className, children }: { className: string; children: ReactNode }) {
+	const ref = useListHighlight<HTMLDivElement>();
+	return (
+		<ScrollArea
+			orientation="both"
+			className={cn("rounded-xl", className)}
+			viewportRef={ref}
+			viewportProps={{ className: "lg-hl !p-0 [--hl-radius:0px]" }}
+			fadeTopOffset={36}
+		>
+			{children}
+		</ScrollArea>
 	);
 }
 

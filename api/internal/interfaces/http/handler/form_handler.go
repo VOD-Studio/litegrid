@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
@@ -71,6 +72,7 @@ type createFormRequest struct {
 	RequireRectificationNote bool   `json:"require_rectification_note"`
 	MaxItemsPerAssignee      int    `json:"max_items_per_assignee" validate:"min=0,max=100"`
 	MaxPhotosPerField        int    `json:"max_photos_per_field" validate:"min=0,max=9"`
+	DueDays                  int    `json:"due_days" validate:"min=0,max=365"`
 	Passcode                 string `json:"passcode" validate:"max=16"`
 }
 
@@ -89,6 +91,7 @@ func (h *FormHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		RequireRectificationNote: req.RequireRectificationNote,
 		MaxItemsPerAssignee:      req.MaxItemsPerAssignee,
 		MaxPhotosPerField:        req.MaxPhotosPerField,
+		DueDays:                  req.DueDays,
 		Passcode:                 req.Passcode,
 		CreatedBy:                actor.ID,
 	})
@@ -124,6 +127,7 @@ type updateFormRequest struct {
 	RequireRectificationNote *bool   `json:"require_rectification_note"`
 	MaxItemsPerAssignee      *int    `json:"max_items_per_assignee" validate:"omitempty,min=0,max=100"`
 	MaxPhotosPerField        *int    `json:"max_photos_per_field" validate:"omitempty,min=1,max=9"`
+	DueDays                  *int    `json:"due_days" validate:"omitempty,min=0,max=365"`
 	Passcode                 *string `json:"passcode" validate:"omitempty,max=16"`
 }
 
@@ -156,6 +160,7 @@ func (h *FormHandler) UpdateForm(w http.ResponseWriter, r *http.Request) {
 		RequireRectificationNote: req.RequireRectificationNote,
 		MaxItemsPerAssignee:      req.MaxItemsPerAssignee,
 		MaxPhotosPerField:        req.MaxPhotosPerField,
+		DueDays:                  req.DueDays,
 		Passcode:                 req.Passcode,
 	})
 	if err != nil {
@@ -693,6 +698,83 @@ func (h *FormHandler) RejectIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.WriteJSON(w, http.StatusOK, ToIssueDTO(iss, adminMediaPrefix(formID)))
+}
+
+// ConfirmReview 确认当前这次整改提交（POST），DELETE 撤销确认。
+func (h *FormHandler) ConfirmReview(w http.ResponseWriter, r *http.Request) {
+	h.setReviewed(w, r, true)
+}
+
+func (h *FormHandler) UndoReview(w http.ResponseWriter, r *http.Request) {
+	h.setReviewed(w, r, false)
+}
+
+func (h *FormHandler) setReviewed(w http.ResponseWriter, r *http.Request, confirm bool) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	issueID, err := parseUUIDParam(r, "issueId", "问题 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var iss *form.Issue
+	if confirm {
+		iss, err = h.formSvc.ConfirmReview(r.Context(), formID, issueID)
+	} else {
+		iss, err = h.formSvc.UndoReview(r.Context(), formID, issueID)
+	}
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToIssueDTO(iss, adminMediaPrefix(formID)))
+}
+
+// setIssueDueRequest 单独设置整改期限；due_at 为 null 表示恢复按表单期限天数计算。
+type setIssueDueRequest struct {
+	DueAt *time.Time `json:"due_at"`
+}
+
+// SetIssueDue 单独设置某个问题的整改期限（延期）。
+func (h *FormHandler) SetIssueDue(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	issueID, err := parseUUIDParam(r, "issueId", "问题 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req setIssueDueRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	iss, err := h.formSvc.SetIssueDueAt(r.Context(), formID, issueID, req.DueAt)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToIssueDTO(iss, adminMediaPrefix(formID)))
+}
+
+// ListReviewQueue 跨表单待复核队列；每项的图片地址按所属表单生成。
+func (h *FormHandler) ListReviewQueue(w http.ResponseWriter, r *http.Request) {
+	issues, err := h.formSvc.ListReviewQueue(r.Context())
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	items := make([]IssueDTO, 0, len(issues))
+	for _, iss := range issues {
+		items = append(items, ToIssueDTO(iss, adminMediaPrefix(iss.FormID)))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 // ============================================================

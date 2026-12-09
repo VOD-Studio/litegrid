@@ -123,12 +123,12 @@ export function AddIssueSheet({
 	return (
 		<Sheet open={open} onClose={onClose} ariaLabel="添加问题">
 			<div className="flex shrink-0 items-center gap-2.5 pt-[22px] pr-5 pb-1.5 pl-7">
-				<h2 className="flex-1 font-serif text-[23px] font-medium">添加问题</h2>
+				<h2 className="flex-1 font-display text-[23px] font-semibold">添加问题</h2>
 				<button
 					type="button"
 					onClick={onClose}
 					aria-label="关闭"
-					className="flex size-[34px] items-center justify-center rounded-full bg-oat text-ink-2 hover:bg-oat-2"
+					className="flex size-[34px] items-center justify-center rounded-full bg-mist text-ink-2 hover:bg-mist-2"
 				>
 					<X className="size-4" />
 				</button>
@@ -166,7 +166,7 @@ export function AddIssueSheet({
 									onClick={() => setExpanded(isOpen ? null : d.key)}
 									aria-label="照片与描述"
 									aria-expanded={isOpen}
-									className="relative flex size-[46px] shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-ivory-2 text-[#9c9a92] transition-colors hover:bg-clay-soft hover:text-clay-strong"
+									className="relative flex size-[46px] shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-paper-2 text-[#8792a2] transition-colors hover:bg-brand-soft hover:text-brand"
 								>
 									{done[0] ? (
 										<>
@@ -176,7 +176,7 @@ export function AddIssueSheet({
 												className="size-full object-cover"
 											/>
 											{done.length > 1 && (
-												<span className="num absolute right-[3px] bottom-[3px] flex h-4 min-w-4 items-center justify-center rounded-lg bg-[rgba(20,20,19,0.62)] px-1 text-[10.5px] text-white">
+												<span className="num absolute right-[3px] bottom-[3px] flex h-4 min-w-4 items-center justify-center rounded-lg bg-[rgba(15,27,45,0.62)] px-1 text-[10.5px] text-white">
 													{done.length}
 												</span>
 											)}
@@ -191,7 +191,7 @@ export function AddIssueSheet({
 										onChange={(e) => update(d.key, { title: e.target.value })}
 										placeholder="（仅照片的问题可以不写标题）"
 										aria-label="问题标题"
-										className="mt-0.5 h-6 w-full bg-transparent text-[15px] outline-none placeholder:text-[#b0aea5]"
+										className="mt-0.5 h-6 w-full bg-transparent text-[15px] outline-none placeholder:text-[#8a93a3]"
 									/>
 									<div className="mt-1 truncate text-[12.5px] text-muted">
 										{bad
@@ -217,7 +217,7 @@ export function AddIssueSheet({
 												rows={2}
 												placeholder="补充描述（选填）：位置、整改标准…"
 												aria-label="问题描述"
-												className="mt-2.5 block w-full resize-none rounded-[10px] bg-ivory px-3 py-2 text-[13.5px] leading-relaxed outline-none focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]"
+												className="mt-2.5 block w-full resize-none rounded-[10px] bg-paper px-3 py-2 text-[13.5px] leading-relaxed outline-none focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]"
 											/>
 										</div>
 									</div>
@@ -236,7 +236,7 @@ export function AddIssueSheet({
 											setDrafts((ds) => ds.filter((x) => x.key !== d.key))
 										}
 										aria-label="删除这一条"
-										className="flex size-[30px] items-center justify-center rounded-lg text-muted hover:bg-oat hover:text-foreground"
+										className="flex size-[30px] items-center justify-center rounded-lg text-muted hover:bg-mist hover:text-foreground"
 									>
 										<Trash2 className="size-[15px]" />
 									</button>
@@ -270,7 +270,7 @@ export function AddIssueSheet({
 						}}
 						placeholder="写一个问题，按回车添加；粘贴多行会拆成多条"
 						aria-label="新问题"
-						className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-[#9c9a92]"
+						className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-[#8792a2]"
 					/>
 					<button
 						type="button"
@@ -278,7 +278,7 @@ export function AddIssueSheet({
 							const [row] = addLines([input.trim()]);
 							setExpanded(row.key);
 						}}
-						className="inline-flex h-[34px] items-center gap-1.5 rounded-[9px] bg-ivory-2 px-3 text-[13px] font-medium text-ink-2 hover:bg-oat"
+						className="inline-flex h-[34px] items-center gap-1.5 rounded-[9px] bg-paper-2 px-3 text-[13px] font-medium text-ink-2 hover:bg-mist"
 					>
 						<ImagePlus className="size-4" />
 						先拍照
@@ -314,7 +314,7 @@ export function AddIssueSheet({
 				<button
 					type="button"
 					onClick={onClose}
-					className="h-9 rounded-[10px] px-4 font-medium text-ink-2 hover:bg-oat"
+					className="h-9 rounded-[10px] px-4 font-medium text-ink-2 hover:bg-mist"
 				>
 					取消
 				</button>
@@ -322,7 +322,7 @@ export function AddIssueSheet({
 					type="button"
 					onClick={() => void submit()}
 					disabled={batch.isPending || !ready.length || missingTarget || uploading}
-					className="h-[42px] w-[140px] rounded-[10px] bg-clay-strong font-medium text-white transition-colors hover:bg-clay-deep disabled:bg-oat-2 disabled:text-[#9c9a92]"
+					className="h-[42px] w-[140px] rounded-[10px] bg-brand font-medium text-white transition-colors hover:bg-brand-deep disabled:bg-mist-2 disabled:text-[#8792a2]"
 				>
 					{batch.isPending
 						? "正在添加…"
