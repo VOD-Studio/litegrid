@@ -278,21 +278,30 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 		fireEvent.click(screen.getByText("鲁安"));
 		expect(onSelectAssignee).toHaveBeenCalledWith("a-1");
 
-		// 默认折叠空白天（4/8 天）
-		expect(screen.getByRole("button", { name: /仅看有动态 \(4\/8 天\)/ })).toBeTruthy();
+		// 默认按所选日期范围完整展示（只看活跃日关闭，8 天全部显示），手动开启后折叠空白天
+		const activeSwitch = screen.getByRole("switch", { name: "只看活跃日" }) as HTMLInputElement;
+		expect(activeSwitch.checked).toBe(false);
+		expect(screen.getByRole("tab", { name: /责任人×日期/ }).textContent).toContain("8 天");
+		fireEvent.click(activeSwitch);
+		expect(activeSwitch.checked).toBe(true);
+		expect(screen.getByRole("tab", { name: /责任人×日期/ }).textContent).toContain("4 天");
 
-		// 切换到饼图与矩阵表
-		fireEvent.click(screen.getByRole("tab", { name: "每人占比饼图" }));
-		expect(screen.getByText(/每人完成占总进度比例/)).toBeTruthy();
+		// 切换到责任人占比图与责任人对比图（均无滚动条、对齐设计稿横向堆叠条）
+		fireEvent.click(screen.getByRole("tab", { name: "责任人占比" }));
+		expect(screen.getByRole("tablist", { name: "占比口径" })).toBeTruthy();
 
-		fireEvent.click(screen.getByRole("tab", { name: "责任人×日期矩阵" }));
+		fireEvent.click(screen.getByRole("tab", { name: "责任人对比" }));
+		expect(screen.getByRole("tablist", { name: "对比口径" })).toBeTruthy();
+		expect(screen.getByText("7 / 9")).toBeTruthy();
+
+		fireEvent.click(screen.getByRole("tab", { name: /责任人×日期/ }));
 		expect(screen.getByText("当日合计")).toBeTruthy();
 
 		// 快捷 ZIP 导出回调与「全部周期」预设
 		fireEvent.click(screen.getByRole("button", { name: /导出明细与图/ }));
 		expect(onOpenPackageExport).toHaveBeenCalledTimes(1);
 
-		fireEvent.click(screen.getByRole("button", { name: "全部周期" }));
+		fireEvent.click(screen.getByRole("tab", { name: "全部周期" }));
 		expect(onRangeChange).toHaveBeenCalledWith("2026-12-05", expect.any(String));
 	});
 
@@ -335,6 +344,27 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 		await user.click(await screen.findByRole("button", { name: /最近 7 天/ }));
 		await user.click(screen.getByRole("button", { name: "应用" }));
 		expect(onRangeChange).toHaveBeenCalledTimes(1);
+	});
+
+	it("单表单形态不嵌套外层卡片并展示活跃日开关与导出本表单进度表入口", () => {
+		const onRangeChange = vi.fn();
+		const { container } = render(
+			<DailyProgressSection
+				from="2026-12-01"
+				to="2026-12-08"
+				onRangeChange={onRangeChange}
+				report={sampleReport}
+				isLoading={false}
+				exportUrl="/export"
+				showInlineExport
+			/>,
+		);
+		expect(container.querySelector(".card")).toBeNull();
+		expect(screen.getByRole("tablist", { name: "快捷范围" })).toBeTruthy();
+		expect(screen.getByRole("switch", { name: "只看活跃日" })).toBeTruthy();
+		expect(screen.getByRole("link", { name: "导出本表单进度表" }).getAttribute("href")).toBe(
+			"/export",
+		);
 	});
 
 	it("ExportDialog 仅导出未指派时发送 unassigned_only 且重开弹窗自动重置筛选", async () => {

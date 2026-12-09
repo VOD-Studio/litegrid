@@ -16,6 +16,8 @@ export interface SegmentedProps<T extends string> {
 	size?: "sm" | "md";
 	/** 等分铺满容器宽度 */
 	fill?: boolean;
+	/** 胶囊圆角外形 */
+	pill?: boolean;
 	className?: string;
 }
 
@@ -30,6 +32,7 @@ export function Segmented<T extends string>({
 	ariaLabel,
 	size = "md",
 	fill = false,
+	pill = false,
 	className,
 }: SegmentedProps<T>) {
 	const refs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -38,7 +41,10 @@ export function Segmented<T extends string>({
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 选项文本变化时需要重新测量
 	useLayoutEffect(() => {
 		const el = refs.current[value];
-		if (!el) return;
+		if (!el) {
+			setThumb(null);
+			return;
+		}
 		const measure = () => setThumb({ x: el.offsetLeft, w: el.offsetWidth });
 		measure();
 		const ro = new ResizeObserver(measure);
@@ -47,13 +53,15 @@ export function Segmented<T extends string>({
 	}, [value, options]);
 
 	const h = size === "sm" ? "h-[26px] text-[12.5px]" : "h-[30px] text-[13.5px]";
+	const radius = pill ? "rounded-full" : "rounded-lg";
 
 	return (
 		<div
 			role="tablist"
 			aria-label={ariaLabel}
 			className={cn(
-				"relative inline-flex rounded-[11px] bg-paper-2 p-[3px]",
+				"relative inline-flex bg-paper-2 p-[3px]",
+				pill ? "rounded-full" : "rounded-[11px]",
 				fill && "flex w-full",
 				className,
 			)}
@@ -62,7 +70,8 @@ export function Segmented<T extends string>({
 				<span
 					aria-hidden="true"
 					className={cn(
-						"absolute top-[3px] left-0 rounded-lg bg-white shadow-[0_1px_3px_rgba(15,27,45,0.1)]",
+						"absolute top-[3px] left-0 bg-white shadow-[0_1px_3px_rgba(15,27,45,0.1)]",
+						radius,
 						size === "sm" ? "h-[26px]" : "h-[30px]",
 					)}
 					style={{
@@ -86,7 +95,8 @@ export function Segmented<T extends string>({
 						aria-selected={on}
 						onClick={() => onChange(opt.value)}
 						className={cn(
-							"relative z-[1] inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 font-medium whitespace-nowrap transition-colors",
+							"relative z-[1] inline-flex items-center justify-center gap-1.5 px-3.5 font-medium whitespace-nowrap outline-none transition-colors focus-visible:shadow-[inset_0_0_0_2px_var(--color-brand)]",
+							radius,
 							h,
 							fill && "flex-1",
 							on ? "text-foreground" : "text-muted hover:text-foreground",

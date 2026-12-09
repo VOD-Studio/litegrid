@@ -12,7 +12,7 @@ import type {
 	ProgressDTO,
 } from "@entities/form/model/types";
 import { apiRequest } from "@shared/api/client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 /** 后台表单、报表与导出 TanStack Query 键集合。 */
 export const formKeys = {
@@ -214,7 +214,7 @@ export function useAdminProgress(formId: string) {
 	});
 }
 
-/** 查询单个表单的每日完成进度聚合报表。 */
+/** 查询单个表单的每日完成进度聚合报表（切换日期保留上一次数据避免页面闪烁）。 */
 export function useFormDailyProgress(formId: string, from = "", to = "") {
 	return useQuery({
 		queryKey: formKeys.daily(formId, from, to),
@@ -223,10 +223,11 @@ export function useFormDailyProgress(formId: string, from = "", to = "") {
 				`/api/v1/admin/forms/${formId}/progress/daily${buildDailyQueryString({ from, to })}`,
 			),
 		enabled: Boolean(formId),
+		placeholderData: keepPreviousData,
 	});
 }
 
-/** 查询全部或指定多个表单的每日完成进度聚合报表。 */
+/** 查询全部或指定多个表单的每日完成进度聚合报表（切换筛选保留上一次数据避免页面闪烁）。 */
 export function useGlobalDailyProgress(formIds: string[] = [], from = "", to = "") {
 	return useQuery({
 		queryKey: formKeys.globalDaily(formIds, from, to),
@@ -234,6 +235,7 @@ export function useGlobalDailyProgress(formIds: string[] = [], from = "", to = "
 			apiRequest<DailyProgressReportDTO>(
 				`/api/v1/admin/reports/daily${buildDailyQueryString({ formIds, from, to })}`,
 			),
+		placeholderData: keepPreviousData,
 	});
 }
 
