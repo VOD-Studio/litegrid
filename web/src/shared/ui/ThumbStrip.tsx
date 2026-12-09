@@ -12,8 +12,10 @@ export interface ThumbStripProps {
 	label?: ReactNode;
 	/** 每张缩略图的可访问名称 */
 	itemLabel: (index: number) => string;
-	/** dark 用于灯箱等深色背景 */
+	/** dark 用于深色背景 */
 	tone?: "light" | "dark";
+	/** 左侧组名宽度：fixed 用于多行上下对齐，auto 用于单行紧凑排布 */
+	labelWidth?: "fixed" | "auto";
 	size?: "md" | "sm";
 	className?: string;
 }
@@ -30,6 +32,7 @@ export function ThumbStrip({
 	label,
 	itemLabel,
 	tone = "light",
+	labelWidth = "fixed",
 	size = "md",
 	className,
 }: ThumbStripProps) {
@@ -59,7 +62,11 @@ export function ThumbStrip({
 				<span
 					className={cn(
 						"shrink-0 text-[12.5px]",
-						tone === "light" ? "w-14 text-muted" : "px-1 text-white/55",
+						tone === "light"
+							? labelWidth === "auto"
+								? "px-1 text-muted"
+								: "w-14 text-muted"
+							: "px-1 text-white/55",
 					)}
 				>
 					{label}
@@ -75,18 +82,22 @@ export function ThumbStrip({
 						<button
 							key={`${i}-${p.thumbUrl}`}
 							type="button"
-							onClick={() => onSelect(i)}
+							onClick={(e) => {
+								e.stopPropagation();
+								onSelect(i);
+							}}
 							onDoubleClick={onOpen ? () => onOpen(i) : undefined}
 							aria-label={itemLabel(i)}
 							aria-pressed={on}
 							className={cn(
 								"relative shrink-0 overflow-hidden outline-none transition-opacity duration-150",
+								tone === "light" && "bg-paper-2",
 								"after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:transition-shadow after:duration-150",
 								"focus-visible:after:shadow-[inset_0_0_0_2px_var(--color-brand)]",
 								size === "md"
 									? "h-[46px] w-[60px] rounded-[9px]"
 									: "h-[34px] w-11 rounded-[7px]",
-								on ? cn("opacity-100", ring) : "opacity-60 hover:opacity-100",
+								on ? cn("opacity-100", ring) : "opacity-65 hover:opacity-100",
 							)}
 						>
 							<img

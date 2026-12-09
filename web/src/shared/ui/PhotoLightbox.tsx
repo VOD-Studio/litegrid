@@ -1,7 +1,21 @@
 import { cn } from "@shared/lib/cn";
-import { ChevronLeft, ChevronRight, Download, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
 import {
+	ChevronLeft,
+	ChevronRight,
+	FlipHorizontal,
+	FlipVertical,
+	List,
+	RefreshCcw,
+	RotateCcw,
+	RotateCw,
+	X,
+	ZoomIn,
+	ZoomOut,
+} from "lucide-react";
+import {
+	Fragment,
 	type PointerEvent as ReactPointerEvent,
+	useCallback,
 	useEffect,
 	useMemo,
 	useRef,
@@ -9,7 +23,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { CompareSlider } from "./CompareSlider";
-import { ProgressiveImage } from "./ProgressiveImage";
+import { Segmented } from "./Segmented";
 import { ThumbStrip } from "./ThumbStrip";
 
 export interface LightboxPhoto {
@@ -35,15 +49,383 @@ export interface PhotoLightboxProps {
 	/** 当前打开的照片；null 表示关闭 */
 	target: LightboxTarget | null;
 	onTargetChange: (next: LightboxTarget | null) => void;
-	/** 顶栏标题（问题名） */
+	/** 弹窗可访问名称（通常为问题名） */
 	title?: string;
 }
 
-const ZOOMS = [1, 1.5, 2, 3, 4];
+const MIN_SCALE = 0.5;
+const MAX_SCALE = 3;
+const SCALE_STEP = 0.5;
+const WHEEL_ZOOM_SENSITIVITY = 0.002;
+
+interface Gesture {
+	pointerId: number;
+	startX: number;
+	startY: number;
+	originX: number;
+	originY: number;
+	mode: "pending" | "swipe" | "pan" | "vertical";
+}
+
+function clampScale(next: number) {
+	return Math.max(MIN_SCALE, Math.min(MAX_SCALE, next));
+}
+
+function measureViewport() {
+	return { width: window.innerWidth, height: window.innerHeight };
+}
+
+interface LightboxImageStageProps {
+	src: string;
+	thumbnail?: string;
+	alt: string;
+	scale: number;
+	rotate: number;
+	flipX: boolean;
+	flipY: boolean;
+	resetKey: number;
+	canSwipe: boolean;
+	onLoad: () => void;
+	onReset: () => void;
+	onWheelDelta: (deltaY: number) => void;
+	onSwipeLeft: () => void;
+	onSwipeRight: () => void;
+}
 
 /**
- * 灯箱（对应 violet ImagePreview）：多组照片连成一条序列，← → 跨组切换，Esc 关闭并把焦点还给触发元素；
- * 两组时可切「前后对比」。支持缩放、旋转、下载原图、移动端轻扫；原图未到先显示模糊缩略图。
+ * 单图查看画布（对齐 violet ImagePreviewImage）：
+ * 按原图或缩略图比例预留 90% 视口盒，支持滚轮缩放、放大拖动、轻扫切图、双击重置与点空白关闭。
+ */
+function LightboxImageStage({
+	src,
+	thumbnail,
+	alt,
+	scale,
+	rotate,
+	flipX,
+	flipY,
+	resetKey,
+	canSwipe,
+	onLoad,
+	onReset,
+	onWheelDelta,
+	onSwipeLeft,
+	onSwipeRight,
+}: LightboxImageStageProps) {
+	const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
+	const [thumbRatio, setThumbRatio] = useState<number | null>(null);
+	const [ready, setReady] = useState(false);
+	const [failed, setFailed] = useState(false);
+	const [viewport, setViewport] = useState(measureViewport);
+	const [offset, setOffset] = useState({ x: 0, y: 0 });
+	const [dragging, setDragging] = useState(false);
+
+	const imgRef = useRef<HTMLImageElement>(null);
+	const stageRef = useRef<HTMLDivElement>(null);
+	const decodingRef = useRef<HTMLImageElement | null>(null);
+	const gestureRef = useRef<Gesture | null>(null);
+	const offsetRef = useRef(offset);
+	offsetRef.current = offset;
+	const draggedRef = useRef(false);
+	const imagePressedRef = useRef(false);
+	const hasThumb = Boolean(thumbnail && thumbnail !== src);
+
+	useEffect(() => {
+		const probe = new Image();
+		probe.decoding = "async";
+		const report = () => {
+			if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
+				setNaturalSize({ w: probe.naturalWidth, h: probe.naturalHeight });
+			}
+		};
+		probe.onload = report;
+		probe.onerror = () => setFailed(true);
+		probe.src = src;
+		if (probe.complete) report();
+		return () => {
+			probe.onload = null;
+			probe.onerror = null;
+		};
+	}, [src]);
+
+	useEffect(() => {
+		if (!hasThumb || !thumbnail) return;
+		const probe = new Image();
+		const report = () => {
+			if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
+				setThumbRatio(probe.naturalWidth / probe.naturalHeight);
+			}
+		};
+		probe.onload = report;
+		probe.src = thumbnail;
+		if (probe.complete) report();
+		return () => {
+			probe.onload = null;
+		};
+	}, [hasThumb, thumbnail]);
+
+	useEffect(() => {
+		const onResize = () => setViewport(measureViewport());
+		window.addEventListener("resize", onResize);
+		return () => window.removeEventListener("resize", onResize);
+	}, []);
+
+	useEffect(() => {
+		const stage = stageRef.current;
+		if (!stage) return;
+		const onWheel = (event: WheelEvent) => {
+			event.preventDefault();
+			const unit =
+				event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
+			onWheelDelta(event.deltaY * unit);
+		};
+		stage.addEventListener("wheel", onWheel, { passive: false });
+		return () => stage.removeEventListener("wheel", onWheel);
+	}, [onWheelDelta]);
+
+	const sizingBasis =
+		naturalSize ?? (thumbRatio && Number.isFinite(thumbRatio) ? { w: thumbRatio, h: 1 } : null);
+	const fit = sizingBasis
+		? Math.min(
+				naturalSize ? 1 : Number.POSITIVE_INFINITY,
+				(viewport.width * 0.9) / sizingBasis.w,
+				(viewport.height * 0.9) / sizingBasis.h,
+			)
+		: 1;
+	const box = sizingBasis ? { width: sizingBasis.w * fit, height: sizingBasis.h * fit } : null;
+
+	const clampOffset = useCallback(
+		(raw: { x: number; y: number }) => {
+			const radians = (rotate * Math.PI) / 180;
+			const width = (box?.width ?? 0) * scale;
+			const height = (box?.height ?? 0) * scale;
+			const rotatedW =
+				Math.abs(width * Math.cos(radians)) + Math.abs(height * Math.sin(radians));
+			const rotatedH =
+				Math.abs(width * Math.sin(radians)) + Math.abs(height * Math.cos(radians));
+			const maxX = Math.max(0, (rotatedW - viewport.width) / 2);
+			const maxY = Math.max(0, (rotatedH - viewport.height) / 2);
+			return {
+				x: Math.max(-maxX, Math.min(maxX, raw.x)),
+				y: Math.max(-maxY, Math.min(maxY, raw.y)),
+			};
+		},
+		[box?.width, box?.height, scale, rotate, viewport.width, viewport.height],
+	);
+
+	// 缩放或旋转收窄边界时自动回弹到合法范围内
+	useEffect(() => {
+		if (gestureRef.current) return;
+		setOffset((prev) => {
+			const clamped = clampOffset(prev);
+			return clamped.x === prev.x && clamped.y === prev.y ? prev : clamped;
+		});
+	}, [clampOffset]);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 点击重置或双击图片时回正位移
+	useEffect(() => {
+		gestureRef.current = null;
+		setDragging(false);
+		setOffset({ x: 0, y: 0 });
+	}, [resetKey]);
+
+	const handleImageLoad = useCallback(() => {
+		const image = imgRef.current;
+		if (!image || decodingRef.current === image) return;
+		decodingRef.current = image;
+		if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+			setNaturalSize({ w: image.naturalWidth, h: image.naturalHeight });
+		}
+		const report = () => {
+			if (imgRef.current !== image) return;
+			setReady(true);
+			onLoad();
+		};
+		if (image.decode) image.decode().then(report, report);
+		else report();
+	}, [onLoad]);
+
+	useEffect(() => {
+		const image = imgRef.current;
+		if (!ready && image?.complete && image.naturalWidth > 0) handleImageLoad();
+	}, [ready, handleImageLoad]);
+
+	const cancelGesture = () => {
+		if (!gestureRef.current) return;
+		gestureRef.current = null;
+		setDragging(false);
+		setOffset((prev) => clampOffset(prev));
+	};
+
+	const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+		if (event.button !== 0) return;
+		if (!event.isPrimary) {
+			draggedRef.current = true;
+			cancelGesture();
+			return;
+		}
+		draggedRef.current = false;
+		imagePressedRef.current =
+			event.target instanceof Element &&
+			Boolean(event.target.closest("[data-preview-frame]"));
+		gestureRef.current = {
+			pointerId: event.pointerId,
+			startX: event.clientX,
+			startY: event.clientY,
+			originX: offsetRef.current.x,
+			originY: offsetRef.current.y,
+			mode: scale > 1 ? "pan" : "pending",
+		};
+		event.currentTarget.setPointerCapture?.(event.pointerId);
+	};
+
+	const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+		const current = gestureRef.current;
+		if (!current || current.pointerId !== event.pointerId) return;
+		const dx = event.clientX - current.startX;
+		const dy = event.clientY - current.startY;
+		if (Math.max(Math.abs(dx), Math.abs(dy)) < 8 && !draggedRef.current) return;
+		draggedRef.current = true;
+		if (current.mode === "pending") {
+			current.mode = Math.abs(dx) > Math.abs(dy) * 1.2 ? "swipe" : "vertical";
+		}
+		if (current.mode === "pan") {
+			setDragging(true);
+			setOffset({ x: current.originX + dx, y: current.originY + dy });
+		} else if (current.mode === "swipe" && canSwipe) {
+			setDragging(true);
+			setOffset({ x: dx, y: 0 });
+		}
+	};
+
+	const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+		const current = gestureRef.current;
+		if (!current || current.pointerId !== event.pointerId) return;
+		gestureRef.current = null;
+		setDragging(false);
+		if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+			event.currentTarget.releasePointerCapture(event.pointerId);
+		}
+		const dx = event.clientX - current.startX;
+		const threshold = Math.min(80, viewport.width * 0.15);
+		if (current.mode === "swipe" && canSwipe && Math.abs(dx) >= threshold) {
+			setOffset({ x: 0, y: 0 });
+			if (dx < 0) onSwipeLeft();
+			else onSwipeRight();
+			return;
+		}
+		setOffset((prev) => clampOffset(prev));
+	};
+
+	const scaleX = flipX ? -scale : scale;
+	const scaleY = flipY ? -scale : scale;
+	const imageTransform = `scale(${scaleX}, ${scaleY}) rotate(${rotate}deg)`;
+
+	return (
+		<div
+			ref={stageRef}
+			className="absolute inset-0 touch-none"
+			onPointerDown={onPointerDown}
+			onPointerMove={onPointerMove}
+			onPointerUp={onPointerUp}
+			onPointerCancel={cancelGesture}
+			onLostPointerCapture={cancelGesture}
+			onClick={(event) => {
+				if (
+					draggedRef.current ||
+					imagePressedRef.current ||
+					(event.target instanceof Element &&
+						event.target.closest("[data-preview-frame]"))
+				) {
+					event.stopPropagation();
+				}
+				draggedRef.current = false;
+			}}
+			onDoubleClick={(event) => {
+				if (
+					imagePressedRef.current ||
+					(event.target instanceof Element &&
+						event.target.closest("[data-preview-frame]"))
+				) {
+					onReset();
+				}
+			}}
+		>
+			<div
+				className="absolute inset-0 flex items-center justify-center"
+				style={{
+					transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
+					transition: dragging ? "none" : "transform 0.2s ease-out",
+				}}
+			>
+				<div
+					data-preview-frame
+					className="relative shrink-0"
+					style={box ? { width: box.width, height: box.height } : undefined}
+				>
+					<img
+						ref={imgRef}
+						src={src}
+						alt={alt}
+						onLoad={handleImageLoad}
+						onError={() => setFailed(true)}
+						decoding="async"
+						draggable={false}
+						className={cn(
+							"rounded-[4px] object-contain shadow-[var(--shadow-soft)] select-none",
+							box
+								? "absolute inset-0 size-full"
+								: hasThumb && !ready
+									? "absolute inset-0 size-full"
+									: "max-h-[90vh] max-w-[90vw]",
+							ready ? "opacity-100" : "opacity-0",
+						)}
+						style={{
+							transform: imageTransform,
+							transition: "transform 0.2s ease-out, opacity 0.15s ease-out",
+							cursor: dragging ? "grabbing" : "grab",
+						}}
+					/>
+					{hasThumb && !ready && thumbnail && (
+						<img
+							src={thumbnail}
+							alt=""
+							aria-hidden="true"
+							draggable={false}
+							className={cn(
+								"pointer-events-none rounded-[4px] object-contain shadow-[var(--shadow-soft)] select-none",
+								box
+									? "absolute inset-0 size-full"
+									: "relative max-h-[90vh] max-w-[90vw]",
+							)}
+						/>
+					)}
+				</div>
+			</div>
+
+			{failed ? (
+				<div
+					role="alert"
+					className="pointer-events-none absolute inset-0 flex items-center justify-center text-foreground"
+				>
+					图片加载失败
+				</div>
+			) : !ready && !hasThumb ? (
+				<div
+					role="status"
+					aria-label="正在加载图片"
+					className="pointer-events-none absolute inset-0 flex items-center justify-center"
+				>
+					<div className="size-10 animate-spin rounded-full border-4 border-foreground/20 border-t-foreground" />
+				</div>
+			) : null}
+		</div>
+	);
+}
+
+/**
+ * 全屏照片灯箱（设计对齐 violet ImagePreview）：纸色磨砂遮罩、顶栏图像变换与计数、
+ * 桌面左右圆形翻页按钮、点击背景关闭与焦距陷阱；保留单张/前后对比切换与底部按组缩略条。
  */
 export function PhotoLightbox({ groups, target, onTargetChange, title }: PhotoLightboxProps) {
 	const seq = useMemo(
@@ -63,238 +445,457 @@ export function PhotoLightbox({ groups, target, onTargetChange, title }: PhotoLi
 		: 0;
 	const cur = seq[pos];
 
-	const [zoom, setZoom] = useState(1);
-	const [rot, setRot] = useState(0);
+	const [scale, setScale] = useState(1);
+	const [rotate, setRotate] = useState(0);
+	const [flipX, setFlipX] = useState(false);
+	const [flipY, setFlipY] = useState(false);
+	const [resetKey, setResetKey] = useState(0);
+	const [listVisible, setListVisible] = useState(true);
+	const [loadedSource, setLoadedSource] = useState<string | null>(null);
 	const [pair, setPair] = useState({ before: 0, after: 0 });
-	const closeBtn = useRef<HTMLButtonElement>(null);
+
+	const overlayRef = useRef<HTMLDivElement>(null);
 	const restoreTo = useRef<HTMLElement | null>(null);
-	const swipe = useRef<{ x: number; id: number } | null>(null);
+	const scaleRef = useRef(scale);
+	scaleRef.current = scale;
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 换一张图就复位缩放与旋转
-	useEffect(() => {
-		setZoom(1);
-		setRot(0);
-	}, [cur?.photo.fullUrl]);
+	const updateScale = useCallback((next: number) => {
+		const clamped = clampScale(next);
+		scaleRef.current = clamped;
+		setScale(clamped);
+	}, []);
 
-	// 打开时记住触发元素并锁住页面滚动；关闭时把焦点还回去
+	const handleReset = useCallback(() => {
+		updateScale(1);
+		setRotate(0);
+		setFlipX(false);
+		setFlipY(false);
+		setResetKey((prev) => prev + 1);
+	}, [updateScale]);
+
+	const handleZoomIn = useCallback(() => {
+		updateScale(scaleRef.current + SCALE_STEP);
+	}, [updateScale]);
+
+	const handleZoomOut = useCallback(() => {
+		updateScale(scaleRef.current - SCALE_STEP);
+	}, [updateScale]);
+
+	const handleWheel = useCallback(
+		(delta: number) => {
+			if (delta === 0) return;
+			updateScale(scaleRef.current * Math.exp(-delta * WHEEL_ZOOM_SENSITIVITY));
+		},
+		[updateScale],
+	);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 打开或换图时复位缩放、旋转与翻转
 	useEffect(() => {
 		if (!open) return;
-		restoreTo.current = document.activeElement as HTMLElement | null;
-		const prevOverflow = document.body.style.overflow;
-		document.body.style.overflow = "hidden";
-		closeBtn.current?.focus();
+		updateScale(1);
+		setRotate(0);
+		setFlipX(false);
+		setFlipY(false);
+	}, [open, cur?.photo.fullUrl, updateScale]);
+
+	const prevOpenRef = useRef(false);
+	useEffect(() => {
+		if (open && !prevOpenRef.current) {
+			setListVisible(true);
+			if (mode === "compare" && cur) {
+				setPair({
+					before: cur.group === 0 ? cur.index : 0,
+					after: cur.group === 1 ? cur.index : 0,
+				});
+			}
+		}
+		prevOpenRef.current = open;
+	}, [open, mode, cur]);
+
+	// 打开时记住触发元素并锁住页面滚动（补偿滚动条宽度避免页面抖动）；关闭时把焦点还回去
+	useEffect(() => {
+		if (!open) return;
+		restoreTo.current =
+			document.activeElement instanceof HTMLElement ? document.activeElement : null;
+		const body = document.body;
+		const prevOverflow = body.style.overflow;
+		const prevPaddingRight = body.style.paddingRight;
+		const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+		body.style.overflow = "hidden";
+		if (scrollbarWidth > 0) {
+			body.style.paddingRight = `${Number.parseFloat(getComputedStyle(body).paddingRight) + scrollbarWidth}px`;
+		}
+		overlayRef.current?.focus();
 		return () => {
-			document.body.style.overflow = prevOverflow;
-			restoreTo.current?.focus?.();
+			body.style.overflow = prevOverflow;
+			body.style.paddingRight = prevPaddingRight;
+			restoreTo.current?.focus({ preventScroll: true });
 		};
 	}, [open]);
 
-	const go = (d: number) => {
-		if (!open || seq.length < 2) return;
-		const next = seq[(pos + d + seq.length) % seq.length];
-		onTargetChange({ group: next.group, index: next.index, mode: "single" });
-	};
+	// 当前原图解码完成后低优先级预取前后相邻原图
+	useEffect(() => {
+		if (!open || !cur || loadedSource !== cur.photo.fullUrl || seq.length < 2) return;
+		const neighbors = new Set([
+			seq[(pos + seq.length - 1) % seq.length].photo.fullUrl,
+			seq[(pos + 1) % seq.length].photo.fullUrl,
+		]);
+		for (const url of neighbors) {
+			if (url === loadedSource) continue;
+			const image = new Image();
+			image.decoding = "async";
+			image.fetchPriority = "low";
+			image.src = url;
+		}
+	}, [open, cur, loadedSource, seq, pos]);
 
+	const go = useCallback(
+		(delta: number) => {
+			if (!open || seq.length < 2) return;
+			const next = seq[(pos + delta + seq.length) % seq.length];
+			onTargetChange({ group: next.group, index: next.index, mode: "single" });
+		},
+		[open, seq, pos, onTargetChange],
+	);
+
+	// 键盘快捷键与弹窗内 Tab 焦点循环
 	useEffect(() => {
 		if (!open) return;
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key === "Escape") onTargetChange(null);
-			else if (e.key === "ArrowLeft" && mode === "single") go(-1);
-			else if (e.key === "ArrowRight" && mode === "single") go(1);
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === "Escape") {
+				event.preventDefault();
+				onTargetChange(null);
+				return;
+			}
+			if (event.key === "Tab") {
+				const overlay = overlayRef.current;
+				if (!overlay) return;
+				const focusables = Array.from(
+					overlay.querySelectorAll<HTMLElement>(
+						"button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
+					),
+				);
+				if (focusables.length === 0) {
+					event.preventDefault();
+					overlay.focus();
+					return;
+				}
+				const first = focusables[0];
+				const last = focusables[focusables.length - 1];
+				const active = document.activeElement;
+				const outside = active === overlay || !overlay.contains(active);
+				if (event.shiftKey && (active === first || outside)) {
+					event.preventDefault();
+					last.focus();
+				} else if (!event.shiftKey && (active === last || outside)) {
+					event.preventDefault();
+					first.focus();
+				}
+				return;
+			}
+			if (mode !== "single") return;
+			if (event.key === "ArrowLeft") {
+				event.preventDefault();
+				go(-1);
+			} else if (event.key === "ArrowRight") {
+				event.preventDefault();
+				go(1);
+			} else if (event.key === "+" || event.key === "=") {
+				handleZoomIn();
+			} else if (event.key === "-") {
+				handleZoomOut();
+			}
 		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	});
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [open, mode, go, handleZoomIn, handleZoomOut, onTargetChange]);
 
 	if (!open || !cur) return null;
 
-	const onPointerDown = (e: ReactPointerEvent) => {
-		if (zoom === 1 && mode === "single") swipe.current = { x: e.clientX, id: e.pointerId };
-	};
-	const onPointerUp = (e: ReactPointerEvent) => {
-		const s = swipe.current;
-		swipe.current = null;
-		if (!s || s.id !== e.pointerId) return;
-		const dx = e.clientX - s.x;
-		if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
-	};
-
 	const groupOf = groups[cur.group];
-	const counter =
-		mode === "compare"
-			? "拖动中线对比 · 下方缩略图换对比的照片"
-			: `${groupOf.label} ${cur.index + 1} / ${groupOf.photos.length}${seq.length > 1 ? " · ← → 切换" : ""} · Esc 关闭`;
+	const beforeIdx = groups[0]?.photos.length
+		? Math.min(pair.before, groups[0].photos.length - 1)
+		: 0;
+	const afterIdx = groups[1]?.photos.length
+		? Math.min(pair.after, groups[1].photos.length - 1)
+		: 0;
+	const nonEmptyGroups = groups
+		.map((g, gi) => ({ group: g, index: gi }))
+		.filter(({ group }) => group.photos.length > 0);
+
 	const iconBtn =
-		"flex size-9 items-center justify-center rounded-[10px] text-white/80 outline-none transition-colors hover:bg-white/12 hover:text-white focus-visible:shadow-[inset_0_0_0_2px_#fff] disabled:opacity-35";
+		"inline-flex size-8 shrink-0 items-center justify-center rounded-[10px] text-foreground outline-none transition-colors hover:bg-paper-2 focus-visible:shadow-[inset_0_0_0_2px_var(--color-brand)] disabled:pointer-events-none disabled:opacity-35 sm:size-9";
+
+	const counterText =
+		mode === "compare"
+			? `${groups[0].label} ${beforeIdx + 1}/${groups[0].photos.length} · ${groups[1].label} ${afterIdx + 1}/${groups[1].photos.length}`
+			: groups.length > 1
+				? `${groupOf.label} ${cur.index + 1} / ${groupOf.photos.length}`
+				: `${cur.index + 1} / ${groupOf.photos.length}`;
 
 	return createPortal(
 		<div
+			ref={overlayRef}
 			role="dialog"
 			aria-modal="true"
 			aria-label={title ? `查看照片：${title}` : "查看照片"}
-			className="lg-overlay fixed inset-0 z-[80] flex flex-col bg-[rgba(10,18,32,0.94)] backdrop-blur-[20px]"
+			tabIndex={-1}
+			onClick={() => onTargetChange(null)}
+			className="lg-lightbox-in fixed inset-0 z-[80] overflow-hidden outline-none"
 		>
-			<div className="flex h-16 shrink-0 items-center gap-3 pr-3 pl-5 text-white md:pl-7">
-				<div className="min-w-0 flex-1">
-					{title && <div className="truncate font-medium">{title}</div>}
-					<div className="num mt-0.5 truncate text-[12.5px] text-white/60">{counter}</div>
-				</div>
-				{canCompare && (
+			{/* 纸色磨砂遮罩（对齐 violet bg-scrim-paper + backdrop-blur-scrim） */}
+			<div
+				aria-hidden="true"
+				className="absolute inset-0 bg-[var(--scrim-paper)] backdrop-blur-[var(--scrim-blur)]"
+			/>
+
+			{/* 主画布：单张查看或前后对比 */}
+			{mode === "single" ? (
+				<LightboxImageStage
+					key={`${cur.group}:${cur.index}:${cur.photo.fullUrl}`}
+					src={cur.photo.fullUrl}
+					thumbnail={cur.photo.thumbUrl}
+					alt={`${groupOf.label}第 ${cur.index + 1} 张`}
+					scale={scale}
+					rotate={rotate}
+					flipX={flipX}
+					flipY={flipY}
+					resetKey={resetKey}
+					canSwipe={seq.length > 1}
+					onLoad={() => setLoadedSource(cur.photo.fullUrl)}
+					onReset={handleReset}
+					onWheelDelta={handleWheel}
+					onSwipeLeft={() => go(1)}
+					onSwipeRight={() => go(-1)}
+				/>
+			) : (
+				<div className="absolute inset-0 flex items-center justify-center px-4 sm:px-16">
 					<div
-						className="hidden rounded-[11px] bg-white/10 p-[3px] sm:flex"
-						role="tablist"
-						aria-label="查看方式"
+						role="presentation"
+						onClick={(e) => e.stopPropagation()}
+						className="flex w-full max-w-[1000px] items-center justify-center"
 					>
-						{(["single", "compare"] as const).map((m) => (
-							<button
-								key={m}
-								type="button"
-								role="tab"
-								aria-selected={mode === m}
-								onClick={() => {
-									if (m === "compare") setPair({ before: 0, after: 0 });
-									onTargetChange({ group: cur.group, index: cur.index, mode: m });
+						<CompareSlider
+							before={groups[0].photos[beforeIdx]}
+							after={groups[1].photos[afterIdx]}
+							beforeLabel={groups[0].label}
+							afterLabel={groups[1].label}
+							className="aspect-[4/3] max-h-[min(78vh,820px)] w-full rounded-xl shadow-[var(--shadow-soft)]"
+						/>
+					</div>
+				</div>
+			)}
+
+			{/* 顶部工具栏（左：变换控制；中：单张/对比切换；右：缩略条开关、计数、关闭） */}
+			<div className="pointer-events-none absolute inset-x-0 top-0 z-50 flex flex-wrap items-center justify-between gap-2 p-2 text-foreground sm:p-4">
+				{mode === "single" ? (
+					<div
+						role="presentation"
+						onClick={(e) => e.stopPropagation()}
+						className="pointer-events-auto order-1 flex min-w-0 items-center gap-1 sm:gap-2"
+					>
+						<button
+							type="button"
+							aria-label="缩小"
+							disabled={scale <= MIN_SCALE}
+							onClick={handleZoomOut}
+							className={iconBtn}
+						>
+							<ZoomOut className="size-4 sm:size-5" />
+						</button>
+						<span className="num min-w-10 shrink-0 text-center text-xs text-foreground sm:min-w-[50px] sm:text-sm">
+							{Math.round(scale * 100)}%
+						</span>
+						<button
+							type="button"
+							aria-label="放大"
+							disabled={scale >= MAX_SCALE}
+							onClick={handleZoomIn}
+							className={iconBtn}
+						>
+							<ZoomIn className="size-4 sm:size-5" />
+						</button>
+
+						<div className="mx-0.5 h-5 w-px bg-border sm:mx-1 sm:h-6" />
+
+						<button
+							type="button"
+							aria-label="左旋转"
+							title="左旋转"
+							onClick={() => setRotate((prev) => prev - 90)}
+							className={iconBtn}
+						>
+							<RotateCcw className="size-4 sm:size-5" />
+						</button>
+						<button
+							type="button"
+							aria-label="右旋转"
+							title="右旋转"
+							onClick={() => setRotate((prev) => prev + 90)}
+							className={iconBtn}
+						>
+							<RotateCw className="size-4 sm:size-5" />
+						</button>
+
+						<button
+							type="button"
+							aria-label="水平翻转"
+							title="水平翻转"
+							onClick={() => setFlipX((prev) => !prev)}
+							className={iconBtn}
+						>
+							<FlipHorizontal className="size-4 sm:size-5" />
+						</button>
+						<button
+							type="button"
+							aria-label="垂直翻转"
+							title="垂直翻转"
+							onClick={() => setFlipY((prev) => !prev)}
+							className={iconBtn}
+						>
+							<FlipVertical className="size-4 sm:size-5" />
+						</button>
+
+						<div className="mx-0.5 h-5 w-px bg-border sm:mx-1 sm:h-6" />
+
+						<button
+							type="button"
+							aria-label="重置"
+							title="重置（也可双击图片）"
+							onClick={handleReset}
+							className={iconBtn}
+						>
+							<RefreshCcw className="size-4 sm:size-5" />
+						</button>
+					</div>
+				) : (
+					<div className="order-1" aria-hidden="true" />
+				)}
+
+				{canCompare && (
+					<div className="pointer-events-none order-3 flex w-full justify-center lg:absolute lg:left-1/2 lg:order-2 lg:w-auto lg:-translate-x-1/2">
+						<div
+							role="presentation"
+							onClick={(e) => e.stopPropagation()}
+							className="pointer-events-auto"
+						>
+							<Segmented
+								ariaLabel="查看方式"
+								pill
+								value={mode}
+								onChange={(next) => {
+									if (next === "compare") {
+										setPair({
+											before: cur.group === 0 ? cur.index : 0,
+											after: cur.group === 1 ? cur.index : 0,
+										});
+										setListVisible(true);
+									}
+									onTargetChange({
+										group: cur.group,
+										index: cur.index,
+										mode: next,
+									});
 								}}
-								className={cn(
-									"h-[30px] rounded-lg px-3 text-[13px] font-medium transition-colors",
-									mode === m
-										? "bg-white text-ink"
-										: "text-white/70 hover:text-white",
-								)}
-							>
-								{m === "single" ? "单张查看" : "前后对比"}
-							</button>
-						))}
+								options={[
+									{ value: "single", label: "单张查看" },
+									{ value: "compare", label: "前后对比" },
+								]}
+								className="bg-mist/90 shadow-[var(--shadow-soft)] backdrop-blur-md"
+							/>
+						</div>
 					</div>
 				)}
-				<div className="flex flex-1 items-center justify-end gap-0.5">
-					{mode === "single" && (
+
+				<div
+					role="presentation"
+					onClick={(e) => e.stopPropagation()}
+					className="pointer-events-auto order-2 flex shrink-0 items-center gap-1 sm:gap-2 lg:order-3"
+				>
+					{seq.length > 1 && (
 						<>
 							<button
 								type="button"
-								aria-label="缩小"
-								disabled={zoom <= ZOOMS[0]}
-								onClick={() =>
-									setZoom((z) => ZOOMS[Math.max(0, ZOOMS.indexOf(z) - 1)])
-								}
-								className={iconBtn}
+								aria-label={listVisible ? "收起图片列表" : "显示图片列表"}
+								aria-expanded={listVisible}
+								aria-controls="photo-lightbox-list"
+								onClick={() => setListVisible((v) => !v)}
+								className={cn(
+									iconBtn,
+									listVisible &&
+										"bg-paper-2 font-medium text-foreground shadow-[inset_0_0_0_1px_var(--border)]",
+								)}
 							>
-								<ZoomOut className="size-[18px]" />
+								<List className="size-4 sm:size-5" />
 							</button>
-							<span className="num hidden w-12 text-center text-[13px] text-white/80 sm:block">
-								{Math.round(zoom * 100)}%
+							<span className="num text-xs text-foreground sm:text-sm">
+								{counterText}
 							</span>
-							<button
-								type="button"
-								aria-label="放大"
-								disabled={zoom >= ZOOMS[ZOOMS.length - 1]}
-								onClick={() =>
-									setZoom(
-										(z) =>
-											ZOOMS[Math.min(ZOOMS.length - 1, ZOOMS.indexOf(z) + 1)],
-									)
-								}
-								className={iconBtn}
-							>
-								<ZoomIn className="size-[18px]" />
-							</button>
-							<button
-								type="button"
-								aria-label="旋转"
-								onClick={() => setRot((r) => r + 90)}
-								className={iconBtn}
-							>
-								<RotateCw className="size-[18px]" />
-							</button>
-							<a
-								href={cur.photo.fullUrl}
-								download
-								aria-label="下载原图"
-								className={iconBtn}
-							>
-								<Download className="size-[18px]" />
-							</a>
 						</>
 					)}
-					<span className="mx-1.5 h-[18px] w-px bg-white/18" />
 					<button
-						ref={closeBtn}
 						type="button"
 						aria-label="关闭"
 						onClick={() => onTargetChange(null)}
 						className={iconBtn}
 					>
-						<X className="size-[18px]" />
+						<X className="size-4 sm:size-5" />
 					</button>
 				</div>
 			</div>
 
-			<div
-				className="relative flex min-h-0 flex-1 touch-pan-y items-center justify-center px-4 md:px-20"
-				onPointerDown={onPointerDown}
-				onPointerUp={onPointerUp}
-			>
-				{mode === "single" ? (
-					<ProgressiveImage
-						src={cur.photo.fullUrl}
-						thumbSrc={cur.photo.thumbUrl}
-						alt={`${groupOf.label}第 ${cur.index + 1} 张`}
-						fit="contain"
-						status
-						className="relative size-full max-h-full max-w-[1100px]"
-						imgStyle={{
-							transform: `scale(${zoom}) rotate(${rot}deg)`,
-							transition: "transform 0.3s cubic-bezier(0.2,1,0.3,1)",
+			{/* 左右循环翻页按钮（对齐 violet 白色圆形卡片按钮；移动端隐藏改用轻扫与缩略条） */}
+			{mode === "single" && seq.length > 1 && (
+				<>
+					<button
+						type="button"
+						aria-label="上一张"
+						onClick={(e) => {
+							e.stopPropagation();
+							go(-1);
 						}}
-					/>
-				) : (
-					<CompareSlider
-						before={
-							groups[0].photos[Math.min(pair.before, groups[0].photos.length - 1)]
-						}
-						after={groups[1].photos[Math.min(pair.after, groups[1].photos.length - 1)]}
-						beforeLabel={groups[0].label}
-						afterLabel={groups[1].label}
-						className="aspect-[4/3] max-h-full w-full max-w-[1000px] rounded-[10px]"
-					/>
-				)}
-				{mode === "single" && seq.length > 1 && (
-					<>
-						<button
-							type="button"
-							aria-label="上一张"
-							onClick={() => go(-1)}
-							className="absolute left-3 hidden size-12 items-center justify-center rounded-full bg-white/12 text-white transition-colors hover:bg-white/22 md:left-6 md:flex"
-						>
-							<ChevronLeft className="size-5" />
-						</button>
-						<button
-							type="button"
-							aria-label="下一张"
-							onClick={() => go(1)}
-							className="absolute right-3 hidden size-12 items-center justify-center rounded-full bg-white/12 text-white transition-colors hover:bg-white/22 md:right-6 md:flex"
-						>
-							<ChevronRight className="size-5" />
-						</button>
-					</>
-				)}
-			</div>
+						className="absolute top-1/2 left-2 z-50 hidden size-10 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-surface text-foreground shadow-[var(--shadow-soft)] outline-none transition-colors hover:bg-paper-2 focus-visible:shadow-[inset_0_0_0_2px_var(--color-brand)] sm:left-4 sm:flex sm:size-12"
+					>
+						<ChevronLeft className="size-6" />
+					</button>
+					<button
+						type="button"
+						aria-label="下一张"
+						onClick={(e) => {
+							e.stopPropagation();
+							go(1);
+						}}
+						className="absolute top-1/2 right-2 z-50 hidden size-10 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-surface text-foreground shadow-[var(--shadow-soft)] outline-none transition-colors hover:bg-paper-2 focus-visible:shadow-[inset_0_0_0_2px_var(--color-brand)] sm:right-4 sm:flex sm:size-12"
+					>
+						<ChevronRight className="size-6" />
+					</button>
+				</>
+			)}
 
-			{seq.length > 1 && (
-				<div className="mx-auto mt-3.5 mb-[max(1.25rem,env(safe-area-inset-bottom))] flex max-w-[calc(100%-2rem)] items-center gap-2 overflow-x-auto rounded-[14px] bg-white/8 px-2 py-1.5 [scrollbar-width:none]">
-					{groups.map((g, gi) =>
-						g.photos.length ? (
+			{/* 底部按组缩略条（对齐 violet 半透明浮条材质，保留整改前/后分组展示） */}
+			{seq.length > 1 && listVisible && (
+				<div
+					id="photo-lightbox-list"
+					role="presentation"
+					onClick={(e) => e.stopPropagation()}
+					className="lg-lightbox-thumb-in absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2.5 overflow-x-auto rounded-xl bg-[var(--sheet-translucent)] px-2.5 py-1.5 shadow-[var(--shadow-soft)] backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:bottom-[max(1rem,env(safe-area-inset-bottom))] sm:px-3 sm:py-2"
+				>
+					{nonEmptyGroups.map(({ group: g, index: gi }, idx) => (
+						<Fragment key={gi}>
+							{idx > 0 && (
+								<span aria-hidden="true" className="h-6 w-px shrink-0 bg-border" />
+							)}
 							<ThumbStrip
-								key={gi}
 								label={groups.length > 1 ? g.label : undefined}
+								labelWidth="auto"
 								photos={g.photos}
-								tone="dark"
+								tone="light"
 								active={
 									mode === "compare"
 										? gi === 0
-											? pair.before
+											? beforeIdx
 											: gi === 1
-												? pair.after
+												? afterIdx
 												: null
 										: cur.group === gi
 											? cur.index
@@ -311,8 +912,8 @@ export function PhotoLightbox({ groups, target, onTargetChange, title }: PhotoLi
 								}}
 								itemLabel={(i) => `${g.label}第 ${i + 1} 张`}
 							/>
-						) : null,
-					)}
+						</Fragment>
+					))}
 				</div>
 			)}
 		</div>,

@@ -61,6 +61,10 @@
 		--surface-shadow: var(--shadow-soft);
 		--overlay-shadow: var(--shadow-soft);
 		--backdrop: rgba(15, 27, 45, 0.28);
+		/* 纸色遮罩与半透明浮条令牌对齐 violet */
+		--scrim-paper: color-mix(in oklab, var(--background) 90%, transparent);
+		--scrim-blur: 20px;
+		--sheet-translucent: color-mix(in oklab, var(--surface) 90%, transparent);
 
 		/* 业务状态色：完全整改 / 部分整改 / 驳回 / 待整改；-fg 为浅底上的文字色（≥ 4.5:1） */
 		--st-ok: #23855a;
@@ -377,6 +381,14 @@
 
 .lg-overlay[data-exiting] {
 	animation: lg-fade-out 0.22s ease-in forwards;
+}
+
+.lg-lightbox-in {
+	animation: lg-fade-in 0.25s ease-out;
+}
+
+.lg-lightbox-thumb-in {
+	animation: lg-fade-in 0.18s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 .lg-sheet[data-side="right"][data-entering] {

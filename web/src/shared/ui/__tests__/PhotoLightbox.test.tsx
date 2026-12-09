@@ -62,6 +62,46 @@ describe("PhotoLightbox", () => {
 		expect(screen.getByTestId("target").textContent).toBe("1-0-compare");
 		expect(screen.getByRole("slider", { name: "拖动对比整改前与整改后" })).toBeTruthy();
 	});
+
+	it("支持 violet 工具栏缩放、旋转、翻转、重置、列表显隐与点击空白关闭", async () => {
+		const user = userEvent.setup();
+		render(<Harness initial={{ group: 0, index: 0 }} />);
+		const dialog = screen.getByRole("dialog", { name: "查看照片：配电箱未上锁" });
+
+		// 放大、左/右旋转、水平/垂直翻转与重置
+		await user.click(screen.getByRole("button", { name: "放大" }));
+		expect(screen.getByText("150%")).toBeTruthy();
+
+		const img = screen.getByAltText("整改前第 1 张");
+		await user.click(screen.getByRole("button", { name: "左旋转" }));
+		await user.click(screen.getByRole("button", { name: "水平翻转" }));
+		expect(img.style.transform).toContain("scale(-1.5, 1.5)");
+		expect(img.style.transform).toContain("rotate(-90deg)");
+
+		// 双击图片重置变换
+		fireEvent.doubleClick(img);
+		expect(screen.getByText("100%")).toBeTruthy();
+		expect(img.style.transform).toContain("scale(1, 1)");
+		expect(img.style.transform).toContain("rotate(0deg)");
+
+		// 键盘 +/- 缩放
+		fireEvent.keyDown(window, { key: "+" });
+		expect(screen.getByText("150%")).toBeTruthy();
+		fireEvent.keyDown(window, { key: "-" });
+		expect(screen.getByText("100%")).toBeTruthy();
+
+		// 顶部列表按钮可收起与展开底部缩略条
+		await user.click(screen.getByRole("button", { name: "收起图片列表" }));
+		expect(screen.queryByRole("button", { name: "整改前第 1 张" })).toBeNull();
+		await user.click(screen.getByRole("button", { name: "显示图片列表" }));
+		expect(screen.getByRole("button", { name: "整改前第 1 张" })).toBeTruthy();
+
+		// 点击图片本体不关闭，点击空白背景关闭
+		await user.click(img);
+		expect(screen.getByTestId("target").textContent).toBe("0-0-single");
+		fireEvent.click(dialog);
+		expect(screen.getByTestId("target").textContent).toBe("closed");
+	});
 });
 
 describe("ProgressiveImage", () => {
