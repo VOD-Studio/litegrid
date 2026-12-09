@@ -444,7 +444,7 @@ export function QuickAddIssueDialog({
 							</Tabs.ListContainer>
 
 							<Tabs.Panel id="all" className="pt-2.5">
-								<div className="rounded-xl border border-border bg-default/35 px-3.5 py-2.5 text-xs text-muted">
+								<div className="rounded-xl bg-default/35 px-3.5 py-2.5 text-xs text-muted">
 									以下所有问题将一次性下发给本表单内的全部{" "}
 									<strong className="text-foreground">{assignees.length}</strong>{" "}
 									位责任人，每人独立提交各自的整改照片并单独统计进度。
@@ -473,7 +473,7 @@ export function QuickAddIssueDialog({
 										</button>
 									</div>
 								</div>
-								<div className="grid max-h-40 grid-cols-2 gap-2 overflow-y-auto rounded-xl border border-border p-2.5 sm:grid-cols-3">
+								<div className="grid max-h-40 grid-cols-2 gap-2 overflow-y-auto rounded-xl p-2.5 sm:grid-cols-3">
 									{assignees.map((a) => (
 										<Checkbox
 											key={a.id}
@@ -502,7 +502,7 @@ export function QuickAddIssueDialog({
 							</Tabs.Panel>
 
 							<Tabs.Panel id="unassigned" className="pt-2.5">
-								<div className="rounded-xl border border-border bg-default/35 px-3.5 py-2.5 text-xs text-muted">
+								<div className="rounded-xl bg-default/35 px-3.5 py-2.5 text-xs text-muted">
 									这批问题将直接进入「待认领 /
 									未指派」池，后续可由管理员重新指派，或在分享页由责任人主动认领。
 								</div>
@@ -510,7 +510,7 @@ export function QuickAddIssueDialog({
 						</Tabs>
 
 						{showInlineNew && (
-							<div className="grid grid-cols-1 gap-2.5 rounded-xl border border-border bg-default/25 p-3 sm:grid-cols-2">
+							<div className="grid grid-cols-1 gap-2.5 rounded-xl bg-default/25 p-3 sm:grid-cols-2">
 								<TextField fullWidth value={newName} onChange={setNewName}>
 									<Label className="text-xs">新责任人姓名 *</Label>
 									<Input placeholder="输入姓名（如：张伟）" />
@@ -574,12 +574,12 @@ export function QuickAddIssueDialog({
 									</Card.Header>
 									<Card.Content className="space-y-3 pt-1">
 										{targetScope === "per_item" && (
-											<div className="space-y-2 rounded-xl border border-border bg-white p-2.5">
+											<div className="space-y-2 rounded-xl bg-ivory p-2.5">
 												<div className="flex flex-wrap items-center justify-between gap-2">
 													<span className="text-[11px] font-medium text-muted">
 														本题指派给：
 													</span>
-													<div className="inline-flex rounded-lg border border-border bg-surface-secondary p-0.5 text-[11px]">
+													<div className="inline-flex rounded-lg bg-surface-secondary p-0.5 text-[11px]">
 														{(
 															[
 																{
@@ -608,8 +608,8 @@ export function QuickAddIssueDialog({
 																className={cn(
 																	"rounded-md px-2 py-0.5 font-medium transition",
 																	item.itemScope === opt.key
-																		? "bg-white text-zinc-950 shadow-2xs"
-																		: "text-zinc-500 hover:text-zinc-900",
+																		? "bg-white text-foreground shadow-2xs"
+																		: "text-muted hover:text-foreground",
 																)}
 															>
 																{opt.label}
@@ -638,7 +638,7 @@ export function QuickAddIssueDialog({
 																		"rounded-full border px-2.5 py-0.5 text-xs transition",
 																		picked
 																			? "border-accent bg-accent text-accent-foreground font-medium"
-																			: "border-border bg-surface-secondary/50 text-foreground hover:border-zinc-400",
+																			: "border-border bg-surface-secondary/50 text-foreground hover:bg-oat",
 																	)}
 																>
 																	{a.display_name}
