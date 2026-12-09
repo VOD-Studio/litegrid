@@ -278,21 +278,23 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 		fireEvent.click(screen.getByText("鲁安"));
 		expect(onSelectAssignee).toHaveBeenCalledWith("a-1");
 
-		// 默认折叠空白天（4/8 天）
-		expect(screen.getByRole("button", { name: /仅看有动态 \(4\/8 天\)/ })).toBeTruthy();
+		// 默认折叠空白天（只看活跃日开关开启）
+		expect(
+			(screen.getByRole("switch", { name: "只看活跃日" }) as HTMLInputElement).checked,
+		).toBe(true);
 
-		// 切换到饼图与矩阵表
-		fireEvent.click(screen.getByRole("tab", { name: "每人占比饼图" }));
-		expect(screen.getByText(/每人完成占总进度比例/)).toBeTruthy();
+		// 切换到责任人占比图与矩阵表
+		fireEvent.click(screen.getByRole("tab", { name: "责任人占比" }));
+		expect(screen.getByRole("tablist", { name: "占比口径" })).toBeTruthy();
 
-		fireEvent.click(screen.getByRole("tab", { name: "责任人×日期矩阵" }));
+		fireEvent.click(screen.getByRole("tab", { name: /责任人×日期/ }));
 		expect(screen.getByText("当日合计")).toBeTruthy();
 
 		// 快捷 ZIP 导出回调与「全部周期」预设
 		fireEvent.click(screen.getByRole("button", { name: /导出明细与图/ }));
 		expect(onOpenPackageExport).toHaveBeenCalledTimes(1);
 
-		fireEvent.click(screen.getByRole("button", { name: "全部周期" }));
+		fireEvent.click(screen.getByRole("tab", { name: "全部周期" }));
 		expect(onRangeChange).toHaveBeenCalledWith("2026-12-05", expect.any(String));
 	});
 
@@ -337,7 +339,7 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 		expect(onRangeChange).toHaveBeenCalledTimes(1);
 	});
 
-	it("单表单紧凑形态采用设计稿顶栏，不嵌套外层卡片并展示活跃日开关与导出入口", () => {
+	it("单表单形态不嵌套外层卡片并展示活跃日开关与导出本表单进度表入口", () => {
 		const onRangeChange = vi.fn();
 		const { container } = render(
 			<DailyProgressSection
@@ -347,7 +349,7 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 				report={sampleReport}
 				isLoading={false}
 				exportUrl="/export"
-				compact
+				showInlineExport
 			/>,
 		);
 		expect(container.querySelector(".card")).toBeNull();

@@ -1037,7 +1037,7 @@ function FormDailyProgress({
 			error={query.error instanceof Error ? query.error : null}
 			exportUrl={getFormDailyExportUrl(formId, from, to)}
 			onSelectAssignee={onSelectAssignee}
-			compact
+			showInlineExport
 		/>
 	);
 }
