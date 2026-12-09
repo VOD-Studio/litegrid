@@ -9,6 +9,7 @@ import {
 	type IssueStatus,
 	type ProgressDTO,
 } from "@entities/form/model/types";
+import { issuePhotoUrls } from "@entities/form/ui/IssuePhotos";
 import { AssigneeStatusDot, IssueStatusIcon } from "@entities/form/ui/StatusBadge";
 import {
 	getFormDailyExportUrl,
@@ -33,7 +34,7 @@ import { parseAssigneePaste } from "@shared/lib/assignee-parser";
 import { cn } from "@shared/lib/cn";
 import { formatRelativeTime, offsetLocalISODate } from "@shared/lib/date";
 import { AppSelect } from "@shared/ui/AppSelect";
-import { PhotoLightbox } from "@shared/ui/PhotoLightbox";
+import { preloadImages } from "@shared/ui/ProgressiveImage";
 import { ProgressRing } from "@shared/ui/ProgressRing";
 import { Segmented } from "@shared/ui/Segmented";
 import { Sheet } from "@shared/ui/Sheet";
@@ -424,7 +425,6 @@ function IssuesTab({
 	const [peekId, setPeekId] = useState<string | null>(initialIssueId ?? null);
 	const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 	const [hidden, setHidden] = useState<Record<string, boolean>>({});
-	const [lightbox, setLightbox] = useState<{ urls: string[]; index: number } | null>(null);
 
 	useEffect(() => {
 		if (initialAssignee) setWho(initialAssignee);
@@ -459,6 +459,15 @@ function IssuesTab({
 	const order = groups.flatMap((g) => g.rows);
 	const peek = order.find((i) => i.id === peekId) ?? null;
 	const peekIndex = peek ? order.indexOf(peek) : -1;
+	// 预取前后各 2 题的原图，切换时多半已在缓存里
+	useEffect(() => {
+		if (peekIndex < 0) return;
+		const near = [-2, -1, 1, 2]
+			.map((d) => order[(peekIndex + d + order.length) % order.length])
+			.filter((i): i is IssueDTO => Boolean(i) && i.id !== peekId);
+		preloadImages(near.flatMap(issuePhotoUrls));
+	}, [peekIndex, peekId, order]);
+
 	const go = (d: number) => {
 		if (!order.length) return;
 		const next = order[(peekIndex + d + order.length) % order.length];
@@ -640,18 +649,9 @@ function IssuesTab({
 						onEdit={() => onEdit(peek)}
 						onDelete={() => removeWithUndo(peek)}
 						onDownload={() => void downloadPhotos(peek)}
-						onOpenPhotos={(urls, index) => setLightbox({ urls, index })}
 					/>
 				)}
 			</div>
-
-			<PhotoLightbox
-				images={(lightbox?.urls ?? []).map((url) => ({ url }))}
-				index={lightbox?.index ?? null}
-				onChange={(i) =>
-					setLightbox((lb) => (lb && i !== null ? { ...lb, index: i } : null))
-				}
-			/>
 		</div>
 	);
 }

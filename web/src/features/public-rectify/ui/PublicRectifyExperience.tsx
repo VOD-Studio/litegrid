@@ -575,7 +575,10 @@ function Checklist({
 	const [openId, setOpenId] = useState<string | null>(null);
 	const [showDone, setShowDone] = useState(false);
 	const [addOpen, setAddOpen] = useState(false);
-	const [lightbox, setLightbox] = useState<{ urls: string[]; index: number } | null>(null);
+	const [lightbox, setLightbox] = useState<{
+		photos: Array<{ thumbUrl: string; fullUrl: string }>;
+		index: number;
+	} | null>(null);
 
 	// 用服务端数据刷新未改动的草稿，保留正在编辑的
 	useEffect(() => {
@@ -814,7 +817,7 @@ function Checklist({
 				uploadUrl={`/api/v1/public/forms/${token}/media`}
 				maxPhotos={meta.maxPhotos}
 				requireNote={meta.requireNote}
-				onOpenPhotos={(urls, index) => setLightbox({ urls, index })}
+				onOpenPhotos={(photos, index) => setLightbox({ photos, index })}
 			/>
 			<PublicAddIssueDialog
 				open={addOpen}
@@ -825,10 +828,11 @@ function Checklist({
 				maxPhotos={meta.maxPhotos}
 			/>
 			<PhotoLightbox
-				images={(lightbox?.urls ?? []).map((url) => ({ url }))}
-				index={lightbox?.index ?? null}
-				onChange={(i) =>
-					setLightbox((lb) => (lb && i !== null ? { ...lb, index: i } : null))
+				title={current ? getIssueDisplayTitle(current) : undefined}
+				groups={[{ label: "问题原图", photos: lightbox?.photos ?? [] }]}
+				target={lightbox ? { group: 0, index: lightbox.index } : null}
+				onTargetChange={(t) =>
+					setLightbox((lb) => (lb && t ? { ...lb, index: t.index } : null))
 				}
 			/>
 		</Shell>

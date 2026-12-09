@@ -239,6 +239,20 @@
 	}
 }
 
+@keyframes lg-indeterminate {
+	from {
+		left: -30%;
+	}
+	to {
+		left: 100%;
+	}
+}
+
+/** 不确定进度条：原图加载中等 */
+.lg-indeterminate {
+	animation: lg-indeterminate 1s ease-in-out infinite;
+}
+
 .lg-rise {
 	animation: lg-rise 0.42s var(--ease-out-soft) both;
 	animation-delay: calc(var(--i, 0) * 32ms);

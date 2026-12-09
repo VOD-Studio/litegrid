@@ -1,5 +1,6 @@
 import { cn } from "@shared/lib/cn";
 import { useRef, useState } from "react";
+import { ProgressiveImage } from "./ProgressiveImage";
 
 export interface PhotoCarouselProps {
 	photos: Array<{ thumbUrl: string; fullUrl: string }>;
@@ -10,7 +11,7 @@ export interface PhotoCarouselProps {
 }
 
 /**
- * 横向滑动的照片轮播：按页吸附，左上角标签、右上角页码，下方圆点指示当前页。
+ * 横向滑动的照片轮播：按页吸附，左上角标签、右上角页码，下方圆点指示当前页；原图到达前先显示模糊缩略图。
  * 只有一张时退化为单图，不显示页码与圆点。
  */
 export function PhotoCarousel({ photos, label, onOpen, className }: PhotoCarouselProps) {
@@ -40,11 +41,12 @@ export function PhotoCarousel({ photos, label, onOpen, className }: PhotoCarouse
 							aria-label={`查看${label}第 ${i + 1} 张`}
 							className="block aspect-[4/3] w-full shrink-0 snap-start overflow-hidden"
 						>
-							<img
+							<ProgressiveImage
 								src={p.fullUrl}
+								thumbSrc={p.thumbUrl}
 								alt=""
-								className="size-full object-cover"
-								loading="lazy"
+								className="relative size-full"
+								status={i === index}
 							/>
 						</button>
 					))}

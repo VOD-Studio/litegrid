@@ -170,9 +170,9 @@ export function MobilePhotoUploader({
 	};
 
 	const canAddMore = !disabled && value.length < maxCount;
-	const lightboxImages = value.map((v, i) => ({
-		url: v.fullUrl || v.thumbUrl,
-		alt: `照片 ${i + 1}`,
+	const lightboxPhotos = value.map((v) => ({
+		thumbUrl: v.thumbUrl,
+		fullUrl: v.fullUrl || v.thumbUrl,
 	}));
 
 	const hiddenInputs = canAddMore ? (
@@ -342,9 +342,9 @@ export function MobilePhotoUploader({
 			)}
 
 			<PhotoLightbox
-				images={lightboxImages}
-				index={lightboxIndex}
-				onChange={setLightboxIndex}
+				groups={[{ label: "我拍的照片", photos: lightboxPhotos }]}
+				target={lightboxIndex === null ? null : { group: 0, index: lightboxIndex }}
+				onTargetChange={(t) => setLightboxIndex(t ? t.index : null)}
 			/>
 		</div>
 	);

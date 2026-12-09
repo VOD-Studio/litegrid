@@ -54,7 +54,8 @@ export interface IssueDrawerProps {
 	uploadUrl: string;
 	maxPhotos: number;
 	requireNote: boolean;
-	onOpenPhotos: (urls: string[], index: number) => void;
+	/** 打开灯箱查看问题原图 */
+	onOpenPhotos: (photos: Array<{ thumbUrl: string; fullUrl: string }>, index: number) => void;
 }
 
 /** 整改抽屉：看问题原图与要求 → 拍整改照片 → 选整改程度 → 只提交这一项 */
@@ -126,12 +127,7 @@ export function IssueDrawer({
 					<PhotoCarousel
 						photos={originals}
 						label="问题原图"
-						onOpen={(i) =>
-							onOpenPhotos(
-								originals.map((p) => p.fullUrl),
-								i,
-							)
-						}
+						onOpen={(i) => onOpenPhotos(originals, i)}
 						className="mt-1"
 					/>
 				)}

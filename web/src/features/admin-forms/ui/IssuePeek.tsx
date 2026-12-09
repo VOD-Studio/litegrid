@@ -1,18 +1,9 @@
 import { getIssueDisplayTitle, type IssueDTO } from "@entities/form/model/types";
+import { IssuePhotos } from "@entities/form/ui/IssuePhotos";
 import { IssueStatusBadge } from "@entities/form/ui/StatusBadge";
 import { cn } from "@shared/lib/cn";
 import { formatDateTime, formatRelativeTime } from "@shared/lib/date";
-import { CompareSlider } from "@shared/ui/CompareSlider";
-import {
-	ArrowRight,
-	ChevronDown,
-	ChevronUp,
-	Download,
-	ImageOff,
-	Pencil,
-	Trash2,
-	X,
-} from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronUp, Download, Pencil, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useRejectIssue } from "../api/forms-api";
@@ -30,7 +21,6 @@ export interface IssuePeekProps {
 	onEdit: () => void;
 	onDelete: () => void;
 	onDownload: () => void;
-	onOpenPhotos: (urls: string[], index: number) => void;
 }
 
 /**
@@ -48,12 +38,7 @@ export function IssuePeek({
 	onEdit,
 	onDelete,
 	onDownload,
-	onOpenPhotos,
 }: IssuePeekProps) {
-	const before = issue.original_photos;
-	const after = issue.rectification?.photos ?? [];
-	const [bi, setBi] = useState(0);
-	const [ai, setAi] = useState(0);
 	const [rejectOpen, setRejectOpen] = useState(false);
 	const [reasons, setReasons] = useState<string[]>([]);
 	const [note, setNote] = useState("");
@@ -61,8 +46,6 @@ export function IssuePeek({
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 切换问题时重置选择与驳回草稿
 	useEffect(() => {
-		setBi(0);
-		setAi(0);
 		setRejectOpen(false);
 		setReasons([]);
 		setNote("");
@@ -88,9 +71,6 @@ export function IssuePeek({
 			toast.error(err instanceof Error ? err.message : "驳回失败");
 		}
 	};
-
-	const beforeUrls = before.map((p) => p.full_url);
-	const afterUrls = after.map((p) => p.full_url);
 
 	return (
 		<aside aria-label="问题详情" className="flex h-full flex-col">
@@ -151,7 +131,8 @@ export function IssuePeek({
 			</div>
 
 			<div className="min-h-0 flex-1 overflow-y-auto">
-				<div key={issue.id} className="lg-rise px-6 pt-0.5 pb-6">
+				{/* 换问题时原地替换内容：不重播进场动画，照片先显示缩略图再换原图 */}
+				<div className="px-6 pt-0.5 pb-6">
 					<h2 className="font-display text-[21px] leading-[1.45] font-semibold">
 						{getIssueDisplayTitle(issue)}
 					</h2>
@@ -185,67 +166,7 @@ export function IssuePeek({
 					</dl>
 
 					<div className="mt-4">
-						{before.length > 0 && after.length > 0 ? (
-							<CompareSlider
-								beforeUrl={before[bi]?.full_url ?? before[0].full_url}
-								afterUrl={after[ai]?.full_url ?? after[0].full_url}
-								sweepKey={`${issue.id}-${bi}-${ai}`}
-								onOpenBefore={() => onOpenPhotos(beforeUrls, bi)}
-								onOpenAfter={() => onOpenPhotos(afterUrls, ai)}
-							/>
-						) : before.length > 0 || after.length > 0 ? (
-							<button
-								type="button"
-								onClick={() =>
-									before.length
-										? onOpenPhotos(beforeUrls, 0)
-										: onOpenPhotos(afterUrls, 0)
-								}
-								className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-mist"
-							>
-								<img
-									src={(before[0] ?? after[0]).full_url}
-									alt={before.length ? "问题原图" : "整改后照片"}
-									className="size-full object-cover"
-								/>
-								<span className="absolute top-3 left-3 flex h-6 items-center rounded-full bg-[rgba(15,27,45,0.55)] px-2.5 text-xs font-medium text-paper">
-									{before.length ? "问题原图" : "整改后"}
-								</span>
-								{!submitted && (
-									<span className="absolute bottom-4 left-1/2 flex h-8 -translate-x-1/2 items-center gap-2 rounded-full bg-[rgba(245,247,250,0.94)] px-3.5 text-[13px] font-medium whitespace-nowrap shadow-[var(--shadow-soft)]">
-										{issue.status === "rejected"
-											? "等待重新提交"
-											: "等待责任人整改"}
-									</span>
-								)}
-							</button>
-						) : (
-							<div className="flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-xl bg-paper text-muted">
-								<ImageOff className="size-6" />
-								还没有照片
-							</div>
-						)}
-
-						{(before.length > 1 || after.length > 0) && (
-							<div className="mt-3.5 flex flex-col gap-2.5">
-								{before.length > 0 && (
-									<ThumbStrip
-										label={after.length ? "整改前" : "原图"}
-										urls={before.map((p) => p.thumb_url)}
-										active={bi}
-										onPick={setBi}
-									/>
-								)}
-								{after.length > 0 && (
-									<ThumbStrip
-										label="整改后"
-										urls={after.map((p) => p.thumb_url)}
-										active={ai}
-										onPick={setAi}
-									/>
-								)}
-							</div>
-						)}
+						<IssuePhotos issue={issue} />
 					</div>
 
 					{issue.rectification?.note && (
@@ -355,44 +276,5 @@ export function IssuePeek({
 				</div>
 			</div>
 		</aside>
-	);
-}
-
-function ThumbStrip({
-	label,
-	urls,
-	active,
-	onPick,
-}: {
-	label: string;
-	urls: string[];
-	active: number;
-	onPick: (i: number) => void;
-}) {
-	return (
-		<div className="flex items-center gap-2">
-			<span className="w-16 shrink-0 text-[12.5px] text-muted">
-				{label} <span className="num">{urls.length}</span>
-			</span>
-			<div className="flex gap-2 overflow-x-auto">
-				{urls.map((u, i) => (
-					<button
-						key={u}
-						type="button"
-						onClick={() => onPick(i)}
-						aria-label={`用${label}第 ${i + 1} 张对比`}
-						aria-pressed={i === active}
-						className={cn(
-							"h-[46px] w-[60px] shrink-0 overflow-hidden rounded-[9px] transition",
-							i === active
-								? "opacity-100 shadow-[0_0_0_2px_#fff,0_0_0_3.5px_var(--color-brand)]"
-								: "opacity-60 hover:-translate-y-px hover:opacity-100",
-						)}
-					>
-						<img src={u} alt="" className="size-full object-cover" />
-					</button>
-				))}
-			</div>
-		</div>
 	);
 }
