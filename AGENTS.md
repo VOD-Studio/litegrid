@@ -13,6 +13,7 @@
 - **前端按实际消费方归属**：通用封装进 `web/src/shared/`，有业务语义的共用模型与逻辑进 `web/src/entities/`，只服务单个 feature 的逻辑留在该 feature（表单 Zod schema 放 `features/<name>/model/schema.ts`）。依赖自上而下：`widgets` → `features` → `entities` → `shared`，下层不反向依赖业务。
 - **双页面壳隔离**：管理后台参考 `violet` 后台结构（侧栏 + 圆角卡片工作区 + 统一 `PageShell`）；分享填报页使用独立移动端极简布局，不套后台壳。
 - **UI 组件复用**：优先复用 HeroUI 原生控件与 `shared/ui/` 已有封装，确有缺口再扩展，不重复造轮子。
+- **选中环与焦点环画在内侧**：用 `inset` box-shadow、负 `outline-offset` 或 `::after { inset: 0 }` 叠加层表达选中、聚焦；滚动与 `overflow` 容器另留至少 3px 内边距。父级 `overflow` 会裁掉外扩的 `ring` / `box-shadow` 和 hover 位移（缩略条选中框被切成半圈就是这个原因）。
 
 ## 分支与议题规范
 
