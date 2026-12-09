@@ -18,18 +18,14 @@ export interface AdminSidebarProps {
 const NAV_BASE =
 	"flex h-9 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-ink-2 transition-colors";
 const NAV_ON = "bg-white font-medium text-foreground shadow-[var(--shadow-soft)]";
-const NAV_OFF = "hover:bg-[rgba(115,114,108,0.09)] hover:text-foreground";
+const NAV_OFF = "hover:bg-[rgba(91,101,119,0.09)] hover:text-foreground";
 
 function NavIcon({ active, children }: { active: boolean; children: ReactNode }) {
-	return (
-		<span className={cn("shrink-0", active ? "text-clay-strong" : "text-muted")}>
-			{children}
-		</span>
-	);
+	return <span className={cn("shrink-0", active ? "text-brand" : "text-muted")}>{children}</span>;
 }
 
 /**
- * 后台侧栏：直接坐在象牙底上，不用边框；导航 + 正在收集的表单（带完成环）+ 账号。
+ * 后台侧栏：直接坐在页面底色上，不用边框；导航 + 正在收集的表单（带完成环）+ 账号。
  * 窄屏退化为顶部紧凑条。
  */
 export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarProps) {
@@ -89,7 +85,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 				<button
 					type="button"
 					onClick={openPalette}
-					className="mb-3.5 flex h-9 w-full items-center gap-2.5 rounded-[9px] bg-ivory-2 px-2.5 text-muted transition-colors hover:bg-oat"
+					className="mb-3.5 flex h-9 w-full items-center gap-2.5 rounded-[9px] bg-paper-2 px-2.5 text-muted transition-colors hover:bg-mist"
 				>
 					<Search className="size-4" />
 					<span className="flex-1 text-left">搜索或跳转</span>
@@ -115,7 +111,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 								<Inbox className="size-[17px]" />
 							</NavIcon>
 							<span className="flex-1">整改可复核</span>
-							<span className="num inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-clay px-1.5 text-[11.5px] font-semibold text-white">
+							<span className="num inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-[11.5px] font-semibold text-white">
 								{reviewCount}
 							</span>
 						</Link>
@@ -191,7 +187,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 				)}
 
 				<div className="mt-auto flex items-center gap-2.5 px-2.5 pt-3">
-					<span className="font-num flex size-[30px] items-center justify-center rounded-full bg-oat-2 font-semibold text-ink-2">
+					<span className="font-num flex size-[30px] items-center justify-center rounded-full bg-mist-2 font-semibold text-ink-2">
 						{admin.display_name.slice(0, 1).toUpperCase()}
 					</span>
 					<span className="min-w-0 flex-1 leading-tight">
@@ -204,7 +200,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 						type="button"
 						onClick={onLogout}
 						aria-label="退出登录"
-						className="flex size-8 items-center justify-center rounded-[9px] text-muted transition-colors hover:bg-oat hover:text-foreground"
+						className="flex size-8 items-center justify-center rounded-[9px] text-muted transition-colors hover:bg-mist hover:text-foreground"
 					>
 						<LogOut className="size-4" />
 					</button>

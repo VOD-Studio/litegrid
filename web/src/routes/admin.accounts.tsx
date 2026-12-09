@@ -86,7 +86,7 @@ function AdminAccountsPage() {
 				<Button
 					size="sm"
 					onPress={() => setCreateOpen(true)}
-					className="bg-clay-strong text-white hover:bg-clay-deep"
+					className="bg-brand text-white hover:bg-brand-deep"
 				>
 					<Plus className="size-4" />
 					新建管理员

@@ -30,7 +30,7 @@ export function PhotoCarousel({ photos, label, onOpen, className }: PhotoCarouse
 						const k = Math.round(el.scrollLeft / Math.max(1, el.clientWidth));
 						if (k !== index) setIndex(k);
 					}}
-					className="flex snap-x snap-mandatory overflow-x-auto rounded-[18px] bg-oat [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+					className="flex snap-x snap-mandatory overflow-x-auto rounded-[18px] bg-mist [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
 				>
 					{photos.map((p, i) => (
 						<button
@@ -49,11 +49,11 @@ export function PhotoCarousel({ photos, label, onOpen, className }: PhotoCarouse
 						</button>
 					))}
 				</div>
-				<span className="pointer-events-none absolute top-3 left-3 flex h-[26px] items-center rounded-full bg-[rgba(20,20,19,0.5)] px-3 text-[12.5px] font-medium text-ivory backdrop-blur-md">
+				<span className="pointer-events-none absolute top-3 left-3 flex h-[26px] items-center rounded-full bg-[rgba(15,27,45,0.5)] px-3 text-[12.5px] font-medium text-paper backdrop-blur-md">
 					{label}
 				</span>
 				{multi && (
-					<span className="num pointer-events-none absolute top-3 right-3 flex h-[26px] items-center rounded-full bg-[rgba(20,20,19,0.5)] px-3 text-[12.5px] text-ivory backdrop-blur-md">
+					<span className="num pointer-events-none absolute top-3 right-3 flex h-[26px] items-center rounded-full bg-[rgba(15,27,45,0.5)] px-3 text-[12.5px] text-paper backdrop-blur-md">
 						{index + 1} / {photos.length}
 					</span>
 				)}
@@ -65,7 +65,7 @@ export function PhotoCarousel({ photos, label, onOpen, className }: PhotoCarouse
 							key={p.fullUrl}
 							className={cn(
 								"h-1.5 rounded-full transition-all duration-300",
-								i === index ? "w-[18px] bg-clay" : "w-1.5 bg-[#d1cfc5]",
+								i === index ? "w-[18px] bg-brand" : "w-1.5 bg-[#c9d0da]",
 							)}
 						/>
 					))}

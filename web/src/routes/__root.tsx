@@ -21,8 +21,8 @@ function RootLayout() {
 				gap={10}
 				toastOptions={{
 					style: {
-						background: "#141413",
-						color: "#f5f4ed",
+						background: "#0f1b2d",
+						color: "#eef1f5",
 						border: "none",
 						borderRadius: 14,
 						boxShadow: "var(--shadow-soft)",

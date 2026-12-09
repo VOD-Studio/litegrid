@@ -35,9 +35,9 @@ export interface PublicRectifyExperienceProps {
 const STATUS_ORDER = { rejected: 0, pending: 1, partial: 2, rectified: 3 } as const;
 
 const AVATAR_TONES = [
-	"bg-clay-soft text-clay-deep",
+	"bg-brand-soft text-brand-deep",
 	"bg-st-ok-soft text-st-ok-fg",
-	"bg-oat text-ink-2",
+	"bg-mist text-ink-2",
 	"bg-st-part-soft text-st-part-fg",
 ];
 
@@ -101,7 +101,7 @@ export function PublicRectifyExperience({
 			<Shell>
 				<div className="flex flex-1 flex-col items-center justify-center px-8 text-center">
 					<LogoMark size={40} />
-					<p className="mt-5 font-serif text-xl">链接无效或已失效</p>
+					<p className="mt-5 font-display text-xl">链接无效或已失效</p>
 					<p className="mt-2 text-muted">请向管理员重新索取分享链接。</p>
 				</div>
 			</Shell>
@@ -151,7 +151,7 @@ export function PublicRectifyExperience({
 
 function Shell({ children }: { children: React.ReactNode }) {
 	return (
-		<div className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col bg-ivory">
+		<div className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col bg-paper">
 			{children}
 		</div>
 	);
@@ -189,7 +189,7 @@ function PasscodeGate({
 			<div className="flex flex-1 flex-col px-6 pt-7 pb-8">
 				<LogoMark size={34} />
 				<div className="mt-7 text-[13px] text-muted">整改清单</div>
-				<h1 className="mt-1.5 font-serif text-[26px] leading-[1.35] font-medium">
+				<h1 className="mt-1.5 font-display text-[26px] leading-[1.35] font-semibold">
 					{title}
 				</h1>
 				{description && (
@@ -212,14 +212,14 @@ function PasscodeGate({
 						aria-label="访问口令"
 						placeholder="管理员给你的口令"
 						className={cn(
-							"num mt-3 h-[60px] w-full rounded-2xl bg-white px-5 text-center text-[26px] tracking-[0.3em] shadow-[var(--shadow-soft)] outline-none placeholder:text-base placeholder:tracking-normal placeholder:text-[#b0aea5] focus:shadow-[inset_0_0_0_1.5px_var(--focus)]",
+							"num mt-3 h-[60px] w-full rounded-2xl bg-white px-5 text-center text-[26px] tracking-[0.3em] shadow-[var(--shadow-soft)] outline-none placeholder:text-base placeholder:tracking-normal placeholder:text-[#8a93a3] focus:shadow-[inset_0_0_0_1.5px_var(--focus)]",
 							shake > 0 && "lg-shake",
 						)}
 					/>
 					<button
 						type="submit"
 						disabled={!code.trim() || unlock.isPending}
-						className="mt-4 h-[54px] w-full rounded-2xl bg-clay-strong text-base font-semibold text-white transition active:scale-[0.98] disabled:bg-oat-2 disabled:text-[#9c9a92]"
+						className="mt-4 h-[54px] w-full rounded-2xl bg-brand text-base font-semibold text-white transition active:scale-[0.98] disabled:bg-mist-2 disabled:text-[#8792a2]"
 					>
 						{unlock.isPending ? "正在验证…" : "进入"}
 					</button>
@@ -265,7 +265,7 @@ function IdentityPicker({
 					<LogoMark size={26} />
 					<span className="truncate">{title}</span>
 				</div>
-				<h1 className="mt-6 font-serif text-[26px] font-medium">你是哪一位？</h1>
+				<h1 className="mt-6 font-display text-[26px] font-semibold">你是哪一位？</h1>
 				<p className="mt-1.5 text-[14px] text-muted">
 					选中自己就能看到名下的问题；这台手机下次会直接认出你。
 				</p>
@@ -292,7 +292,7 @@ function IdentityPicker({
 							>
 								<span
 									className={cn(
-										"flex size-10 shrink-0 items-center justify-center rounded-full font-serif font-semibold",
+										"flex size-10 shrink-0 items-center justify-center rounded-full font-display font-semibold",
 										AVATAR_TONES[i % AVATAR_TONES.length],
 									)}
 								>
@@ -316,9 +316,9 @@ function IdentityPicker({
 												驳回 {pr.rejected}
 											</span>
 										)}
-										<span className="h-1.5 w-11 overflow-hidden rounded-full bg-oat">
+										<span className="h-1.5 w-11 overflow-hidden rounded-full bg-mist">
 											<span
-												className="block h-full rounded-full bg-clay"
+												className="block h-full rounded-full bg-brand"
 												style={{
 													width: `${pr.total ? (pr.rectified / pr.total) * 100 : 0}%`,
 												}}
@@ -340,9 +340,9 @@ function IdentityPicker({
 						<button
 							type="button"
 							onClick={() => setPoolOpen(true)}
-							className="mt-1 flex min-h-[64px] items-center gap-3 rounded-2xl pr-4 pl-3 text-left shadow-[inset_0_0_0_1.5px_var(--color-oat-2)]"
+							className="mt-1 flex min-h-[64px] items-center gap-3 rounded-2xl pr-4 pl-3 text-left shadow-[inset_0_0_0_1.5px_var(--color-mist-2)]"
 						>
-							<span className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted shadow-[inset_0_0_0_1.5px_#c2c0b6]">
+							<span className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted shadow-[inset_0_0_0_1.5px_#b8c0cc]">
 								?
 							</span>
 							<span className="flex-1 leading-snug">
@@ -351,7 +351,7 @@ function IdentityPicker({
 									{pool.length} 个问题等人认领
 								</span>
 							</span>
-							<ChevronRight className="size-4 text-[#b0aea5]" />
+							<ChevronRight className="size-4 text-[#8a93a3]" />
 						</button>
 					)}
 				</div>
@@ -384,7 +384,7 @@ function AddFab({ onClick }: { onClick: () => void }) {
 		<button
 			type="button"
 			onClick={onClick}
-			className="fixed bottom-[max(26px,env(safe-area-inset-bottom))] left-1/2 z-20 flex h-[50px] -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-[22px] font-medium text-ivory shadow-[var(--shadow-soft)] transition active:scale-95"
+			className="fixed bottom-[max(26px,env(safe-area-inset-bottom))] left-1/2 z-20 flex h-[50px] -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-[22px] font-medium text-paper shadow-[var(--shadow-soft)] transition active:scale-95"
 		>
 			<Plus className="size-[18px]" />
 			上报新问题
@@ -418,7 +418,7 @@ function PoolSheet({
 		<Sheet open={open} onClose={onClose} ariaLabel="待认领的问题" side="bottom">
 			<div className="flex shrink-0 items-start gap-3 px-5 pt-4 pb-3">
 				<div className="flex-1">
-					<h2 className="font-serif text-xl font-medium">还没人认领的问题</h2>
+					<h2 className="font-display text-xl font-semibold">还没人认领的问题</h2>
 					<p className="mt-1 text-[13.5px] text-muted">
 						认领后会转到你名下，再拍照整改。
 					</p>
@@ -427,7 +427,7 @@ function PoolSheet({
 					type="button"
 					onClick={onClose}
 					aria-label="关闭"
-					className="flex size-9 items-center justify-center rounded-full bg-oat text-ink-2"
+					className="flex size-9 items-center justify-center rounded-full bg-mist text-ink-2"
 				>
 					<X className="size-4" />
 				</button>
@@ -505,7 +505,7 @@ function PoolList({
 							type="button"
 							onClick={() => void doClaim(iss)}
 							disabled={claim.isPending}
-							className="h-[38px] shrink-0 rounded-xl bg-clay-soft px-4 text-[14px] font-semibold text-clay-deep transition active:scale-95 disabled:opacity-50"
+							className="h-[38px] shrink-0 rounded-xl bg-brand-soft px-4 text-[14px] font-semibold text-brand-deep transition active:scale-95 disabled:opacity-50"
 						>
 							认领到我名下
 						</button>
@@ -521,7 +521,7 @@ function Thumb({ issue, size = 64 }: { issue: IssueDTO; size?: number }) {
 	const count = issue.original_photos.length;
 	return (
 		<span
-			className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-[13px] bg-oat text-[#b0aea5]"
+			className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-[13px] bg-mist text-[#8a93a3]"
 			style={{ width: size, height: size }}
 		>
 			{photo ? (
@@ -535,7 +535,7 @@ function Thumb({ issue, size = 64 }: { issue: IssueDTO; size?: number }) {
 				<ImageOff className="size-5" />
 			)}
 			{count > 1 && (
-				<span className="num absolute right-1 bottom-1 flex h-[18px] items-center rounded-full bg-[rgba(20,20,19,0.62)] px-1.5 text-[11px] text-white">
+				<span className="num absolute right-1 bottom-1 flex h-[18px] items-center rounded-full bg-[rgba(15,27,45,0.62)] px-1.5 text-[11px] text-white">
 					{count}
 				</span>
 			)}
@@ -647,7 +647,7 @@ function Checklist({
 						aria-label="切换身份"
 						className="inline-flex h-[38px] items-center gap-2 rounded-full bg-white pr-3 pl-1 text-[14px] font-medium shadow-[var(--shadow-soft)]"
 					>
-						<span className="flex size-[30px] items-center justify-center rounded-full bg-clay-soft font-serif text-[13px] font-semibold text-clay-deep">
+						<span className="flex size-[30px] items-center justify-center rounded-full bg-brand-soft font-display text-[13px] font-semibold text-brand-deep">
 							{whoami?.name.slice(0, 1) ?? "?"}
 						</span>
 						{whoami?.name ?? "我"}
@@ -660,7 +660,7 @@ function Checklist({
 				<div className="mt-5 flex items-center gap-4">
 					<div className="min-w-0 flex-1">
 						<div className="text-[13px] text-muted">整改清单</div>
-						<h1 className="mt-1 font-serif text-[23px] leading-[1.35] font-medium">
+						<h1 className="mt-1 font-display text-[23px] leading-[1.35] font-semibold">
 							{meta.title}
 						</h1>
 						<p className={cn("mt-2 text-[13.5px] font-medium", statusClass)}>
@@ -680,7 +680,7 @@ function Checklist({
 					</ProgressRing>
 				</div>
 				{meta.description && (
-					<p className="mt-3 rounded-[14px] bg-ivory-2 px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap text-ink-2">
+					<p className="mt-3 rounded-[14px] bg-paper-2 px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap text-ink-2">
 						{meta.description}
 					</p>
 				)}
@@ -718,13 +718,13 @@ function Checklist({
 											}
 										/>
 										{drafts[iss.id]?.dirty && (
-											<span className="text-[12.5px] text-clay-strong">
+											<span className="text-[12.5px] text-brand">
 												有未提交的修改
 											</span>
 										)}
 									</span>
 								</span>
-								<ChevronRight className="size-[18px] shrink-0 text-[#b0aea5]" />
+								<ChevronRight className="size-[18px] shrink-0 text-[#8a93a3]" />
 							</button>
 						))}
 					</>
@@ -732,7 +732,9 @@ function Checklist({
 
 				{!loading && issues.length > 0 && todo.length === 0 && (
 					<div className="lg-rise mx-4 mt-6 rounded-[22px] bg-white px-6 py-8 text-center shadow-[var(--shadow-soft)]">
-						<p className="font-serif text-[19px] font-medium">名下的问题都整改完了</p>
+						<p className="font-display text-[19px] font-semibold">
+							名下的问题都整改完了
+						</p>
 						<p className="mt-1.5 text-[14px] leading-relaxed text-muted">
 							被驳回的问题会自动回到这里
 						</p>
@@ -740,7 +742,7 @@ function Checklist({
 				)}
 				{!loading && issues.length === 0 && (
 					<div className="mx-4 mt-6 rounded-[22px] bg-white px-6 py-8 text-center shadow-[var(--shadow-soft)]">
-						<p className="font-serif text-[19px] font-medium">你名下还没有问题</p>
+						<p className="font-display text-[19px] font-semibold">你名下还没有问题</p>
 						<p className="mt-1.5 text-[14px] leading-relaxed text-muted">
 							可以认领下面的问题，或上报你发现的问题。
 						</p>
@@ -772,7 +774,7 @@ function Checklist({
 						>
 							已完成{" "}
 							<b className="num font-semibold text-foreground">{done.length}</b>
-							<span className="ml-auto font-medium text-clay-strong">
+							<span className="ml-auto font-medium text-brand">
 								{showDone ? "收起" : "展开"}
 							</span>
 						</button>

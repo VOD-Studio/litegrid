@@ -224,7 +224,7 @@ export function MobilePhotoUploader({
 					{value.map((item, idx) => (
 						<div
 							key={item.localId}
-							className="group relative aspect-square overflow-hidden rounded-xl border border-transparent bg-oat"
+							className="group relative aspect-square overflow-hidden rounded-xl border border-transparent bg-mist"
 						>
 							<button
 								type="button"
@@ -294,7 +294,7 @@ export function MobilePhotoUploader({
 							<button
 								type="button"
 								onClick={() => cameraInputRef.current?.click()}
-								className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl bg-white text-clay-strong shadow-[inset_0_0_0_1.5px_#ebd3c8] transition active:scale-95 active:bg-clay-soft disabled:opacity-50"
+								className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl bg-white text-brand shadow-[inset_0_0_0_1.5px_#c9d8f5] transition active:scale-95 active:bg-brand-soft disabled:opacity-50"
 							>
 								<Camera className="size-5 text-muted" />
 								<span className="text-xs font-medium whitespace-nowrap">拍照</span>
@@ -302,7 +302,7 @@ export function MobilePhotoUploader({
 							<button
 								type="button"
 								onClick={() => albumInputRef.current?.click()}
-								className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl bg-white text-clay-strong shadow-[inset_0_0_0_1.5px_#ebd3c8] transition active:scale-95 active:bg-clay-soft disabled:opacity-50"
+								className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl bg-white text-brand shadow-[inset_0_0_0_1.5px_#c9d8f5] transition active:scale-95 active:bg-brand-soft disabled:opacity-50"
 							>
 								<ImagePlus className="size-5 text-muted" />
 								<span className="text-xs font-medium whitespace-nowrap">相册</span>

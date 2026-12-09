@@ -165,7 +165,7 @@ function AdminFormWorkspacePage() {
 				</div>
 				<div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
 					<div className="flex min-w-0 items-center gap-3">
-						<h1 className="truncate font-serif text-[26px] leading-tight font-medium">
+						<h1 className="truncate font-display text-[26px] leading-tight font-semibold">
 							{form.title}
 						</h1>
 						<StatusMenu form={form} onChange={(s) => void setStatus(s)} />
@@ -174,7 +174,7 @@ function AdminFormWorkspacePage() {
 						<button
 							type="button"
 							onClick={() => setShareOpen(true)}
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-ivory-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-oat hover:text-foreground"
+							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-paper-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-mist hover:text-foreground"
 						>
 							<Link2 className="size-4" />
 							分享
@@ -182,7 +182,7 @@ function AdminFormWorkspacePage() {
 						<button
 							type="button"
 							onClick={() => setExportOpen(true)}
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-ivory-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-oat hover:text-foreground"
+							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-paper-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-mist hover:text-foreground"
 						>
 							<Download className="size-4" />
 							导出
@@ -190,7 +190,7 @@ function AdminFormWorkspacePage() {
 						<button
 							type="button"
 							onClick={() => setQuickAdd({ open: true })}
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-clay-strong px-4 font-medium text-white transition-colors hover:bg-clay-deep active:scale-[0.97]"
+							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand px-4 font-medium text-white transition-colors hover:bg-brand-deep active:scale-[0.97]"
 						>
 							<Plus className="size-4" />
 							添加问题
@@ -211,7 +211,7 @@ function AdminFormWorkspacePage() {
 						]}
 					/>
 					<div className="flex items-center gap-3 text-[13px] text-muted">
-						<span className="flex h-2 w-[200px] gap-0.5 overflow-hidden rounded bg-oat">
+						<span className="flex h-2 w-[200px] gap-0.5 overflow-hidden rounded bg-mist">
 							{(
 								[
 									["rectified", "var(--st-ok)"],
@@ -344,7 +344,7 @@ function StatusMenu({ form, onChange }: { form: FormDTO; onChange: (s: FormStatu
 			<Link
 				to="/admin/forms/$formId/setup"
 				params={{ formId: form.id }}
-				className="inline-flex h-7 items-center gap-1.5 rounded-full bg-st-pend-soft px-3 text-[13px] font-medium text-st-pend-fg hover:bg-oat-2"
+				className="inline-flex h-7 items-center gap-1.5 rounded-full bg-st-pend-soft px-3 text-[13px] font-medium text-st-pend-fg hover:bg-mist-2"
 			>
 				草稿 · 继续设置
 				<ChevronRight className="size-3.5" />
@@ -375,12 +375,12 @@ function StatusMenu({ form, onChange }: { form: FormDTO; onChange: (s: FormStatu
 					<MenuItem id="open" className="lg-menu-item">
 						<span className="size-2 rounded-full bg-st-ok" />
 						收集中
-						{open && <span className="ml-auto text-clay-strong">✓</span>}
+						{open && <span className="ml-auto text-brand">✓</span>}
 					</MenuItem>
 					<MenuItem id="closed" className="lg-menu-item">
 						<span className="size-2 rounded-full bg-st-pend" />
 						已关闭
-						{!open && <span className="ml-auto text-clay-strong">✓</span>}
+						{!open && <span className="ml-auto text-brand">✓</span>}
 					</MenuItem>
 				</Menu>
 			</Popover>
@@ -544,7 +544,7 @@ function IssuesTab({
 				}}
 			>
 				<div className="flex flex-wrap items-center gap-2 px-3 pt-1 pb-2">
-					<label className="flex h-9 w-[220px] items-center gap-2 rounded-[10px] bg-ivory-2 px-3 text-muted focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)]">
+					<label className="flex h-9 w-[220px] items-center gap-2 rounded-[10px] bg-paper-2 px-3 text-muted focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)]">
 						<Search className="size-4 shrink-0" />
 						<input
 							value={q}
@@ -566,14 +566,14 @@ function IssuesTab({
 				{loading && <div className="px-4 py-10 text-muted">正在加载问题…</div>}
 				{!loading && issues.length === 0 && (
 					<div className="flex flex-col items-center py-20 text-center">
-						<p className="font-serif text-xl">还没有问题</p>
+						<p className="font-display text-xl">还没有问题</p>
 						<p className="mt-2 text-muted">
 							添加问题并指派给责任人，他们打开链接就能看到。
 						</p>
 						<button
 							type="button"
 							onClick={onAdd}
-							className="mt-6 inline-flex h-10 items-center gap-2 rounded-[10px] bg-clay-strong px-5 font-medium text-white hover:bg-clay-deep"
+							className="mt-6 inline-flex h-10 items-center gap-2 rounded-[10px] bg-brand px-5 font-medium text-white hover:bg-brand-deep"
 						>
 							<Plus className="size-4" />
 							添加问题
@@ -674,7 +674,7 @@ function IssueRow({
 			aria-pressed={active}
 			className={cn(
 				"flex h-[46px] w-full items-center gap-3 rounded-[11px] pr-3.5 pl-3 text-left transition-colors",
-				active ? "bg-clay-soft" : "hover:bg-ivory",
+				active ? "bg-brand-soft" : "hover:bg-paper",
 			)}
 		>
 			<span className="min-w-0 flex-1 truncate font-medium">
@@ -682,7 +682,7 @@ function IssueRow({
 			</span>
 			<span className="flex w-[76px] shrink-0 items-center gap-1.5">
 				{photos[0] ? (
-					<span className="h-[30px] w-11 shrink-0 overflow-hidden rounded-[7px] bg-oat">
+					<span className="h-[30px] w-11 shrink-0 overflow-hidden rounded-[7px] bg-mist">
 						<img
 							src={photos[0].thumb_url}
 							alt=""
@@ -700,7 +700,7 @@ function IssueRow({
 			<span className="flex w-[110px] shrink-0 items-center gap-2 text-[13px] text-ink-2">
 				{issue.assignee_id ? (
 					<>
-						<span className="font-num flex size-[22px] shrink-0 items-center justify-center rounded-full bg-oat-2 text-[11px] font-semibold">
+						<span className="font-num flex size-[22px] shrink-0 items-center justify-center rounded-full bg-mist-2 text-[11px] font-semibold">
 							{issue.assignee_name.slice(0, 1)}
 						</span>
 						<span className="truncate">{issue.assignee_name}</span>
@@ -790,7 +790,7 @@ function AssigneesTab({
 					type="button"
 					onClick={() => setPasteOpen((v) => !v)}
 					aria-expanded={pasteOpen}
-					className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-ivory-2 px-3.5 font-medium text-ink-2 hover:bg-oat"
+					className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-paper-2 px-3.5 font-medium text-ink-2 hover:bg-mist"
 				>
 					<ClipboardPaste className="size-4" />
 					批量粘贴添加
@@ -799,7 +799,7 @@ function AssigneesTab({
 
 			<div className="lg-collapse" data-open={pasteOpen}>
 				<div>
-					<div className="mx-3 mb-4 rounded-2xl bg-ivory p-4">
+					<div className="mx-3 mb-4 rounded-2xl bg-paper p-4">
 						<textarea
 							value={pasteText}
 							onChange={(e) => setPasteText(e.target.value)}
@@ -832,7 +832,7 @@ function AssigneesTab({
 								type="button"
 								disabled={!preview.readyCount || batchPaste.isPending}
 								onClick={() => void importPaste()}
-								className="h-9 rounded-[10px] bg-clay-strong px-4 font-medium text-white hover:bg-clay-deep disabled:bg-oat-2 disabled:text-[#9c9a92]"
+								className="h-9 rounded-[10px] bg-brand px-4 font-medium text-white hover:bg-brand-deep disabled:bg-mist-2 disabled:text-[#8792a2]"
 							>
 								添加 <span className="num">{preview.readyCount}</span> 位
 							</button>
@@ -847,7 +847,7 @@ function AssigneesTab({
 				return (
 					<div
 						key={a.id}
-						className="lg-rise group flex h-14 items-center gap-3 rounded-xl px-3 hover:bg-ivory"
+						className="lg-rise group flex h-14 items-center gap-3 rounded-xl px-3 hover:bg-paper"
 						style={{ "--i": Math.min(i, 12) } as React.CSSProperties}
 					>
 						<button
@@ -855,7 +855,7 @@ function AssigneesTab({
 							onClick={() => onOpenIssues(a.id)}
 							className="flex min-w-0 flex-1 items-center gap-3 text-left"
 						>
-							<span className="font-num flex size-[30px] shrink-0 items-center justify-center rounded-full bg-oat font-semibold text-ink-2">
+							<span className="font-num flex size-[30px] shrink-0 items-center justify-center rounded-full bg-mist font-semibold text-ink-2">
 								{a.name.slice(0, 1)}
 							</span>
 							<span className="min-w-0 truncate font-medium">{a.name}</span>
@@ -889,14 +889,14 @@ function AssigneesTab({
 									await navigator.clipboard.writeText(`${shareUrl}?a=${a.id}`);
 									toast.success(`已复制「${a.name}」的直达链接`);
 								}}
-								className="h-8 rounded-[9px] px-2.5 text-[13px] text-ink-2 hover:bg-oat"
+								className="h-8 rounded-[9px] px-2.5 text-[13px] text-ink-2 hover:bg-mist"
 							>
 								复制直达链接
 							</button>
 							<button
 								type="button"
 								onClick={() => onAddIssue(a.id)}
-								className="inline-flex h-8 items-center gap-1 rounded-[9px] px-2.5 text-[13px] text-ink-2 hover:bg-oat"
+								className="inline-flex h-8 items-center gap-1 rounded-[9px] px-2.5 text-[13px] text-ink-2 hover:bg-mist"
 							>
 								<UserPlus className="size-3.5" />
 								加问题
@@ -920,7 +920,7 @@ function AssigneesTab({
 				ariaLabel="确认移除责任人"
 				side="center"
 			>
-				<p className="font-serif text-xl">移除「{confirmRemove?.name}」？</p>
+				<p className="font-display text-xl">移除「{confirmRemove?.name}」？</p>
 				<p className="mt-2 leading-relaxed text-muted">
 					TA 名下已有整改问题，移除会一并删除这些问题和已上传的整改记录，无法恢复。
 				</p>
@@ -928,7 +928,7 @@ function AssigneesTab({
 					<button
 						type="button"
 						onClick={() => setConfirmRemove(null)}
-						className="h-9 rounded-[10px] px-4 font-medium text-ink-2 hover:bg-ivory-2"
+						className="h-9 rounded-[10px] px-4 font-medium text-ink-2 hover:bg-paper-2"
 					>
 						取消
 					</button>
@@ -1012,7 +1012,7 @@ function Ledger({
 				<button
 					type="button"
 					onClick={onUnassigned}
-					className="mt-2 text-[12.5px] font-medium text-clay-strong hover:text-clay-deep"
+					className="mt-2 text-[12.5px] font-medium text-brand hover:text-brand-deep"
 				>
 					查看待认领 →
 				</button>
@@ -1039,10 +1039,10 @@ function Activity({
 	if (!events.length) return null;
 	return (
 		<section className="mt-8">
-			<h2 className="font-serif text-xl font-medium">最近动态</h2>
+			<h2 className="font-display text-xl font-semibold">最近动态</h2>
 			<ul className="relative mt-3 max-w-[720px]">
 				<span
-					className="absolute top-3 bottom-3 left-[13px] w-[1.5px] bg-oat"
+					className="absolute top-3 bottom-3 left-[13px] w-[1.5px] bg-mist"
 					aria-hidden="true"
 				/>
 				{events.slice(0, 8).map((ev) => (
@@ -1050,9 +1050,9 @@ function Activity({
 						<button
 							type="button"
 							onClick={() => onOpen(ev.issue_id)}
-							className="relative flex w-full items-start gap-3 rounded-xl py-2 pr-3 text-left hover:bg-ivory"
+							className="relative flex w-full items-start gap-3 rounded-xl py-2 pr-3 text-left hover:bg-paper"
 						>
-							<span className="font-num relative z-[1] flex size-7 shrink-0 items-center justify-center rounded-full bg-oat-2 text-xs font-semibold text-ink-2 ring-4 ring-white">
+							<span className="font-num relative z-[1] flex size-7 shrink-0 items-center justify-center rounded-full bg-mist-2 text-xs font-semibold text-ink-2 ring-4 ring-white">
 								{(ev.assignee_name || "?").slice(0, 1)}
 							</span>
 							<span className="min-w-0 flex-1 leading-relaxed">
@@ -1149,7 +1149,7 @@ function SettingsTab({ form }: { form: FormDTO }) {
 	};
 
 	const field =
-		"mt-2 block w-full rounded-[10px] bg-ivory-2 px-3 outline-none transition focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]";
+		"mt-2 block w-full rounded-[10px] bg-paper-2 px-3 outline-none transition focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]";
 
 	return (
 		<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-16 md:px-9">
@@ -1172,7 +1172,7 @@ function SettingsTab({ form }: { form: FormDTO }) {
 						className={cn(field, "resize-none py-2.5 leading-relaxed font-normal")}
 					/>
 				</label>
-				<div className="rounded-2xl bg-ivory p-[18px]">
+				<div className="rounded-2xl bg-paper p-[18px]">
 					<SwitchRow
 						title="整改说明必填"
 						description="关闭时只需上传整改照片"
@@ -1185,7 +1185,7 @@ function SettingsTab({ form }: { form: FormDTO }) {
 						type="button"
 						disabled={!dirty || updateForm.isPending}
 						onClick={() => void save()}
-						className="h-9 w-[104px] rounded-[10px] bg-clay-strong font-medium text-white hover:bg-clay-deep disabled:bg-oat-2 disabled:text-[#9c9a92]"
+						className="h-9 w-[104px] rounded-[10px] bg-brand font-medium text-white hover:bg-brand-deep disabled:bg-mist-2 disabled:text-[#8792a2]"
 					>
 						{updateForm.isPending ? "保存中…" : "保存更改"}
 					</button>
@@ -1200,7 +1200,7 @@ function SettingsTab({ form }: { form: FormDTO }) {
 					<button
 						type="button"
 						onClick={() => setConfirmDelete(true)}
-						className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-st-rej-soft px-4 font-medium text-st-rej-fg hover:bg-[#f3dad3]"
+						className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-st-rej-soft px-4 font-medium text-st-rej-fg hover:bg-[#f8d7d3]"
 					>
 						<Trash2 className="size-4" />
 						删除表单
@@ -1214,7 +1214,7 @@ function SettingsTab({ form }: { form: FormDTO }) {
 				ariaLabel="确认删除表单"
 				side="center"
 			>
-				<p className="font-serif text-xl">删除「{form.title}」？</p>
+				<p className="font-display text-xl">删除「{form.title}」？</p>
 				<p className="mt-2 leading-relaxed text-muted">
 					所有责任人、问题、整改记录与照片将被永久清除，无法恢复。
 				</p>
@@ -1222,7 +1222,7 @@ function SettingsTab({ form }: { form: FormDTO }) {
 					<button
 						type="button"
 						onClick={() => setConfirmDelete(false)}
-						className="h-9 rounded-[10px] px-4 font-medium text-ink-2 hover:bg-ivory-2"
+						className="h-9 rounded-[10px] px-4 font-medium text-ink-2 hover:bg-paper-2"
 					>
 						取消
 					</button>

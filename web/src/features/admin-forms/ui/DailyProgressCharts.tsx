@@ -26,30 +26,30 @@ import {
 
 /** 与全站整改状态一致的暖色体系；完成率折线用 Clay，剩余待闭环用暖灰 */
 const STATUS_COLORS = {
-	rectified: "#6b8a47",
-	partial: "#c9a82d",
-	rejected: "#b5483a",
-	pending: "#e8e6dc",
-	created: "#b0aea5",
-	rate: "#d97757",
-	remaining: "#73726c",
+	rectified: "#23855a",
+	partial: "#c48a0a",
+	rejected: "#c8372d",
+	pending: "#dde2e9",
+	created: "#8a93a3",
+	rate: "#1f5bd8",
+	remaining: "#5b6577",
 } as const;
 
 /** 责任人系列色：Anthropic 辅助色板（适用于数据可视化） */
 const ASSIGNEE_PALETTE = [
-	"#d97757",
-	"#788c5d",
-	"#6a9bcc",
-	"#c46686",
-	"#c9a82d",
-	"#2e9191",
-	"#6b4d9e",
-	"#a64d87",
-	"#bcd1ca",
-	"#87867f",
+	"#1f5bd8",
+	"#5c8f2e",
+	"#14a3b8",
+	"#d6457a",
+	"#c48a0a",
+	"#14a3b8",
+	"#7c5cd6",
+	"#7c5cd6",
+	"#c9d8f5",
+	"#6b7a90",
 ] as const;
 
-const UNFINISHED_SLICE_COLOR = "#e8e6dc";
+const UNFINISHED_SLICE_COLOR = "#dde2e9";
 const INITIAL_CHART_DIM = { width: 640, height: 260 };
 
 type ChartViewKey = "trend" | "cumulative" | "share" | "assignee_bar";
@@ -137,7 +137,7 @@ function TrendTooltip({ active, payload }: CustomTooltipProps) {
 					</div>
 					<div className="flex items-center justify-between gap-4">
 						<span className="text-muted">累计完成率</span>
-						<span className="font-semibold text-clay-strong">
+						<span className="font-semibold text-brand">
 							{formatPercent(raw.completion_rate_pct ?? raw.completion_rate)}
 						</span>
 					</div>
@@ -173,7 +173,7 @@ function CumulativeTooltip({ active, payload }: CustomTooltipProps) {
 				</div>
 				<div className="flex items-center justify-between gap-4 border-t border-border pt-1.5">
 					<span className="text-muted">当日净达标 / 完成率</span>
-					<span className="font-semibold text-clay-strong">
+					<span className="font-semibold text-brand">
 						+{raw.net_rectified_count ?? 0} ·{" "}
 						{formatPercent(raw.completion_rate_pct ?? raw.completion_rate)}
 					</span>
@@ -509,7 +509,7 @@ export function DailyProgressCharts({
 								className={cn(
 									"rounded-lg border px-2.5 py-1 text-[11px] font-medium transition tabular-nums",
 									onlyActiveDays
-										? "border-transparent bg-clay-strong text-white"
+										? "border-transparent bg-brand text-white"
 										: "border-border bg-white text-ink-2 hover:bg-surface-secondary",
 								)}
 							>
@@ -525,7 +525,7 @@ export function DailyProgressCharts({
 								className={cn(
 									"rounded-lg border px-2.5 py-1 text-[11px] font-medium transition tabular-nums",
 									showCreatedBar
-										? "border-transparent bg-oat text-foreground"
+										? "border-transparent bg-mist text-foreground"
 										: "border-border bg-white text-muted hover:bg-surface-secondary hover:text-foreground",
 								)}
 							>
@@ -541,7 +541,7 @@ export function DailyProgressCharts({
 			{/* 视图 1：每日趋势柱线组合图 + 整体状态环形饼图 */}
 			{chartView === "trend" && (
 				<div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_310px]">
-					<div className="min-w-0 rounded-xl bg-ivory p-3.5">
+					<div className="min-w-0 rounded-xl bg-paper p-3.5">
 						<div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
 							<div>
 								<span className="font-medium text-foreground">
@@ -573,7 +573,7 @@ export function DailyProgressCharts({
 									</span>
 								)}
 								<span className="inline-flex items-center gap-1">
-									<span className="h-0.5 w-3 rounded-full bg-clay" />
+									<span className="h-0.5 w-3 rounded-full bg-brand" />
 									累计完成率
 								</span>
 							</div>
@@ -593,18 +593,18 @@ export function DailyProgressCharts({
 									<CartesianGrid
 										strokeDasharray="3 3"
 										vertical={false}
-										stroke="#e8e6dc"
+										stroke="#dde2e9"
 									/>
 									<XAxis
 										dataKey="shortDate"
-										tick={{ fontSize: 11, fill: "#73726c" }}
+										tick={{ fontSize: 11, fill: "#5b6577" }}
 										tickLine={false}
-										axisLine={{ stroke: "#e8e6dc" }}
+										axisLine={{ stroke: "#dde2e9" }}
 									/>
 									<YAxis
 										yAxisId="count"
 										allowDecimals={false}
-										tick={{ fontSize: 11, fill: "#73726c" }}
+										tick={{ fontSize: 11, fill: "#5b6577" }}
 										tickLine={false}
 										axisLine={false}
 									/>
@@ -613,7 +613,7 @@ export function DailyProgressCharts({
 										orientation="right"
 										domain={[0, 100]}
 										unit="%"
-										tick={{ fontSize: 11, fill: "#c15f3c" }}
+										tick={{ fontSize: 11, fill: "#1f5bd8" }}
 										tickLine={false}
 										axisLine={false}
 										width={42}
@@ -672,7 +672,7 @@ export function DailyProgressCharts({
 					</div>
 
 					{/* 右侧：整体整改状态环形饼图 */}
-					<div className="flex min-w-0 flex-col rounded-xl bg-ivory p-3.5">
+					<div className="flex min-w-0 flex-col rounded-xl bg-paper p-3.5">
 						<div className="mb-1 flex items-center justify-between text-[11px]">
 							<span className="font-medium text-foreground">整体状态分布</span>
 							<span className="text-muted tabular-nums">共 {overall.total} 题</span>
@@ -752,7 +752,7 @@ export function DailyProgressCharts({
 
 			{/* 视图 2：责任人占比环形饼图 + 占比明细排行 */}
 			{chartView === "share" && (
-				<div className="rounded-xl bg-ivory p-3.5">
+				<div className="rounded-xl bg-paper p-3.5">
 					<div className="mb-3 flex flex-wrap items-center justify-between gap-2">
 						<div className="space-y-0.5">
 							<p className="text-xs font-medium text-foreground">
@@ -873,7 +873,7 @@ export function DailyProgressCharts({
 												</span>
 											</span>
 										</div>
-										<div className="h-1.5 w-full overflow-hidden rounded-full bg-oat">
+										<div className="h-1.5 w-full overflow-hidden rounded-full bg-mist">
 											<div
 												className="h-full rounded-full transition-all"
 												style={{
@@ -892,7 +892,7 @@ export function DailyProgressCharts({
 
 			{/* 视图 3：责任人进度横向堆叠条形图 */}
 			{chartView === "assignee_bar" && (
-				<div className="rounded-xl bg-ivory p-3.5">
+				<div className="rounded-xl bg-paper p-3.5">
 					<div className="mb-3 flex flex-wrap items-center justify-between gap-2">
 						<div className="flex flex-wrap items-center gap-2 text-[11px]">
 							<span className="font-medium text-foreground">责任人进度对比</span>
@@ -938,7 +938,7 @@ export function DailyProgressCharts({
 									className={cn(
 										"rounded-md border px-2 py-0.5 transition",
 										barSort === s.id
-											? "border-transparent bg-clay-strong font-medium text-white"
+											? "border-transparent bg-brand font-medium text-white"
 											: "border-border bg-white text-ink-2 hover:bg-surface-secondary",
 									)}
 								>
@@ -972,7 +972,7 @@ export function DailyProgressCharts({
 										<CartesianGrid
 											strokeDasharray="3 3"
 											horizontal={false}
-											stroke="#e8e6dc"
+											stroke="#dde2e9"
 										/>
 										<XAxis
 											type="number"
@@ -981,15 +981,15 @@ export function DailyProgressCharts({
 												barMetric === "rate_pct" ? [0, 100] : [0, "auto"]
 											}
 											unit={barMetric === "count" ? "" : "%"}
-											tick={{ fontSize: 11, fill: "#73726c" }}
+											tick={{ fontSize: 11, fill: "#5b6577" }}
 											tickLine={false}
-											axisLine={{ stroke: "#e8e6dc" }}
+											axisLine={{ stroke: "#dde2e9" }}
 										/>
 										<YAxis
 											type="category"
 											dataKey="label"
 											width={108}
-											tick={{ fontSize: 11, fill: "#141413" }}
+											tick={{ fontSize: 11, fill: "#0f1b2d" }}
 											tickLine={false}
 											axisLine={false}
 										/>
@@ -1001,7 +1001,7 @@ export function DailyProgressCharts({
 												fill={STATUS_COLORS.rectified}
 												barSize={18}
 												radius={[0, 4, 4, 0]}
-												background={{ fill: "#f5f4ed", radius: 4 }}
+												background={{ fill: "#eef1f5", radius: 4 }}
 											/>
 										) : barMetric === "overall_pct" ? (
 											<>
@@ -1078,7 +1078,7 @@ export function DailyProgressCharts({
 
 			{/* 视图 4：累计推进燃起折线面积图 */}
 			{chartView === "cumulative" && (
-				<div className="rounded-xl bg-ivory p-3.5">
+				<div className="rounded-xl bg-paper p-3.5">
 					<div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
 						<span className="font-medium text-foreground">
 							累计问题总数、已完成与剩余待闭环趋势
@@ -1117,24 +1117,24 @@ export function DailyProgressCharts({
 										x2="0"
 										y2="1"
 									>
-										<stop offset="5%" stopColor="#6b8a47" stopOpacity={0.28} />
-										<stop offset="95%" stopColor="#6b8a47" stopOpacity={0.02} />
+										<stop offset="5%" stopColor="#23855a" stopOpacity={0.28} />
+										<stop offset="95%" stopColor="#23855a" stopOpacity={0.02} />
 									</linearGradient>
 								</defs>
 								<CartesianGrid
 									strokeDasharray="3 3"
 									vertical={false}
-									stroke="#e8e6dc"
+									stroke="#dde2e9"
 								/>
 								<XAxis
 									dataKey="shortDate"
-									tick={{ fontSize: 11, fill: "#73726c" }}
+									tick={{ fontSize: 11, fill: "#5b6577" }}
 									tickLine={false}
-									axisLine={{ stroke: "#e8e6dc" }}
+									axisLine={{ stroke: "#dde2e9" }}
 								/>
 								<YAxis
 									allowDecimals={false}
-									tick={{ fontSize: 11, fill: "#73726c" }}
+									tick={{ fontSize: 11, fill: "#5b6577" }}
 									tickLine={false}
 									axisLine={false}
 								/>
@@ -1143,10 +1143,10 @@ export function DailyProgressCharts({
 									type="monotone"
 									dataKey="cumulative_total"
 									name="累计问题总数"
-									stroke="#73726c"
+									stroke="#5b6577"
 									strokeDasharray="4 4"
 									strokeWidth={1.8}
-									fill="#f0eee6"
+									fill="#e7ebf0"
 									fillOpacity={0.45}
 								/>
 								<Area

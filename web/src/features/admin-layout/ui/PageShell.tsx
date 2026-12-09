@@ -33,7 +33,7 @@ export interface PageShellProps {
 
 /**
  * 后台页面统一内容壳（参考 violet PageShell）：
- * 衬线标题、副标题、操作区与内部独立滚动区；滚动后顶栏以 shadow-soft 浮起而不加描边。
+ * 标题、副标题、操作区与内部独立滚动区；滚动后顶栏以 shadow-soft 浮起而不加描边。
  */
 export function PageShell({ title, description, action, sticky, children }: PageShellProps) {
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -66,7 +66,7 @@ export function PageShell({ title, description, action, sticky, children }: Page
 						<div className="flex flex-col gap-2 pb-2 sm:flex-row sm:items-start sm:justify-between">
 							<div className="space-y-2">
 								{title && (
-									<h1 className="font-serif text-[30px] leading-tight font-medium text-foreground">
+									<h1 className="font-display text-[30px] leading-tight font-semibold text-foreground">
 										{title}
 									</h1>
 								)}

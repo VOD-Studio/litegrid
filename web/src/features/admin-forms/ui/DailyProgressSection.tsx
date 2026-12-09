@@ -352,7 +352,7 @@ export function DailyProgressSection({
 							)}
 						</div>
 
-						<div className="flex items-center gap-1.5 rounded-xl bg-ivory px-2.5 py-1 text-xs">
+						<div className="flex items-center gap-1.5 rounded-xl bg-paper px-2.5 py-1 text-xs">
 							<input
 								type="date"
 								aria-label="开始日期"
@@ -378,7 +378,7 @@ export function DailyProgressSection({
 
 						<a
 							href={exportUrl}
-							className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-clay-strong px-3 text-xs font-medium text-white transition hover:bg-clay-deep"
+							className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-brand px-3 text-xs font-medium text-white transition hover:bg-brand-deep"
 						>
 							<FileSpreadsheet className="size-3.5" />
 							导出进度报表 (.xlsx)
@@ -388,7 +388,7 @@ export function DailyProgressSection({
 							<button
 								type="button"
 								onClick={onOpenPackageExport}
-								className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-ivory px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
+								className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-paper px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
 							>
 								<FolderArchive className="size-3.5 text-accent" />
 								导出明细与图 (.zip)
@@ -921,7 +921,7 @@ export function DailyProgressSection({
 															<td className="px-3 py-2 text-right font-medium text-st-ok-fg">
 																{row.rectified_count || "—"}
 															</td>
-															<td className="px-3 py-2 text-right text-clay-strong">
+															<td className="px-3 py-2 text-right text-brand">
 																{row.net_rectified_count || "—"}
 															</td>
 															<td className="px-3 py-2 text-right text-danger">

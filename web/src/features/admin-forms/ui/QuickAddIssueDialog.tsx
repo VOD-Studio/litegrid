@@ -574,7 +574,7 @@ export function QuickAddIssueDialog({
 									</Card.Header>
 									<Card.Content className="space-y-3 pt-1">
 										{targetScope === "per_item" && (
-											<div className="space-y-2 rounded-xl bg-ivory p-2.5">
+											<div className="space-y-2 rounded-xl bg-paper p-2.5">
 												<div className="flex flex-wrap items-center justify-between gap-2">
 													<span className="text-[11px] font-medium text-muted">
 														本题指派给：
@@ -638,7 +638,7 @@ export function QuickAddIssueDialog({
 																		"rounded-full border px-2.5 py-0.5 text-xs transition",
 																		picked
 																			? "border-accent bg-accent text-accent-foreground font-medium"
-																			: "border-border bg-surface-secondary/50 text-foreground hover:bg-oat",
+																			: "border-border bg-surface-secondary/50 text-foreground hover:bg-mist",
 																	)}
 																>
 																	{a.display_name}

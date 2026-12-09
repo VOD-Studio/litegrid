@@ -283,12 +283,12 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 	const locked = !form;
 
 	return (
-		<div className="flex h-dvh flex-col bg-ivory">
+		<div className="flex h-dvh flex-col bg-paper">
 			<header className="flex h-16 shrink-0 items-center gap-3 pr-5 pl-[22px]">
 				<Link
 					to="/admin"
 					aria-label="返回整改表单"
-					className="flex size-[34px] items-center justify-center rounded-[9px] text-muted hover:bg-oat hover:text-foreground"
+					className="flex size-[34px] items-center justify-center rounded-[9px] text-muted hover:bg-mist hover:text-foreground"
 				>
 					<ChevronLeft className="size-[18px]" />
 				</Link>
@@ -298,7 +298,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 					<span
 						className={cn(
 							"size-[7px] rounded-full",
-							saving ? "animate-pulse bg-clay" : form ? "bg-st-ok" : "bg-st-pend",
+							saving ? "animate-pulse bg-brand" : form ? "bg-st-ok" : "bg-st-pend",
 						)}
 					/>
 					{saving ? "正在保存…" : form ? "草稿已自动保存" : "起名后自动保存"}
@@ -313,7 +313,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 					aria-pressed={preview}
 					className={cn(
 						"hidden h-9 items-center gap-2 rounded-[10px] px-3.5 font-medium transition-colors lg:inline-flex",
-						preview ? "bg-ink text-ivory" : "bg-ivory-2 text-ink-2 hover:bg-oat",
+						preview ? "bg-ink text-paper" : "bg-paper-2 text-ink-2 hover:bg-mist",
 					)}
 				>
 					<Smartphone className="size-4" />
@@ -323,7 +323,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 					<button
 						type="button"
 						onClick={() => void saveDraft()}
-						className="h-9 rounded-[10px] px-3.5 font-medium text-ink-2 hover:bg-oat"
+						className="h-9 rounded-[10px] px-3.5 font-medium text-ink-2 hover:bg-mist"
 					>
 						存为草稿
 					</button>
@@ -332,7 +332,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 					type="button"
 					onClick={() => void publish()}
 					disabled={!form || missing.length > 0 || uploading || batchIssues.isPending}
-					className="h-9 w-24 rounded-[10px] bg-clay-strong font-medium text-white transition-colors hover:bg-clay-deep disabled:bg-oat-2 disabled:text-[#9c9a92]"
+					className="h-9 w-24 rounded-[10px] bg-brand font-medium text-white transition-colors hover:bg-brand-deep disabled:bg-mist-2 disabled:text-[#8792a2]"
 				>
 					{batchIssues.isPending || (updateForm.isPending && !saving)
 						? "发布中…"
@@ -350,7 +350,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 							aria-label="表单名称"
 							// biome-ignore lint/a11y/noAutofocus: 新建时直接开始输入名称
 							autoFocus={!initialForm}
-							className="w-full bg-transparent py-1 font-serif text-[32px] font-medium outline-none placeholder:text-[#c2c0b6]"
+							className="w-full bg-transparent py-1 font-display text-[32px] font-semibold outline-none placeholder:text-[#b8c0cc]"
 						/>
 						<textarea
 							value={desc}
@@ -358,7 +358,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 							rows={2}
 							placeholder="填写须知（选填）：会显示在责任人页面顶部，比如截止时间、拍照要求"
 							aria-label="填写须知"
-							className="mt-3 block w-full resize-none rounded-xl bg-ivory-2 px-3.5 py-2.5 leading-relaxed outline-none focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]"
+							className="mt-3 block w-full resize-none rounded-xl bg-paper-2 px-3.5 py-2.5 leading-relaxed outline-none focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]"
 						/>
 
 						<Block
@@ -391,7 +391,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 							extra={
 								history.length > 0 && !locked ? (
 									<MenuTrigger>
-										<AriaButton className="inline-flex h-[30px] items-center gap-1 rounded-lg px-2.5 text-[13px] text-ink-2 outline-none hover:bg-ivory-2">
+										<AriaButton className="inline-flex h-[30px] items-center gap-1 rounded-lg px-2.5 text-[13px] text-ink-2 outline-none hover:bg-paper-2">
 											复用以前的名单
 											<ChevronDown className="size-3" />
 										</AriaButton>
@@ -442,7 +442,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 						>
 							<div
 								className={cn(
-									"flex min-h-[52px] flex-wrap items-center gap-1.5 rounded-xl bg-ivory-2 p-2 transition focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)]",
+									"flex min-h-[52px] flex-wrap items-center gap-1.5 rounded-xl bg-paper-2 p-2 transition focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)]",
 									locked && "opacity-50",
 								)}
 							>
@@ -451,7 +451,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 										key={a.id}
 										className="lg-pop inline-flex h-8 items-center gap-1.5 rounded-full bg-white pr-1 pl-1 text-[13.5px] shadow-[var(--shadow-soft)]"
 									>
-										<span className="font-num flex size-6 items-center justify-center rounded-full bg-oat text-[11px] font-semibold">
+										<span className="font-num flex size-6 items-center justify-center rounded-full bg-mist text-[11px] font-semibold">
 											{a.name.slice(0, 1)}
 										</span>
 										<b className="font-medium">{a.name}</b>
@@ -462,7 +462,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 											type="button"
 											onClick={() => void removePerson(a.id, a.name)}
 											aria-label={`移除 ${a.name}`}
-											className="flex size-[22px] items-center justify-center rounded-full text-muted hover:bg-oat-2"
+											className="flex size-[22px] items-center justify-center rounded-full text-muted hover:bg-mist-2"
 										>
 											<X className="size-3" />
 										</button>
@@ -500,7 +500,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 												: "输入「姓名 部门」回车添加，或从 Excel 直接粘贴整列"
 									}
 									aria-label="添加责任人"
-									className="h-8 min-w-[220px] flex-1 bg-transparent px-1.5 outline-none placeholder:text-[#9c9a92]"
+									className="h-8 min-w-[220px] flex-1 bg-transparent px-1.5 outline-none placeholder:text-[#8792a2]"
 								/>
 							</div>
 						</Block>
@@ -517,7 +517,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 											key={iss.id}
 											className="flex h-[52px] items-center gap-3 rounded-xl px-1.5"
 										>
-											<span className="flex size-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[9px] bg-ivory-2">
+											<span className="flex size-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[9px] bg-paper-2">
 												{iss.original_photos[0] && (
 													<img
 														src={iss.original_photos[0].thumb_url}
@@ -540,7 +540,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 										return (
 											<div
 												key={d.key}
-												className="lg-rise group rounded-xl px-1.5 py-1.5 hover:bg-ivory"
+												className="lg-rise group rounded-xl px-1.5 py-1.5 hover:bg-paper"
 											>
 												<div className="flex items-center gap-3">
 													<button
@@ -550,7 +550,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 														}
 														aria-label="现场照片"
 														aria-expanded={isOpen}
-														className="flex size-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[9px] bg-ivory-2 text-[#9c9a92] hover:bg-clay-soft hover:text-clay-strong"
+														className="flex size-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[9px] bg-paper-2 text-[#8792a2] hover:bg-brand-soft hover:text-brand"
 													>
 														{done[0] ? (
 															<img
@@ -604,7 +604,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 															)
 														}
 														aria-label="删除这一条"
-														className="flex size-[30px] items-center justify-center rounded-lg text-muted opacity-0 group-hover:opacity-100 hover:bg-oat focus-visible:opacity-100"
+														className="flex size-[30px] items-center justify-center rounded-lg text-muted opacity-0 group-hover:opacity-100 hover:bg-mist focus-visible:opacity-100"
 													>
 														<Trash2 className="size-[15px]" />
 													</button>
@@ -632,7 +632,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 											</div>
 										);
 									})}
-									<div className="mt-1 flex h-[52px] items-center gap-2.5 rounded-xl bg-ivory-2 pr-2 pl-3 focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)]">
+									<div className="mt-1 flex h-[52px] items-center gap-2.5 rounded-xl bg-paper-2 pr-2 pl-3 focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)]">
 										<input
 											value={issueInput}
 											onChange={(e) => setIssueInput(e.target.value)}
@@ -659,7 +659,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 											}}
 											placeholder="写一个问题，按回车添加；粘贴多行会拆成多条"
 											aria-label="新问题"
-											className="h-full min-w-0 flex-1 bg-transparent text-[14.5px] outline-none placeholder:text-[#9c9a92]"
+											className="h-full min-w-0 flex-1 bg-transparent text-[14.5px] outline-none placeholder:text-[#8792a2]"
 										/>
 										<button
 											type="button"
@@ -667,7 +667,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 												const [row] = addIssueLines([issueInput.trim()]);
 												setExpanded(row.key);
 											}}
-											className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-ink-2 hover:bg-oat"
+											className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-ink-2 hover:bg-mist"
 										>
 											<ImagePlus className="size-4" />
 											先拍照
@@ -697,7 +697,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 						)}
 
 						<Block title="填报规则">
-							<div className="divide-y divide-oat">
+							<div className="divide-y divide-mist">
 								{selfReport && (
 									<Rule title="每人最多上报" hint="0 表示不限">
 										<Stepper
@@ -726,7 +726,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 										<button
 											type="button"
 											onClick={() => savePasscode(true, randomPasscode())}
-											className="mt-1 text-[13px] font-medium text-clay-strong hover:text-clay-deep"
+											className="mt-1 text-[13px] font-medium text-brand hover:text-brand-deep"
 										>
 											换一个口令
 										</button>
@@ -757,7 +757,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 				<aside
 					aria-label="填报页预览"
 					className={cn(
-						"hidden shrink-0 overflow-hidden bg-ivory-2 transition-[width] duration-500 lg:block",
+						"hidden shrink-0 overflow-hidden bg-paper-2 transition-[width] duration-500 lg:block",
 						preview ? "w-[440px]" : "w-0",
 					)}
 					style={{ transitionTimingFunction: "cubic-bezier(0.2,1.05,0.25,1)" }}
@@ -860,13 +860,13 @@ function Stepper({
 }) {
 	return (
 		<span className="inline-flex items-center gap-2">
-			<span className="inline-flex h-[34px] items-center rounded-[10px] bg-ivory-2">
+			<span className="inline-flex h-[34px] items-center rounded-[10px] bg-paper-2">
 				<button
 					type="button"
 					aria-label="减少"
 					disabled={value <= min}
 					onClick={() => onChange(Math.max(min, value - 1))}
-					className="flex size-[34px] items-center justify-center rounded-[9px] text-ink-2 hover:bg-oat disabled:opacity-40"
+					className="flex size-[34px] items-center justify-center rounded-[9px] text-ink-2 hover:bg-mist disabled:opacity-40"
 				>
 					<Minus className="size-3.5" />
 				</button>
@@ -876,7 +876,7 @@ function Stepper({
 					aria-label="增加"
 					disabled={value >= max}
 					onClick={() => onChange(Math.min(max, value + 1))}
-					className="flex size-[34px] items-center justify-center rounded-[9px] text-ink-2 hover:bg-oat disabled:opacity-40"
+					className="flex size-[34px] items-center justify-center rounded-[9px] text-ink-2 hover:bg-mist disabled:opacity-40"
 				>
 					<Plus className="size-3.5" />
 				</button>
@@ -926,14 +926,14 @@ function PublishedPanel({
 					style={{ animation: "lg-draw 0.5s 0.25s cubic-bezier(0.3,0.7,0.3,1) forwards" }}
 				/>
 			</svg>
-			<h2 className="mt-3.5 font-serif text-[23px] font-medium">已发布，开始收集</h2>
+			<h2 className="mt-3.5 font-display text-[23px] font-semibold">已发布，开始收集</h2>
 			<p className="mt-1.5 leading-relaxed text-muted">
 				把链接发给 <span className="num">{people}</span>{" "}
 				位责任人，不用注册，打开选名字就能填。
 			</p>
 			<div className="mt-5 flex items-center gap-[18px]">
 				<span className="shrink-0 rounded-[14px] bg-white p-2.5 shadow-[var(--shadow-soft)]">
-					<QRCodeSVG value={url} size={108} fgColor="#141413" />
+					<QRCodeSVG value={url} size={108} fgColor="#0f1b2d" />
 				</span>
 				<div className="min-w-0">
 					<div className="font-mono text-[13px] break-all text-ink-2">{url}</div>
@@ -951,14 +951,14 @@ function PublishedPanel({
 				<button
 					type="button"
 					onClick={() => void copy()}
-					className="h-11 flex-1 rounded-[10px] bg-clay-strong font-medium text-white hover:bg-clay-deep"
+					className="h-11 flex-1 rounded-[10px] bg-brand font-medium text-white hover:bg-brand-deep"
 				>
 					{copied ? "已复制" : "复制分享文案"}
 				</button>
 				<button
 					type="button"
 					onClick={onEnter}
-					className="h-11 flex-1 rounded-[10px] bg-ivory-2 font-medium text-ink-2 hover:bg-oat"
+					className="h-11 flex-1 rounded-[10px] bg-paper-2 font-medium text-ink-2 hover:bg-mist"
 				>
 					进入表单工作台
 				</button>

@@ -53,7 +53,7 @@ export function Segmented<T extends string>({
 			role="tablist"
 			aria-label={ariaLabel}
 			className={cn(
-				"relative inline-flex rounded-[11px] bg-ivory-2 p-[3px]",
+				"relative inline-flex rounded-[11px] bg-paper-2 p-[3px]",
 				fill && "flex w-full",
 				className,
 			)}
@@ -62,7 +62,7 @@ export function Segmented<T extends string>({
 				<span
 					aria-hidden="true"
 					className={cn(
-						"absolute top-[3px] left-0 rounded-lg bg-white shadow-[0_1px_3px_rgba(20,20,19,0.1)]",
+						"absolute top-[3px] left-0 rounded-lg bg-white shadow-[0_1px_3px_rgba(15,27,45,0.1)]",
 						size === "sm" ? "h-[26px]" : "h-[30px]",
 					)}
 					style={{

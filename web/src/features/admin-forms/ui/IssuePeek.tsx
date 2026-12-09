@@ -99,7 +99,7 @@ export function IssuePeek({
 					type="button"
 					onClick={onEdit}
 					aria-label="编辑问题"
-					className="flex size-8 items-center justify-center rounded-[9px] text-muted hover:bg-oat hover:text-foreground"
+					className="flex size-8 items-center justify-center rounded-[9px] text-muted hover:bg-mist hover:text-foreground"
 				>
 					<Pencil className="size-4" />
 				</button>
@@ -116,7 +116,7 @@ export function IssuePeek({
 					onClick={onDownload}
 					aria-label="下载本题照片"
 					title="下载本题照片"
-					className="flex size-8 items-center justify-center rounded-[9px] text-muted hover:bg-oat hover:text-foreground"
+					className="flex size-8 items-center justify-center rounded-[9px] text-muted hover:bg-mist hover:text-foreground"
 				>
 					<Download className="size-4" />
 				</button>
@@ -128,7 +128,7 @@ export function IssuePeek({
 					type="button"
 					onClick={onPrev}
 					aria-label="上一条"
-					className="flex size-8 items-center justify-center rounded-[9px] text-muted hover:bg-oat hover:text-foreground"
+					className="flex size-8 items-center justify-center rounded-[9px] text-muted hover:bg-mist hover:text-foreground"
 				>
 					<ChevronUp className="size-[17px]" />
 				</button>
@@ -136,7 +136,7 @@ export function IssuePeek({
 					type="button"
 					onClick={onNext}
 					aria-label="下一条"
-					className="flex size-8 items-center justify-center rounded-[9px] text-muted hover:bg-oat hover:text-foreground"
+					className="flex size-8 items-center justify-center rounded-[9px] text-muted hover:bg-mist hover:text-foreground"
 				>
 					<ChevronDown className="size-[17px]" />
 				</button>
@@ -144,7 +144,7 @@ export function IssuePeek({
 					type="button"
 					onClick={onClose}
 					aria-label="关闭详情"
-					className="flex size-8 items-center justify-center rounded-[9px] text-muted hover:bg-oat hover:text-foreground"
+					className="flex size-8 items-center justify-center rounded-[9px] text-muted hover:bg-mist hover:text-foreground"
 				>
 					<X className="size-[17px]" />
 				</button>
@@ -152,7 +152,7 @@ export function IssuePeek({
 
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				<div key={issue.id} className="lg-rise px-6 pt-0.5 pb-6">
-					<h2 className="font-serif text-[21px] leading-[1.45] font-medium">
+					<h2 className="font-display text-[21px] leading-[1.45] font-semibold">
 						{getIssueDisplayTitle(issue)}
 					</h2>
 					{issue.title.trim() && issue.description.trim() && (
@@ -170,7 +170,7 @@ export function IssuePeek({
 						<dd className="flex items-center gap-2">
 							{issue.assignee_id ? (
 								<>
-									<span className="font-num flex size-[22px] items-center justify-center rounded-full bg-oat-2 text-[11px] font-semibold text-ink-2">
+									<span className="font-num flex size-[22px] items-center justify-center rounded-full bg-mist-2 text-[11px] font-semibold text-ink-2">
 										{issue.assignee_name.slice(0, 1)}
 									</span>
 									{issue.assignee_name}
@@ -201,18 +201,18 @@ export function IssuePeek({
 										? onOpenPhotos(beforeUrls, 0)
 										: onOpenPhotos(afterUrls, 0)
 								}
-								className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-oat"
+								className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-mist"
 							>
 								<img
 									src={(before[0] ?? after[0]).full_url}
 									alt={before.length ? "问题原图" : "整改后照片"}
 									className="size-full object-cover"
 								/>
-								<span className="absolute top-3 left-3 flex h-6 items-center rounded-full bg-[rgba(20,20,19,0.55)] px-2.5 text-xs font-medium text-ivory">
+								<span className="absolute top-3 left-3 flex h-6 items-center rounded-full bg-[rgba(15,27,45,0.55)] px-2.5 text-xs font-medium text-paper">
 									{before.length ? "问题原图" : "整改后"}
 								</span>
 								{!submitted && (
-									<span className="absolute bottom-4 left-1/2 flex h-8 -translate-x-1/2 items-center gap-2 rounded-full bg-[rgba(250,249,245,0.94)] px-3.5 text-[13px] font-medium whitespace-nowrap shadow-[var(--shadow-soft)]">
+									<span className="absolute bottom-4 left-1/2 flex h-8 -translate-x-1/2 items-center gap-2 rounded-full bg-[rgba(245,247,250,0.94)] px-3.5 text-[13px] font-medium whitespace-nowrap shadow-[var(--shadow-soft)]">
 										{issue.status === "rejected"
 											? "等待重新提交"
 											: "等待责任人整改"}
@@ -220,7 +220,7 @@ export function IssuePeek({
 								)}
 							</button>
 						) : (
-							<div className="flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-xl bg-ivory text-muted">
+							<div className="flex aspect-[4/3] flex-col items-center justify-center gap-2 rounded-xl bg-paper text-muted">
 								<ImageOff className="size-6" />
 								还没有照片
 							</div>
@@ -249,7 +249,7 @@ export function IssuePeek({
 					</div>
 
 					{issue.rectification?.note && (
-						<div className="mt-[18px] rounded-xl bg-ivory px-4 py-3.5">
+						<div className="mt-[18px] rounded-xl bg-paper px-4 py-3.5">
 							<div className="text-[12.5px] text-muted">
 								{issue.assignee_name || "责任人"} 的说明
 							</div>
@@ -259,7 +259,7 @@ export function IssuePeek({
 						</div>
 					)}
 					{issue.status === "rejected" && (
-						<div className="mt-3 rounded-xl bg-st-rej-soft px-4 py-3.5 leading-relaxed text-[#7e2f25]">
+						<div className="mt-3 rounded-xl bg-st-rej-soft px-4 py-3.5 leading-relaxed text-[#8a2219]">
 							<div className="text-[12.5px] opacity-80">驳回原因</div>
 							{issue.rectification?.rejected_reason || "未填写原因"}
 						</div>
@@ -295,7 +295,7 @@ export function IssuePeek({
 												"h-8 rounded-full px-3.5 text-[13px] font-medium transition-colors",
 												on
 													? "bg-st-rej text-white"
-													: "bg-ivory-2 text-ink-2 hover:bg-oat",
+													: "bg-paper-2 text-ink-2 hover:bg-mist",
 											)}
 										>
 											{r}
@@ -309,7 +309,7 @@ export function IssuePeek({
 								rows={2}
 								placeholder="补充说明（选填）"
 								aria-label="驳回补充说明"
-								className="mt-2.5 mb-3 block w-full resize-none rounded-[10px] bg-ivory-2 px-3 py-2.5 leading-relaxed outline-none focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]"
+								className="mt-2.5 mb-3 block w-full resize-none rounded-[10px] bg-paper-2 px-3 py-2.5 leading-relaxed outline-none focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]"
 							/>
 						</div>
 					</div>
@@ -321,7 +321,7 @@ export function IssuePeek({
 								<button
 									type="button"
 									onClick={() => setRejectOpen(false)}
-									className="h-9 rounded-[10px] px-3.5 font-medium text-ink-2 hover:bg-ivory-2"
+									className="h-9 rounded-[10px] px-3.5 font-medium text-ink-2 hover:bg-paper-2"
 								>
 									取消
 								</button>
@@ -338,7 +338,7 @@ export function IssuePeek({
 							<button
 								type="button"
 								onClick={() => setRejectOpen(true)}
-								className="h-9 rounded-[10px] bg-st-rej-soft px-4 font-medium text-st-rej-fg transition-colors hover:bg-[#f3dad3]"
+								className="h-9 rounded-[10px] bg-st-rej-soft px-4 font-medium text-st-rej-fg transition-colors hover:bg-[#f8d7d3]"
 							>
 								驳回
 							</button>
@@ -347,7 +347,7 @@ export function IssuePeek({
 					<button
 						type="button"
 						onClick={onNext}
-						className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-clay-strong px-4 font-medium text-white transition-colors hover:bg-clay-deep active:scale-[0.97]"
+						className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand px-4 font-medium text-white transition-colors hover:bg-brand-deep active:scale-[0.97]"
 					>
 						下一条
 						<ArrowRight className="size-4" />
@@ -385,7 +385,7 @@ function ThumbStrip({
 						className={cn(
 							"h-[46px] w-[60px] shrink-0 overflow-hidden rounded-[9px] transition",
 							i === active
-								? "opacity-100 shadow-[0_0_0_2px_#fff,0_0_0_3.5px_var(--color-clay)]"
+								? "opacity-100 shadow-[0_0_0_2px_#fff,0_0_0_3.5px_var(--color-brand)]"
 								: "opacity-60 hover:-translate-y-px hover:opacity-100",
 						)}
 					>

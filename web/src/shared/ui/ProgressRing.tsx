@@ -5,7 +5,7 @@ export interface ProgressRingProps {
 	value: number;
 	size?: number;
 	stroke?: number;
-	/** 进度弧颜色；默认陶土色，满格时自动转为完成绿 */
+	/** 进度弧颜色；默认品牌钴蓝，满格时自动转为完成绿 */
 	color?: string;
 	trackColor?: string;
 	/** 草稿等未开始状态使用虚线轨道 */
@@ -23,7 +23,7 @@ export function ProgressRing({
 	size = 30,
 	stroke = 3.5,
 	color,
-	trackColor = "var(--color-oat)",
+	trackColor = "var(--color-mist)",
 	dashedTrack = false,
 	className,
 	children,
@@ -37,7 +37,7 @@ export function ProgressRing({
 
 	const r = (size - stroke) / 2;
 	const c = 2 * Math.PI * r;
-	const arc = color ?? (value >= 1 ? "var(--st-ok)" : "var(--color-clay)");
+	const arc = color ?? (value >= 1 ? "var(--st-ok)" : "var(--color-brand)");
 
 	return (
 		<span

@@ -32,11 +32,11 @@ export function Sheet({
 				if (!next) onClose();
 			}}
 			isDismissable
-			className="lg-overlay fixed inset-0 z-50 bg-[rgba(20,20,19,0.25)]"
+			className="lg-overlay fixed inset-0 z-50 bg-[rgba(15,27,45,0.25)]"
 		>
 			<Modal
 				className={cn(
-					"lg-sheet fixed bg-ivory shadow-[var(--shadow-soft)] outline-none",
+					"lg-sheet fixed bg-paper shadow-[var(--shadow-soft)] outline-none",
 					side === "right" &&
 						"top-2.5 right-2.5 bottom-2.5 flex w-[min(760px,calc(100vw-20px))] flex-col overflow-hidden rounded-[20px]",
 					side === "bottom" &&

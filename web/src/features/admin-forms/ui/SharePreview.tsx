@@ -29,13 +29,13 @@ export function SharePreview({
 			<div className="h-[709px] w-[328px]">
 				<div
 					aria-hidden="true"
-					className="pointer-events-none relative h-[844px] w-[390px] origin-top-left scale-[0.84] overflow-hidden rounded-[44px] bg-ivory shadow-[0_0_0_9px_#fff,var(--shadow-soft)]"
+					className="pointer-events-none relative h-[844px] w-[390px] origin-top-left scale-[0.84] overflow-hidden rounded-[44px] bg-paper shadow-[0_0_0_9px_#fff,var(--shadow-soft)]"
 				>
 					<div className="px-5 pt-[18px] pb-1.5">
 						<div className="flex items-center justify-between">
 							<LogoMark size={28} />
 							<span className="inline-flex h-[38px] items-center gap-2 rounded-full bg-white pr-3 pl-1 text-[14px] font-medium shadow-[var(--shadow-soft)]">
-								<span className="flex size-[30px] items-center justify-center rounded-full bg-clay-soft font-serif text-[13px] text-clay-deep">
+								<span className="flex size-[30px] items-center justify-center rounded-full bg-brand-soft font-display text-[13px] text-brand-deep">
 									{(person?.name ?? "我").slice(0, 1)}
 								</span>
 								{person?.name ?? "我的名字"}
@@ -48,7 +48,7 @@ export function SharePreview({
 						<div className="mt-5 flex items-center gap-4">
 							<div className="min-w-0 flex-1">
 								<div className="text-[13px] text-muted">整改清单</div>
-								<div className="mt-1 font-serif text-[23px] leading-[1.35] font-medium">
+								<div className="mt-1 font-display text-[23px] leading-[1.35] font-semibold">
 									{title.trim() || "未命名表单"}
 								</div>
 								<div className="mt-2 text-[13.5px] font-medium text-muted">
@@ -63,7 +63,7 @@ export function SharePreview({
 							</ProgressRing>
 						</div>
 						{description.trim() && (
-							<p className="mt-3 rounded-[14px] bg-ivory-2 px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap text-ink-2">
+							<p className="mt-3 rounded-[14px] bg-paper-2 px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap text-ink-2">
 								{description}
 							</p>
 						)}
@@ -79,7 +79,7 @@ export function SharePreview({
 									key={iss.key}
 									className="mx-4 mb-2.5 flex items-center gap-3.5 rounded-[18px] bg-white p-2.5 pr-3.5 shadow-[var(--shadow-soft)]"
 								>
-									<span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-[13px] bg-oat text-[#b0aea5]">
+									<span className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-[13px] bg-mist text-[#8a93a3]">
 										{iss.thumbUrl ? (
 											<img
 												src={iss.thumbUrl}
@@ -109,7 +109,7 @@ export function SharePreview({
 								: "添加问题后，这里会出现责任人的整改清单"}
 						</div>
 					)}
-					<span className="absolute bottom-[26px] left-1/2 flex h-[50px] -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-[22px] font-medium whitespace-nowrap text-ivory">
+					<span className="absolute bottom-[26px] left-1/2 flex h-[50px] -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-[22px] font-medium whitespace-nowrap text-paper">
 						<Plus className="size-[18px]" />
 						上报新问题
 					</span>

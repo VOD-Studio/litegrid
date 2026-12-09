@@ -28,7 +28,7 @@ export const Route = createFileRoute("/admin")({
 });
 
 /**
- * 管理后台主壳：象牙底上的无边框侧栏 + 白色纸面工作区（仅 shadow-soft 分层）。
+ * 管理后台主壳：页面底色上的无边框侧栏 + 白色纸面工作区（仅 shadow-soft 分层）。
  * 新建 / 继续设置表单是专注任务，全屏展示、不带侧栏。
  */
 function AdminLayout() {
@@ -51,11 +51,11 @@ function AdminLayout() {
 	return (
 		<CommandPaletteProvider forms={allForms} isSuperAdmin={admin.role === "super_admin"}>
 			{focusMode ? (
-				<div className="flex h-dvh min-w-0 flex-col bg-ivory">
+				<div className="flex h-dvh min-w-0 flex-col bg-paper">
 					<Outlet />
 				</div>
 			) : (
-				<div className="flex h-dvh min-w-0 flex-col bg-ivory md:flex-row">
+				<div className="flex h-dvh min-w-0 flex-col bg-paper md:flex-row">
 					<AdminSidebar
 						admin={admin}
 						pathname={pathname}

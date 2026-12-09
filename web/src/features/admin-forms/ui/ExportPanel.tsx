@@ -97,7 +97,7 @@ export function ExportPanel({ formId, selectedAssigneeIds, onClearSelection }: E
 
 							<a
 								href={getFormDailyExportUrl(formId)}
-								className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-ivory px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
+								className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-paper px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
 							>
 								<FileSpreadsheet className="size-3.5 text-st-ok-fg" />
 								每日进度表

@@ -101,7 +101,7 @@ export function IssueDrawer({
 		>
 			<div className="shrink-0 px-5 pt-2 pb-2.5">
 				<div
-					className="mx-auto h-[5px] w-10 rounded-full bg-[#d1cfc5]"
+					className="mx-auto h-[5px] w-10 rounded-full bg-[#c9d0da]"
 					aria-hidden="true"
 				/>
 				<div className="mt-2.5 flex items-center gap-3">
@@ -114,7 +114,7 @@ export function IssueDrawer({
 						type="button"
 						onClick={onClose}
 						aria-label="关闭"
-						className="flex size-9 items-center justify-center rounded-full bg-oat text-ink-2 active:scale-95"
+						className="flex size-9 items-center justify-center rounded-full bg-mist text-ink-2 active:scale-95"
 					>
 						<X className="size-4" />
 					</button>
@@ -135,7 +135,7 @@ export function IssueDrawer({
 						className="mt-1"
 					/>
 				)}
-				<h2 className="mt-4 font-serif text-[21px] leading-[1.45] font-medium">
+				<h2 className="mt-4 font-display text-[21px] leading-[1.45] font-semibold">
 					{getIssueDisplayTitle(issue)}
 				</h2>
 				{issue.title.trim() && issue.description.trim() && (
@@ -144,7 +144,7 @@ export function IssueDrawer({
 					</p>
 				)}
 				{issue.status === "rejected" && (
-					<div className="mt-3.5 rounded-[14px] bg-st-rej-soft px-4 py-3 text-[14.5px] leading-relaxed text-[#7e2f25]">
+					<div className="mt-3.5 rounded-[14px] bg-st-rej-soft px-4 py-3 text-[14.5px] leading-relaxed text-[#8a2219]">
 						<div className="text-[12.5px] opacity-75">管理员驳回了上次提交</div>
 						{issue.rectification?.rejected_reason || "请重新拍照后提交"}
 					</div>
@@ -213,12 +213,12 @@ export function IssueDrawer({
 			</div>
 
 			{!readOnly && (
-				<div className="safe-bottom shrink-0 bg-gradient-to-t from-ivory from-75% to-transparent px-5 pt-3">
+				<div className="safe-bottom shrink-0 bg-gradient-to-t from-paper from-75% to-transparent px-5 pt-3">
 					<button
 						type="button"
 						onClick={onSubmit}
 						disabled={!ready || submitting}
-						className="flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-clay-strong text-base font-semibold text-white transition active:scale-[0.98] disabled:bg-oat-2 disabled:text-[#9c9a92]"
+						className="flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-brand text-base font-semibold text-white transition active:scale-[0.98] disabled:bg-mist-2 disabled:text-[#8792a2]"
 					>
 						{ready && !submitting && <Check className="size-5" />}
 						{label}

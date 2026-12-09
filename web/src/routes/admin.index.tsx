@@ -246,7 +246,7 @@ function AdminFormsListPage() {
 			<header className="shrink-0 px-5 pt-7 pb-4 md:px-10">
 				<div className="flex flex-wrap items-end justify-between gap-4">
 					<div>
-						<h1 className="font-serif text-[30px] leading-tight font-medium">
+						<h1 className="font-display text-[30px] leading-tight font-semibold">
 							整改表单
 						</h1>
 						<p className="mt-2 text-muted">
@@ -259,7 +259,7 @@ function AdminFormsListPage() {
 										to="/admin/forms/$formId"
 										params={{ formId: review.firstId }}
 										search={{ tab: "submissions" }}
-										className="font-medium text-clay-strong hover:text-clay-deep"
+										className="font-medium text-brand hover:text-brand-deep"
 									>
 										<span className="num">{review.count}</span> 条整改可以复核 →
 									</Link>
@@ -268,7 +268,7 @@ function AdminFormsListPage() {
 						</p>
 					</div>
 					<div className="flex items-center gap-2">
-						<label className="flex h-9 w-[220px] items-center gap-2 rounded-[10px] bg-ivory-2 px-3 text-muted transition-colors focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)] hover:bg-oat">
+						<label className="flex h-9 w-[220px] items-center gap-2 rounded-[10px] bg-paper-2 px-3 text-muted transition-colors focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)] hover:bg-mist">
 							<Search className="size-4 shrink-0" />
 							<input
 								value={search}
@@ -289,14 +289,14 @@ function AdminFormsListPage() {
 						</label>
 						<Link
 							to="/admin/reports"
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-ivory-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-oat hover:text-foreground"
+							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-paper-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-mist hover:text-foreground"
 						>
 							<BarChart3 className="size-4" />
 							每日进度
 						</Link>
 						<Link
 							to="/admin/forms/new"
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-clay-strong px-4 font-medium text-white transition-colors hover:bg-clay-deep active:scale-[0.97]"
+							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand px-4 font-medium text-white transition-colors hover:bg-brand-deep active:scale-[0.97]"
 						>
 							<Plus className="size-4" />
 							新建表单
@@ -328,20 +328,20 @@ function AdminFormsListPage() {
 				{isLoading &&
 					[0, 1, 2, 3].map((i) => (
 						<div key={i} className="flex h-14 items-center gap-3.5 px-3">
-							<span className="size-[30px] animate-pulse rounded-full bg-oat" />
-							<span className="h-3.5 w-64 animate-pulse rounded bg-oat" />
+							<span className="size-[30px] animate-pulse rounded-full bg-mist" />
+							<span className="h-3.5 w-64 animate-pulse rounded bg-mist" />
 						</div>
 					))}
 
 				{!isLoading && forms.length === 0 && (
 					<div className="flex flex-col items-center px-6 py-20 text-center">
-						<p className="font-serif text-xl">还没有整改表单</p>
+						<p className="font-display text-xl">还没有整改表单</p>
 						<p className="mt-2 max-w-sm text-muted">
 							新建一张表单，粘贴责任人名单、列出问题，发布后把链接发给大家即可。
 						</p>
 						<Link
 							to="/admin/forms/new"
-							className="mt-6 inline-flex h-10 items-center gap-2 rounded-[10px] bg-clay-strong px-5 font-medium text-white hover:bg-clay-deep"
+							className="mt-6 inline-flex h-10 items-center gap-2 rounded-[10px] bg-brand px-5 font-medium text-white hover:bg-brand-deep"
 						>
 							<Plus className="size-4" />
 							新建第一张表单
@@ -358,7 +358,7 @@ function AdminFormsListPage() {
 								setSearch("");
 								void navigate({ to: "/admin", search: {} });
 							}}
-							className="ml-2 font-medium text-clay-strong"
+							className="ml-2 font-medium text-brand"
 						>
 							清除筛选
 						</button>
@@ -432,18 +432,18 @@ function AdminFormsListPage() {
 				<button
 					type="button"
 					onClick={() => void exportSelected()}
-					className="relative inline-flex h-[34px] w-[118px] items-center justify-center gap-2 overflow-hidden rounded-[9px] font-medium text-oat-2 transition-colors hover:bg-white/10 hover:text-white"
+					className="relative inline-flex h-[34px] w-[118px] items-center justify-center gap-2 overflow-hidden rounded-[9px] font-medium text-mist-2 transition-colors hover:bg-white/10 hover:text-white"
 				>
 					<Download className="size-4" />
 					{exporting ? "正在打包…" : "导出"}
 					{exporting && (
-						<span className="absolute bottom-0 left-0 h-0.5 w-full origin-left animate-pulse bg-clay" />
+						<span className="absolute bottom-0 left-0 h-0.5 w-full origin-left animate-pulse bg-brand" />
 					)}
 				</button>
 				<button
 					type="button"
 					onClick={() => void closeSelected()}
-					className="inline-flex h-[34px] items-center gap-2 rounded-[9px] px-3 font-medium text-oat-2 transition-colors hover:bg-white/10 hover:text-white"
+					className="inline-flex h-[34px] items-center gap-2 rounded-[9px] px-3 font-medium text-mist-2 transition-colors hover:bg-white/10 hover:text-white"
 				>
 					<PauseCircle className="size-4" />
 					关闭收集
@@ -452,7 +452,7 @@ function AdminFormsListPage() {
 					type="button"
 					onClick={() => setSelected([])}
 					aria-label="取消选择"
-					className="inline-flex size-[34px] items-center justify-center rounded-[9px] text-oat-2 hover:bg-white/10 hover:text-white"
+					className="inline-flex size-[34px] items-center justify-center rounded-[9px] text-mist-2 hover:bg-white/10 hover:text-white"
 				>
 					<X className="size-4" />
 				</button>
@@ -530,7 +530,7 @@ function FormRow({
 		<div
 			className={cn(
 				"lg-rise group relative flex h-14 items-center rounded-xl pr-2.5 pl-1 transition-colors",
-				checked ? "bg-clay-soft" : "hover:bg-ivory",
+				checked ? "bg-brand-soft" : "hover:bg-paper",
 			)}
 			style={{ "--i": Math.min(index, 10) } as React.CSSProperties}
 		>
@@ -550,8 +550,8 @@ function FormRow({
 					className={cn(
 						"flex size-[17px] items-center justify-center rounded-[5px] transition-colors",
 						checked
-							? "bg-clay-strong text-white"
-							: "bg-white shadow-[inset_0_0_0_1.5px_#c2c0b6]",
+							? "bg-brand text-white"
+							: "bg-white shadow-[inset_0_0_0_1.5px_#b8c0cc]",
 					)}
 				>
 					{checked && <Check className="lg-pop size-3" strokeWidth={3.5} />}
@@ -573,7 +573,7 @@ function FormRow({
 				<span className="flex min-w-0 flex-col gap-0.5">
 					<span className="flex min-w-0 items-center gap-2">
 						<span className="truncate text-[14.5px] font-medium">{f.title}</span>
-						<span className="shrink-0 rounded-md bg-ivory-2 px-1.5 py-0.5 text-xs text-muted group-hover:bg-white">
+						<span className="shrink-0 rounded-md bg-paper-2 px-1.5 py-0.5 text-xs text-muted group-hover:bg-white">
 							{f.collection_mode === "self_report" ? "自助上报" : "指派"}
 						</span>
 					</span>
@@ -607,7 +607,7 @@ function FormRow({
 			<MenuTrigger>
 				<AriaButton
 					aria-label={`${f.title} 的更多操作`}
-					className="ml-2.5 flex size-8 shrink-0 items-center justify-center rounded-[9px] text-muted opacity-0 transition hover:bg-oat hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-[pressed]:opacity-100"
+					className="ml-2.5 flex size-8 shrink-0 items-center justify-center rounded-[9px] text-muted opacity-0 transition hover:bg-mist hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-[pressed]:opacity-100"
 				>
 					<MoreHorizontal className="size-[18px]" />
 				</AriaButton>

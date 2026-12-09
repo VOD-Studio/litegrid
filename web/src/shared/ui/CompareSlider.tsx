@@ -61,23 +61,23 @@ export function CompareSlider({
 			<button
 				type="button"
 				onClick={onOpenBefore}
-				className="absolute top-3 left-3 z-[2] flex h-6 items-center rounded-full bg-[rgba(20,20,19,0.55)] px-2.5 text-xs font-medium text-ivory backdrop-blur-md"
+				className="absolute top-3 left-3 z-[2] flex h-6 items-center rounded-full bg-[rgba(15,27,45,0.55)] px-2.5 text-xs font-medium text-paper backdrop-blur-md"
 			>
 				{beforeLabel}
 			</button>
 			<button
 				type="button"
 				onClick={onOpenAfter}
-				className="absolute top-3 right-3 z-[2] flex h-6 items-center rounded-full bg-[rgba(193,95,60,0.88)] px-2.5 text-xs font-medium text-white"
+				className="absolute top-3 right-3 z-[2] flex h-6 items-center rounded-full bg-[rgba(31,91,216,0.88)] px-2.5 text-xs font-medium text-white"
 			>
 				{afterLabel}
 			</button>
 			<span
 				aria-hidden="true"
-				className="pointer-events-none absolute inset-y-0 z-[1] w-0.5 -translate-x-1/2 bg-ivory"
+				className="pointer-events-none absolute inset-y-0 z-[1] w-0.5 -translate-x-1/2 bg-paper"
 				style={{ left: `${pos}%` }}
 			>
-				<span className="absolute top-1/2 left-1/2 flex size-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-ivory text-clay-strong shadow-[var(--shadow-soft)] transition-transform duration-200 group-hover:scale-110">
+				<span className="absolute top-1/2 left-1/2 flex size-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-paper text-brand shadow-[var(--shadow-soft)] transition-transform duration-200 group-hover:scale-110">
 					<ChevronsLeftRight className="size-[18px]" />
 				</span>
 			</span>
