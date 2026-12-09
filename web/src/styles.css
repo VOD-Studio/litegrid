@@ -253,6 +253,34 @@
 	animation: lg-indeterminate 1s ease-in-out infinite;
 }
 
+/* ===== 加载：骨架闪光与延迟淡入 ===== */
+@keyframes lg-shimmer {
+	from {
+		background-position: 150% 0;
+	}
+	to {
+		background-position: -50% 0;
+	}
+}
+
+@keyframes lg-loading-in {
+	from {
+		opacity: 0;
+	}
+}
+
+.lg-skeleton {
+	border-radius: 8px;
+	background: linear-gradient(90deg, #e7ebf0 0%, #f1f4f8 45%, #e7ebf0 80%);
+	background-size: 200% 100%;
+	animation: lg-shimmer 1.4s ease-in-out infinite;
+}
+
+/** 骨架延迟 120ms 才出现，快速返回的请求不会闪一下 */
+.lg-loading-in {
+	animation: lg-loading-in 0.2s ease-out 0.12s both;
+}
+
 .lg-rise {
 	animation: lg-rise 0.42s var(--ease-out-soft) both;
 	animation-delay: calc(var(--i, 0) * 32ms);
