@@ -1,5 +1,56 @@
 # Changelog
 
+## [0.3.0](https://github.com/VOD-Studio/litegrid/compare/v0.2.0...v0.3.0) (2026-12-09)
+
+
+### 新增
+
+* **api:** 新增整改复核确认与跨表单待复核队列 ([a925a7a](https://github.com/VOD-Studio/litegrid/commit/a925a7a9e50e14b0d09df63dbf2b30f85ba8ec8f))
+* **api:** 新增整改期限与超期时效统计 ([5af24d4](https://github.com/VOD-Studio/litegrid/commit/5af24d4dbc8e874467567aa8576aae085ec53c1b))
+* **web-admin:** 新增跨表单待复核页 ([4e8e35a](https://github.com/VOD-Studio/litegrid/commit/4e8e35a3a891ca24abffa85a5999cb4974c26484))
+* **web-forms:** 工作台支持复核确认、整改期限与延期 ([ce08146](https://github.com/VOD-Studio/litegrid/commit/ce081465db5c500f06b52f6d38854e2ba2516f74))
+* **web-form:** 新增复核与期限接口钩子和驳回原因组件 ([fc5dd33](https://github.com/VOD-Studio/litegrid/commit/fc5dd33dd67817aa2bb52d89f82c2b9f47447a20))
+* **web-form:** 补充复核与期限字段并新增期限标记 ([d41d1f7](https://github.com/VOD-Studio/litegrid/commit/d41d1f7ede560a71790ad761d887ca36bbbb7e42))
+* **web-public:** 整改清单显示整改期限 ([c631b25](https://github.com/VOD-Studio/litegrid/commit/c631b25a9a378da1fb9c5ea42f1cae241c5fc8d0))
+* **web-reports:** 每日进度改用范围选择器并新增超期与时效 ([40ad10f](https://github.com/VOD-Studio/litegrid/commit/40ad10fd5de4ad2a82ae749e9ff330203cdc5df3))
+* **web-reports:** 每日进度页与图表按 UED 重构并新增导出抽屉 ([0caf205](https://github.com/VOD-Studio/litegrid/commit/0caf20501e22c55d2a8321b7b473bb98ad792706))
+* **web-shared:** 完整移植 violet DataTable 组件族与分页 Hook ([e416c0c](https://github.com/VOD-Studio/litegrid/commit/e416c0c710fbcbaa34b6a2bdeb8df30e81912ba6))
+* **web-shared:** 换成钴蓝配色与无衬线排版 ([df9289f](https://github.com/VOD-Studio/litegrid/commit/df9289ff8e7063bcf48bdb3550fd5d2a3b8faa21))
+* **web-shared:** 新增 violet 风格 DataTable 并固定日期触发器宽度 ([62d45d7](https://github.com/VOD-Studio/litegrid/commit/62d45d7e373e2d5769a4805e7fce32894d79fdb2))
+* **web-shared:** 新增列表悬停滑块、滚动区域与日期范围选择器 ([2b91b9a](https://github.com/VOD-Studio/litegrid/commit/2b91b9a6b31512d7537292067fd93c8d0384d3aa))
+* **web-shared:** 新增统一的页面与局部加载组件 ([03331c6](https://github.com/VOD-Studio/litegrid/commit/03331c62b8cb3697554a9ee0887d40a2ce2aa79c))
+* **web-shared:** 灯箱支持分组与前后对比，图片渐进加载 ([aa55fee](https://github.com/VOD-Studio/litegrid/commit/aa55fee2f256a5e3aaa22d67fdb53065c5543ba7))
+* **web:** 灯箱对齐 violet 视觉与动效，重构表单工作台进度与每日进度页 ([c87d46c](https://github.com/VOD-Studio/litegrid/commit/c87d46c7cb5adbef07455e68b2874a7ad6bd4ed6))
+* **web:** 页面与列表加载改用进度条和骨架屏 ([254062b](https://github.com/VOD-Studio/litegrid/commit/254062b2646d0c82ae8a2f0c3d611d48c6edaaba))
+* 待复核与整改期限，钴蓝配色与统一灯箱加载 ([984c36f](https://github.com/VOD-Studio/litegrid/commit/984c36f39f0bf9e64291ca14edb7ea6c98d8627d))
+
+
+### 修复
+
+* **web-forms:** 工作台拆分进度与动态页并修复期限异常 ([90757f8](https://github.com/VOD-Studio/litegrid/commit/90757f8672d6cd65b187a18569593e92272b19c0))
+* **web-reports:** 增大图表画布高度并默认按完整日期范围展示数据 ([a1fd82c](https://github.com/VOD-Studio/litegrid/commit/a1fd82c766b902390a625e6def8e6301a519a3fd))
+* **web-reports:** 统一图表定高对齐设计稿并用 DataTable 重构明细表 ([54aaf8c](https://github.com/VOD-Studio/litegrid/commit/54aaf8cec5fd751b581c514ecf23cd236edc8fce))
+* **web-shared:** 分段切换无匹配值时隐藏滑块 ([69fe168](https://github.com/VOD-Studio/litegrid/commit/69fe168916afea233d6d9b6a533bdeb4fc418902))
+* **web-shared:** 将悬停滑块与滚动区样式迁入组件层并补齐共享滚动封装 ([f1eaf43](https://github.com/VOD-Studio/litegrid/commit/f1eaf430fcef808ee2853eb57354b88720a3c659))
+* **web-shared:** 消除 DataTable 合计行顶部双边框与圆角镂空 ([1049b06](https://github.com/VOD-Studio/litegrid/commit/1049b067933225cf981bc91868cc85df1bbfdb32))
+* **web-shared:** 灯箱样式与交互对齐 violet ([a0b83d2](https://github.com/VOD-Studio/litegrid/commit/a0b83d2dd8d7dc5f2b3e2c3cfbfd7d96f2f5aa33))
+* **web-shared:** 补齐灯箱开合与切图动效并统一正圆按钮和图标线宽 ([5b0ab71](https://github.com/VOD-Studio/litegrid/commit/5b0ab71f3a6eaf9cc4d208707ce3ea7595909070))
+* **web-shared:** 说明提示改用浮层渲染避免被裁切 ([380529d](https://github.com/VOD-Studio/litegrid/commit/380529dfe6617ba9ffdf3e3d7f370683e7704065))
+* **web:** 修复工作台滚动失效、统一 ScrollArea 并优化媒体缓存与预取 ([f2b2f80](https://github.com/VOD-Studio/litegrid/commit/f2b2f80540de87251c6c9265b692d9005b44347c))
+
+
+### 性能优化
+
+* **api-media:** 补齐媒体接口强缓存与长度协商响应头 ([2359ab0](https://github.com/VOD-Studio/litegrid/commit/2359ab0b0a657183181add2394d2447f2d4c31ba))
+* **web-forms:** 收窄相邻问题预取范围并接入队列取消 ([de29e55](https://github.com/VOD-Studio/litegrid/commit/de29e5514f4e9abfd0f77457eda1795022ade8f2))
+* **web-shared:** 改为前景让路与低优先级串行图片预取 ([31155f2](https://github.com/VOD-Studio/litegrid/commit/31155f28f702fbdad4236ce54ad977ca851c9488))
+
+
+### 重构
+
+* **web-reports:** 每日进度明细表接入完整版 violet DataTable ([02b5f7a](https://github.com/VOD-Studio/litegrid/commit/02b5f7ace0362f59553f59977e5d6fd8d0452c3e))
+* **web:** 全量滚动容器统一接入 ScrollArea 组件 ([86349e9](https://github.com/VOD-Studio/litegrid/commit/86349e9f77091a31b586fb38165231031009a5ce))
+
 ## [0.2.0](https://github.com/VOD-Studio/litegrid/compare/v0.1.0...v0.2.0) (2026-12-09)
 
 
