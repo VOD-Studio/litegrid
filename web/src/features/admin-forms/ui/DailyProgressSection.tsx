@@ -127,7 +127,7 @@ export function DailyProgressSection({
 	includeFormBreakdown = false,
 }: DailyProgressSectionProps) {
 	const [tableTab, setTableTab] = useState<TableTabKey>("summary");
-	const [onlyActivePref, setOnlyActivePref] = useState<boolean | null>(null);
+	const [onlyActiveDays, setOnlyActiveDays] = useState(false);
 	const [summarySearch, setSummarySearch] = useState("");
 	const [summarySort, setSummarySort] = useState<DataTableSort>({
 		key: "overall",
@@ -182,11 +182,6 @@ export function DailyProgressSection({
 			).length,
 		[days],
 	);
-
-	const onlyActiveDays =
-		onlyActivePref !== null
-			? onlyActivePref
-			: activeDayCount > 0 && activeDayCount <= Math.floor(days.length / 2);
 
 	const periodSummary = useMemo(() => {
 		if (report?.period_summary) return report.period_summary;
@@ -278,21 +273,18 @@ export function DailyProgressSection({
 	}, [days, onlyActiveDays, activeDayCount]);
 
 	const matrixModel = useMemo(() => {
-		const candidateDates =
-			onlyActiveDays || days.length > 31
-				? days
-						.filter(
-							(d) =>
-								d.rectified_count > 0 ||
-								d.partial_count > 0 ||
-								d.rejected_count > 0,
-						)
-						.map((d) => d.date)
-				: days.map((d) => d.date);
-		const dates =
-			candidateDates.length > 0
-				? candidateDates
-				: days.slice(-Math.min(days.length, 14)).map((d) => d.date);
+		const candidateDates = onlyActiveDays
+			? days
+					.filter(
+						(d) =>
+							d.created_count > 0 ||
+							d.rectified_count > 0 ||
+							d.partial_count > 0 ||
+							d.rejected_count > 0,
+					)
+					.map((d) => d.date)
+			: days.map((d) => d.date);
+		const dates = candidateDates.length > 0 ? candidateDates : days.map((d) => d.date);
 
 		const cellMap = new Map<string, { rect: number; part: number; rej: number }>();
 		const colTotals = new Map<string, { rect: number; part: number }>();
@@ -934,6 +926,17 @@ export function DailyProgressSection({
 			});
 		}
 
+		if (matrixModel.dates.length <= 14) {
+			cols.push({
+				key: "__spacer",
+				header: "",
+				hideable: false,
+				resizable: false,
+				cell: () => null,
+				footer: null,
+			});
+		}
+
 		cols.push({
 			key: "sum",
 			header: "合计",
@@ -1124,7 +1127,7 @@ export function DailyProgressSection({
 					<Switch
 						size="sm"
 						isSelected={onlyActiveDays}
-						onChange={(checked) => setOnlyActivePref(checked)}
+						onChange={(checked) => setOnlyActiveDays(checked)}
 					>
 						<Switch.Content className="flex items-center gap-2">
 							<Label className="cursor-pointer text-[13px] font-normal text-ink-2">
@@ -1283,7 +1286,7 @@ export function DailyProgressSection({
 			) : (
 				<>
 					{/* 四类图表画布（固定高度无切换抖动，对齐设计稿 .pane） */}
-					<div className="rounded-[18px] bg-paper px-6 py-[22px]">
+					<div className="rounded-[18px] bg-paper px-7 py-6">
 						<DailyProgressCharts
 							overall={overall}
 							days={days}
@@ -1373,7 +1376,7 @@ export function DailyProgressSection({
 										</span>
 										<button
 											type="button"
-											onClick={() => setOnlyActivePref(!onlyActiveDays)}
+											onClick={() => setOnlyActiveDays(!onlyActiveDays)}
 											className="font-medium text-brand hover:underline"
 										>
 											{onlyActiveDays ? "展开全部" : "仅看活跃日"}

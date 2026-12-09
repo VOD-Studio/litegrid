@@ -46,9 +46,9 @@ const ASSIGNEE_PALETTE = [
 ] as const;
 
 const UNFINISHED_SLICE_COLOR = "#dde2e9";
-const CHART_BODY_HEIGHT = 244;
+const CHART_BODY_HEIGHT = 320;
 const INITIAL_CHART_DIM = { width: 640, height: CHART_BODY_HEIGHT };
-const MAX_VISIBLE_ASSIGNEES = 8;
+const MAX_VISIBLE_ASSIGNEES = 10;
 
 type ChartViewKey = "trend" | "share" | "assignee_bar" | "cumulative";
 type ShareMetric = "overall" | "completed" | "task";
@@ -531,8 +531,8 @@ export function DailyProgressCharts({
 				)}
 			</div>
 
-			{/* 固定高度 244px 画布：四个视图统一占位，切换无任何高度抖动 */}
-			<div className="mt-4 h-[244px] w-full min-w-0">
+			{/* 固定高度 320px 画布：四个视图统一占位，切换无任何高度抖动 */}
+			<div className="mt-5 h-[320px] w-full min-w-0">
 				{/* 视图 1：每日趋势柱线组合图 */}
 				{chartView === "trend" && (
 					<ResponsiveContainer
@@ -632,13 +632,13 @@ export function DailyProgressCharts({
 							当前口径下暂无可展示的占比数据
 						</div>
 					) : (
-						<div className="grid h-full grid-cols-1 items-center gap-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:pl-4">
-							<div className="relative mx-auto size-[200px] shrink-0">
+						<div className="grid h-full grid-cols-1 items-center gap-10 lg:grid-cols-[248px_minmax(0,1fr)] lg:pl-4">
+							<div className="relative mx-auto size-[232px] shrink-0">
 								<ResponsiveContainer
 									width="100%"
 									height="100%"
 									minWidth={0}
-									initialDimension={{ width: 200, height: 200 }}
+									initialDimension={{ width: 232, height: 232 }}
 								>
 									<PieChart>
 										<Pie
@@ -647,8 +647,8 @@ export function DailyProgressCharts({
 											nameKey="name"
 											cx="50%"
 											cy="50%"
-											innerRadius={64}
-											outerRadius={90}
+											innerRadius={74}
+											outerRadius={106}
 											paddingAngle={
 												shareChartData.slices.length > 1 ? 1.5 : 0
 											}
@@ -679,7 +679,7 @@ export function DailyProgressCharts({
 								</div>
 							</div>
 
-							<div className="grid grid-cols-1 gap-x-10 gap-y-3 sm:grid-cols-2">
+							<div className="grid grid-cols-1 gap-x-10 gap-y-3.5 sm:grid-cols-2">
 								{shareChartData.list.map((it) => (
 									<div
 										key={it.key}
@@ -720,8 +720,8 @@ export function DailyProgressCharts({
 					) : (
 						<div
 							className={
-								cmpRows.length >= 6
-									? "flex h-full flex-col justify-between py-0.5"
+								cmpRows.length >= 7
+									? "flex h-full flex-col justify-between py-1"
 									: "flex h-full flex-col justify-center gap-4"
 							}
 						>
@@ -734,13 +734,13 @@ export function DailyProgressCharts({
 										title={detailHint}
 										onMouseEnter={() => setHoveredCmpKey(r.key)}
 										onMouseLeave={() => setHoveredCmpKey(null)}
-										className="grid grid-cols-[92px_minmax(0,1fr)_72px] items-center gap-x-3.5 text-[13px] transition-opacity duration-150"
+										className="grid grid-cols-[96px_minmax(0,1fr)_76px] items-center gap-x-4 text-[13.5px] transition-opacity duration-150"
 										style={{ opacity: dimmed ? 0.45 : 1 }}
 									>
 										<span className="truncate text-foreground">{r.name}</span>
 										<div className="min-w-0">
 											<span
-												className="flex h-4 overflow-hidden rounded-[4px] transition-[width] duration-500 ease-out"
+												className="flex h-[18px] overflow-hidden rounded-[5px] transition-[width] duration-500 ease-out"
 												style={{ width: `${r.bw}%` }}
 											>
 												{r.w1 > 0 && (

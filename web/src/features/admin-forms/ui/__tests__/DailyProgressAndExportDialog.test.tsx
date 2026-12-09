@@ -278,10 +278,13 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 		fireEvent.click(screen.getByText("鲁安"));
 		expect(onSelectAssignee).toHaveBeenCalledWith("a-1");
 
-		// 默认折叠空白天（只看活跃日开关开启）
-		expect(
-			(screen.getByRole("switch", { name: "只看活跃日" }) as HTMLInputElement).checked,
-		).toBe(true);
+		// 默认按所选日期范围完整展示（只看活跃日关闭，8 天全部显示），手动开启后折叠空白天
+		const activeSwitch = screen.getByRole("switch", { name: "只看活跃日" }) as HTMLInputElement;
+		expect(activeSwitch.checked).toBe(false);
+		expect(screen.getByRole("tab", { name: /责任人×日期/ }).textContent).toContain("8 天");
+		fireEvent.click(activeSwitch);
+		expect(activeSwitch.checked).toBe(true);
+		expect(screen.getByRole("tab", { name: /责任人×日期/ }).textContent).toContain("4 天");
 
 		// 切换到责任人占比图与责任人对比图（均无滚动条、对齐设计稿横向堆叠条）
 		fireEvent.click(screen.getByRole("tab", { name: "责任人占比" }));
