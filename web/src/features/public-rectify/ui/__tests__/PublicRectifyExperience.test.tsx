@@ -106,11 +106,19 @@ function mockPublicApi(opts: MockOptions) {
 				unassigned_count: opts.pool?.length ?? 0,
 			});
 		}
-		if (url === "/api/v1/public/forms/tok-1/unassigned") return json({ items: opts.pool ?? [] });
+		if (url === "/api/v1/public/forms/tok-1/unassigned")
+			return json({ items: opts.pool ?? [] });
 		if (url === "/api/v1/public/forms/tok-1/assignees/a-1/issues") {
-			return json({ assignee, progress: progress(0, opts.issues.length), issues: opts.issues });
+			return json({
+				assignee,
+				progress: progress(0, opts.issues.length),
+				issues: opts.issues,
+			});
 		}
-		if (url === "/api/v1/public/forms/tok-1/assignees/a-1/rectifications" && method === "POST") {
+		if (
+			url === "/api/v1/public/forms/tok-1/assignees/a-1/rectifications" &&
+			method === "POST"
+		) {
 			submitted.push(JSON.parse(String(init?.body)));
 			return json({ issues: [] });
 		}
@@ -168,7 +176,9 @@ describe("分享链接填报页", () => {
 		expect(camera.getAttribute("capture")).toBe("environment");
 		expect(album.multiple).toBe(true);
 
-		fireEvent.change(screen.getByLabelText("整改说明"), { target: { value: "已补拍清晰正面照" } });
+		fireEvent.change(screen.getByLabelText("整改说明"), {
+			target: { value: "已补拍清晰正面照" },
+		});
 		fireEvent.click(screen.getByRole("button", { name: "提交整改" }));
 
 		await waitFor(() => expect(submitted).toHaveLength(1));
@@ -198,12 +208,21 @@ describe("分享链接填报页", () => {
 		expect(blocked.disabled).toBe(true);
 
 		fireEvent.click(screen.getByRole("tab", { name: "还在进行中" }));
-		fireEvent.change(screen.getByLabelText("整改说明"), { target: { value: "已采购配件，明天安装" } });
+		fireEvent.change(screen.getByLabelText("整改说明"), {
+			target: { value: "已采购配件，明天安装" },
+		});
 		fireEvent.click(screen.getByRole("button", { name: "提交进度" }));
 
 		await waitFor(() => expect(submitted).toHaveLength(1));
 		expect(submitted[0]).toEqual({
-			items: [{ issue_id: "iss-2", status: "partial", note: "已采购配件，明天安装", photo_ids: [] }],
+			items: [
+				{
+					issue_id: "iss-2",
+					status: "partial",
+					note: "已采购配件，明天安装",
+					photo_ids: [],
+				},
+			],
 		});
 	});
 
@@ -211,7 +230,14 @@ describe("分享链接填报页", () => {
 		window.localStorage.setItem("litegrid:assignee:tok-1", "a-1");
 		const { claimed } = mockPublicApi({
 			issues: [],
-			pool: [issue({ id: "pool-1", status: "pending", assignee_id: null, title: "走廊杂物堆放" })],
+			pool: [
+				issue({
+					id: "pool-1",
+					status: "pending",
+					assignee_id: null,
+					title: "走廊杂物堆放",
+				}),
+			],
 		});
 		renderWithQuery(<PublicRectifyExperience token="tok-1" />);
 
@@ -225,7 +251,14 @@ describe("分享链接填报页", () => {
 		mockPublicApi({
 			status: "closed",
 			issues: [issue({ id: "iss-3", status: "pending", title: "消防栓锈蚀" })],
-			pool: [issue({ id: "pool-1", status: "pending", assignee_id: null, title: "走廊杂物堆放" })],
+			pool: [
+				issue({
+					id: "pool-1",
+					status: "pending",
+					assignee_id: null,
+					title: "走廊杂物堆放",
+				}),
+			],
 		});
 		renderWithQuery(<PublicRectifyExperience token="tok-1" initialAssigneeId="a-1" />);
 
