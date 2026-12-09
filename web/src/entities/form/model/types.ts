@@ -77,10 +77,24 @@ export interface DailyProgressRowDTO {
 	created_count: number;
 	partial_count: number;
 	rectified_count: number;
+	net_rectified_count: number;
 	rejected_count: number;
 	cumulative_total: number;
 	cumulative_rectified: number;
+	remaining_count: number;
 	completion_rate: number;
+	completion_rate_pct: number;
+}
+
+/** 区间内跨天去重汇总指标 */
+export interface DailyPeriodSummaryDTO {
+	created_count: number;
+	partial_count: number;
+	rectified_count: number;
+	net_rectified_count: number;
+	rejected_count: number;
+	active_days: number;
+	active_assignee_count: number;
 }
 
 /** 单日 × 表单工作进度明细行 */
@@ -99,6 +113,7 @@ export interface DailyAssigneeProgressRowDTO {
 	date: string;
 	form_id: string;
 	form_title: string;
+	assignee_id: string | null;
 	assignee_name: string;
 	assignee_label: string;
 	partial_count: number;
@@ -106,15 +121,42 @@ export interface DailyAssigneeProgressRowDTO {
 	rejected_count: number;
 }
 
+/** 责任人实时进度及占总体进度比例汇总 */
+export interface AssigneeReportRowDTO {
+	form_id: string;
+	form_title: string;
+	assignee_id: string | null;
+	assignee_name: string;
+	assignee_label: string;
+	progress: ProgressDTO;
+	/** 个人完成率（个人完全整改 ÷ 个人总题数，保留 1 位小数） */
+	completion_rate_pct: number;
+	/** 任务量占比（个人总题数 ÷ 全部总题数，保留 1 位小数） */
+	task_share_pct: number;
+	/** 占总进度贡献（个人完全整改 ÷ 全部总题数，全员之和等于总完成率） */
+	overall_contribution_pct: number;
+	/** 占已完成占比（个人完全整改 ÷ 全部完全整改数，全员之和为 100%） */
+	completed_share_pct: number;
+	period_rectified: number;
+	period_partial: number;
+	period_rejected: number;
+	first_assigned_at: string | null;
+	first_submitted_at: string | null;
+	latest_submitted_at: string | null;
+}
+
 /** 每日完成进度聚合报表 */
 export interface DailyProgressReportDTO {
 	from: string;
 	to: string;
+	earliest_issue_date: string;
 	overall: ProgressDTO;
 	unassigned_count: number;
+	period_summary: DailyPeriodSummaryDTO;
 	days: DailyProgressRowDTO[];
 	by_form: DailyFormProgressRowDTO[];
 	by_assignee: DailyAssigneeProgressRowDTO[];
+	assignee_summaries: AssigneeReportRowDTO[];
 }
 
 /** 责任人实体 */
@@ -205,6 +247,7 @@ export interface ExportJobDTO {
 		form_ids?: string[];
 		assignee_ids?: string[];
 		include_unassigned?: boolean;
+		unassigned_only?: boolean;
 		statuses?: IssueStatus[];
 		from?: string;
 		to?: string;

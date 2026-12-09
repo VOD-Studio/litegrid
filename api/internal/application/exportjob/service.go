@@ -424,20 +424,28 @@ func applyExportFilter(
 		statusSet[st] = struct{}{}
 	}
 
+	unassignedOnly := filter.UnassignedOnly || (len(assigneeSet) == 0 && filter.IncludeUnassigned)
+
 	var progress []*form.AssigneeProgress
-	for _, ap := range allProgress {
-		if len(assigneeSet) > 0 {
-			if _, ok := assigneeSet[ap.Assignee.ID]; !ok {
-				continue
+	if !unassignedOnly {
+		for _, ap := range allProgress {
+			if len(assigneeSet) > 0 {
+				if _, ok := assigneeSet[ap.Assignee.ID]; !ok {
+					continue
+				}
 			}
+			progress = append(progress, ap)
 		}
-		progress = append(progress, ap)
 	}
 
 	var issues []*form.Issue
 	for _, iss := range allIssues {
-		if len(assigneeSet) > 0 {
-			if iss.AssigneeID == nil {
+		if unassignedOnly {
+			if !iss.IsUnassigned() {
+				continue
+			}
+		} else if len(assigneeSet) > 0 {
+			if iss.IsUnassigned() {
 				if !filter.IncludeUnassigned {
 					continue
 				}

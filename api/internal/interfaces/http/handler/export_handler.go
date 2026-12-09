@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -33,6 +34,7 @@ func NewExportHandler(exportSvc *appexport.Service) *ExportHandler {
 type createExportRequest struct {
 	AssigneeIDs       []uuid.UUID `json:"assignee_ids"`
 	IncludeUnassigned bool        `json:"include_unassigned"`
+	UnassignedOnly    bool        `json:"unassigned_only"`
 	Statuses          []string    `json:"statuses"`
 	From              string      `json:"from" validate:"max=10"`
 	To                string      `json:"to" validate:"max=10"`
@@ -46,7 +48,7 @@ func (h *ExportHandler) CreateExport(w http.ResponseWriter, r *http.Request) {
 	}
 	var req createExportRequest
 	if r.Body != nil && r.ContentLength != 0 {
-		if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		if err := response.DecodeAndValidate(r, h.validate, &req); err != nil && !errors.Is(err, io.EOF) {
 			response.RespondError(w, r, err)
 			return
 		}
@@ -59,6 +61,7 @@ func (h *ExportHandler) CreateExport(w http.ResponseWriter, r *http.Request) {
 	job, err := h.exportSvc.CreateAndDispatch(r.Context(), formID, actor.ID, exportjob.Filter{
 		AssigneeIDs:       req.AssigneeIDs,
 		IncludeUnassigned: req.IncludeUnassigned,
+		UnassignedOnly:    req.UnassignedOnly,
 		Statuses:          statuses,
 		From:              req.From,
 		To:                req.To,
@@ -144,7 +147,7 @@ type createGlobalExportRequest struct {
 func (h *ExportHandler) CreateGlobalExport(w http.ResponseWriter, r *http.Request) {
 	var req createGlobalExportRequest
 	if r.Body != nil && r.ContentLength != 0 {
-		if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		if err := response.DecodeAndValidate(r, h.validate, &req); err != nil && !errors.Is(err, io.EOF) {
 			response.RespondError(w, r, err)
 			return
 		}

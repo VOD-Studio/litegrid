@@ -9,6 +9,8 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-*'
+  # release-tag.yml 用 GITHUB_TOKEN 创建 tag 后以 --ref <tag> 显式触发
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -110,10 +112,29 @@ jobs:
         run: |
           set -euo pipefail
           manifest="$RUNNER_TEMP/release/release-manifest-${TAG}.json"
+          # 优先使用 release-please 写入 CHANGELOG.md 的本版说明，没有时回退到自动生成
+          notes="$RUNNER_TEMP/release/notes.md"
+          python3 - "$TAG" "$notes" <<'PY'
+          import re, sys, pathlib
+          tag, out = sys.argv[1], sys.argv[2]
+          version = tag.removeprefix("v")
+          path = pathlib.Path("CHANGELOG.md")
+          body = ""
+          if path.exists():
+              text = path.read_text(encoding="utf-8")
+              m = re.search(r"^## \[?" + re.escape(version) + r"\]?.*?$(.*?)(?=^## |\Z)", text, re.S | re.M)
+              if m:
+                  body = m.group(1).strip()
+          pathlib.Path(out).write_text(body, encoding="utf-8")
+          PY
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$manifest" --clobber
           else
-            flags=(--generate-notes --title "$TAG")
+            if [ -s "$notes" ]; then
+              flags=(--notes-file "$notes" --title "$TAG")
+            else
+              flags=(--generate-notes --title "$TAG")
+            fi
             if [[ "$TAG" == *-* ]]; then
               flags+=(--prerelease)
             fi

@@ -80,7 +80,7 @@ export function ExportPanel({ formId, selectedAssigneeIds, onClearSelection }: E
 								</h3>
 							</div>
 							<p className="text-xs text-muted">
-								内含带原图/整改图缩略图的「汇总表.xlsx」（按人进度、含标题/内容/整改时间的明细表、每日进度汇总）+
+								内含带全量多图缩略图与原生图表的「汇总表.xlsx」（按人进度与占比、完整题目与多图明细、每日进度汇总、责任人×日期矩阵、图表总览）+
 								按「责任人（或未指派）/问题」归档的高清照片目录，保留 24 小时。
 							</p>
 						</div>
@@ -97,9 +97,9 @@ export function ExportPanel({ formId, selectedAssigneeIds, onClearSelection }: E
 
 							<a
 								href={getFormDailyExportUrl(formId)}
-								className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-white px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
+								className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-ivory px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
 							>
-								<FileSpreadsheet className="size-3.5 text-emerald-600" />
+								<FileSpreadsheet className="size-3.5 text-st-ok-fg" />
 								每日进度表
 							</a>
 
@@ -189,9 +189,13 @@ export function ExportPanel({ formId, selectedAssigneeIds, onClearSelection }: E
 											)}
 										</div>
 										<p className="text-xs text-muted">
-											{job.filter.assignee_ids?.length
-												? `指定 ${job.filter.assignee_ids.length} 位责任人${job.filter.include_unassigned ? " + 未指派" : ""}`
-												: "全表单问题"}
+											{job.filter.unassigned_only ||
+											(!job.filter.assignee_ids?.length &&
+												job.filter.include_unassigned)
+												? "仅未指派问题"
+												: job.filter.assignee_ids?.length
+													? `指定 ${job.filter.assignee_ids.length} 位责任人${job.filter.include_unassigned ? " + 未指派" : ""}`
+													: "全表单问题"}
 											{job.filter.statuses?.length
 												? ` · 状态：${job.filter.statuses.map((s) => STATUS_LABELS[s] ?? s).join("/")}`
 												: " · 全部状态"}

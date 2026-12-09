@@ -178,7 +178,7 @@ export function ShareLinkDialog({ open, onClose, form, assignees = [] }: ShareLi
 
 					<Card variant="secondary">
 						<Card.Content className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center">
-							<div className="shrink-0 self-center rounded-xl border border-border bg-white p-2">
+							<div className="shrink-0 self-center rounded-xl bg-ivory p-2">
 								<QRCodeSVG value={shareUrl} size={92} />
 							</div>
 							<div className="min-w-0 flex-1 space-y-2">

@@ -1,4 +1,4 @@
-import type { AssigneeProgressDTO, IssueStatus } from "@entities/form/model/types";
+import type { AssigneeProgressDTO, IssueDTO, IssueStatus } from "@entities/form/model/types";
 import { Button, Card, Checkbox, Chip, Label, Spinner, Tabs } from "@heroui/react";
 import { formatBytes, formatRelativeTime } from "@shared/lib/date";
 import { DialogShell } from "@shared/ui/DialogShell";
@@ -14,9 +14,15 @@ export interface ExportDialogProps {
 	formTitle: string;
 	assignees: AssigneeProgressDTO[];
 	unassignedCount?: number;
+	/** 传入当前表单问题列表以精确计算包含未指派各种状态的预计导出数与最大图数 */
+	issues?: IssueDTO[];
+	/** 与页面每日进度区同步的起始日期（YYYY-MM-DD） */
+	dailyFrom?: string;
+	/** 与页面每日进度区同步的截止日期（YYYY-MM-DD） */
+	dailyTo?: string;
 }
 
-/** A5 导出整改包弹窗（支持含部分整改、未指派记录筛选与单表每日进度 Excel 快捷下载）。 */
+/** A5 导出整改包弹窗（打开时自动重置筛选，支持仅未指派导出、全量多图缩略图与原生图表 Excel）。 */
 export function ExportDialog({
 	open,
 	onClose,
@@ -24,6 +30,9 @@ export function ExportDialog({
 	formTitle,
 	assignees,
 	unassignedCount = 0,
+	issues,
+	dailyFrom,
+	dailyTo,
 }: ExportDialogProps) {
 	const [scope, setScope] = useState<"all" | "selected">("all");
 	const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -32,6 +41,20 @@ export function ExportDialog({
 	const [includePartial, setIncludePartial] = useState(true);
 	const [includeRejected, setIncludeRejected] = useState(true);
 	const [includePending, setIncludePending] = useState(true);
+
+	const prevOpen = useRef(false);
+	useEffect(() => {
+		if (open && !prevOpen.current) {
+			setScope("all");
+			setSelectedIds([]);
+			setIncludeUnassigned(true);
+			setIncludeRectified(true);
+			setIncludePartial(true);
+			setIncludeRejected(true);
+			setIncludePending(true);
+		}
+		prevOpen.current = open;
+	}, [open]);
 
 	const { data: jobs = [] } = useAdminExports(formId);
 	const createExport = useCreateExport(formId);
@@ -71,7 +94,27 @@ export function ExportDialog({
 		return list;
 	}, [includeRectified, includePartial, includeRejected, includePending]);
 
-	const estimatedCount = useMemo(() => {
+	const estimatedSummary = useMemo(() => {
+		if (issues && issues.length > 0) {
+			const statusSet = new Set<IssueStatus>(selectedStatuses);
+			const idSet = new Set(selectedIds);
+			let count = 0;
+			let photoCount = 0;
+			for (const iss of issues) {
+				if (!statusSet.has(iss.status)) continue;
+				if (scope === "selected") {
+					if (iss.assignee_id === null) {
+						if (!includeUnassigned) continue;
+					} else if (!idSet.has(iss.assignee_id)) {
+						continue;
+					}
+				}
+				count++;
+				photoCount += iss.original_photos.length + (iss.rectification?.photos.length ?? 0);
+			}
+			return { count, photoCount };
+		}
+
 		const targetAssignees =
 			scope === "all"
 				? assignees
@@ -83,11 +126,16 @@ export function ExportDialog({
 			if (includeRejected) sum += ap.progress.rejected;
 			if (includePending) sum += ap.progress.pending;
 		}
-		if (unassignedCount > 0 && (scope === "all" || includeUnassigned) && includePending) {
+		if (
+			unassignedCount > 0 &&
+			(scope === "all" || includeUnassigned) &&
+			selectedStatuses.length > 0
+		) {
 			sum += unassignedCount;
 		}
-		return sum;
+		return { count: sum, photoCount: 0 };
 	}, [
+		issues,
 		assignees,
 		unassignedCount,
 		scope,
@@ -97,6 +145,7 @@ export function ExportDialog({
 		includePartial,
 		includeRejected,
 		includePending,
+		selectedStatuses,
 	]);
 
 	const sampleAssignee =
@@ -106,7 +155,12 @@ export function ExportDialog({
 		)?.assignee.name ?? "张建国";
 
 	const handleGenerate = async () => {
-		if (scope === "selected" && selectedIds.length === 0 && !includeUnassigned) {
+		const isUnassignedOnly =
+			scope === "selected" &&
+			selectedIds.length === 0 &&
+			includeUnassigned &&
+			unassignedCount > 0;
+		if (scope === "selected" && selectedIds.length === 0 && !isUnassignedOnly) {
 			toast.error("请至少选择一位责任人，或勾选包含未指派问题");
 			return;
 		}
@@ -116,35 +170,40 @@ export function ExportDialog({
 		}
 		try {
 			const job = await createExport.mutateAsync({
-				assignee_ids: scope === "selected" ? selectedIds : undefined,
+				assignee_ids:
+					scope === "selected" && selectedIds.length > 0 ? selectedIds : undefined,
 				include_unassigned: scope === "selected" ? includeUnassigned : undefined,
+				unassigned_only: isUnassignedOnly ? true : undefined,
 				statuses: selectedStatuses,
+				from: dailyFrom || undefined,
+				to: dailyTo || undefined,
 			});
 			autoDownloadJobId.current = job.id;
-			toast.info("正在打包 Excel 与高清照片，完成后自动下载…");
+			toast.info("正在打包全量题目、多图缩略图、图表与高清照片，完成后自动下载…");
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : "创建导出任务失败");
 		}
 	};
 
 	const safeZipName = `${formTitle.replace(/[\\/:*?"<>|]/g, "_") || "整改包"}.zip`;
-	const dailyXlsxUrl = getFormDailyExportUrl(formId);
+	const dailyXlsxUrl = getFormDailyExportUrl(formId, dailyFrom, dailyTo);
+	const canSubmitSelected = selectedIds.length > 0 || (includeUnassigned && unassignedCount > 0);
 
 	return (
 		<DialogShell
 			open={open}
 			onClose={onClose}
-			title="导出整改包"
-			description="打包生成带缩略图的 Excel 汇总明细表（含问题标题、内容、整改时间与每日进度）及按人归档的高清照片 ZIP"
+			title="导出整改包（完整题目与图片）"
+			description="打包生成 6 工作表「汇总表.xlsx」（含责任人进度占比、动态展开全部原图/整改图缩略图、每日进度、推进矩阵与原生图表）及高清照片 ZIP"
 			size="md"
 			footer={
 				<div className="flex w-full flex-wrap items-center justify-between gap-2">
 					<a
 						href={dailyXlsxUrl}
-						className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
+						className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
 					>
-						<FileSpreadsheet className="size-3.5 text-emerald-600" />
-						仅导出每日进度 (.xlsx)
+						<FileSpreadsheet className="size-3.5 text-st-ok-fg" />
+						仅导出进度报表 (.xlsx)
 					</a>
 					<div className="flex items-center gap-2">
 						<Button variant="outline" onPress={onClose}>
@@ -156,9 +215,7 @@ export function ExportDialog({
 							isDisabled={
 								createExport.isPending ||
 								selectedStatuses.length === 0 ||
-								(scope === "selected" &&
-									selectedIds.length === 0 &&
-									!includeUnassigned)
+								(scope === "selected" && !canSubmitSelected)
 							}
 						>
 							<FolderArchive className="size-4" />
@@ -192,6 +249,26 @@ export function ExportDialog({
 						</Tabs.ListContainer>
 
 						<Tabs.Panel id="selected" className="space-y-2 pt-2">
+							{assignees.length > 0 && (
+								<div className="flex items-center justify-end gap-3 text-[11px]">
+									<button
+										type="button"
+										onClick={() =>
+											setSelectedIds(assignees.map((ap) => ap.assignee.id))
+										}
+										className="text-accent hover:underline"
+									>
+										全选 ({assignees.length})
+									</button>
+									<button
+										type="button"
+										onClick={() => setSelectedIds([])}
+										className="text-muted hover:text-foreground hover:underline"
+									>
+										清空
+									</button>
+								</div>
+							)}
 							<Card variant="secondary">
 								<Card.Content className="max-h-36 overflow-y-auto p-2.5">
 									{assignees.length === 0 ? (
@@ -236,6 +313,7 @@ export function ExportDialog({
 										</Checkbox.Control>
 										<Label className="text-xs font-normal">
 											同时包含未指派（待认领）问题（{unassignedCount} 条）
+											{selectedIds.length === 0 ? "（将仅导出未指派）" : ""}
 										</Label>
 									</Checkbox.Content>
 								</Checkbox>
@@ -288,24 +366,32 @@ export function ExportDialog({
 
 				{/* ZIP 目录树预览 */}
 				<div className="space-y-1.5">
-					<div className="flex items-center justify-between text-xs">
+					<div className="flex flex-wrap items-center justify-between gap-2 text-xs">
 						<span className="font-semibold text-foreground">导出包内容预览</span>
 						<Chip size="sm" variant="soft" color="accent">
-							预计导出 {estimatedCount} 条记录
+							预计 {estimatedSummary.count} 题
+							{estimatedSummary.photoCount > 0
+								? ` · ${estimatedSummary.photoCount} 张照片`
+								: ""}
 						</Chip>
 					</div>
 					<Card variant="secondary">
 						<Card.Content className="p-3">
 							<pre className="overflow-x-auto font-mono text-[11px] leading-relaxed text-foreground">
 								{`${safeZipName}
-├── 汇总表.xlsx（按人进度汇总 + 整改明细[含标题/内容/缩略图/整改时间] + 每日进度汇总）
+├── 汇总表.xlsx
+│   ├── 按人进度汇总（含完成率/任务占比/占总进度/占已完成比/合计）
+│   ├── 问题整改明细（完整题目 + 动态展开全部原图/整改图缩略图）
+│   ├── 每日进度汇总${dailyFrom && dailyTo ? `（${dailyFrom} ~ ${dailyTo}）` : ""}
+│   ├── 按责任人每日进度 & 责任人×日期矩阵
+│   └── 图表总览（原生 Excel 饼图 / 柱图 / 折线图 / 条形图）
 └── photos/
     ├── ${sampleAssignee}/
-    │   └── 01_问题标题/（原图_*.jpg + 整改_*.jpg）${
+    │   └── 01_完整问题标题/（原图_1..N.jpg + 整改_1..N.jpg）${
 		unassignedCount > 0
 			? `
     └── 未指派/
-        └── 01_问题标题/（原图_*.jpg）`
+        └── 01_完整问题标题/（原图_1..N.jpg）`
 			: ""
 	}`}
 							</pre>
@@ -339,7 +425,7 @@ export function ExportDialog({
 												}
 											>
 												{job.status === "completed"
-													? "已完成"
+													? `已完成 (${job.total_items} 题)`
 													: job.status === "failed"
 														? "失败"
 														: job.status === "running"

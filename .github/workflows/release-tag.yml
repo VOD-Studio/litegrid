@@ -1,0 +1,87 @@
+name: Release Tag
+
+# main 上的 CI 全量验收成功后，若该提交合入了发版 PR（.release-please-manifest.json 有变更）
+# 且对应版本 tag 尚不存在，则在该提交上创建 v<版本> tag，并 dispatch release.yml 生成 GitHub Release。
+# GITHUB_TOKEN 推送的 tag 不会触发 push 事件，所以显式 workflow_dispatch（该事件允许由 GITHUB_TOKEN 触发）。
+
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  runner:
+    name: Pick runner
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    uses: ./.github/workflows/pick-runner.yml
+    secrets: inherit
+
+  tag:
+    name: Tag release
+    needs: runner
+    runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Resolve release intent
+        id: intent
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json;print(json.load(open(".release-please-manifest.json"))["."])')
+          tag="v${version}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          if ! git diff --name-only HEAD^ HEAD | grep -qx '.release-please-manifest.json'; then
+            echo "本次提交未合入发版 PR，跳过"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if gh api "repos/${GH_REPO}/git/ref/tags/${tag}" >/dev/null 2>&1; then
+            echo "${tag} 已存在，跳过"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
+      - name: Create tag and dispatch Release
+        if: steps.intent.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          TAG: ${{ steps.intent.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GH_REPO}/git/refs" -f "ref=refs/tags/${TAG}" -f "sha=${SHA}" >/dev/null
+          gh workflow run release.yml --ref "$TAG"
+          echo "已创建 ${TAG} 并触发 Release"
+
+      - name: Mark release PR as tagged
+        if: steps.intent.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # release-please 用 autorelease 标签判断上一版是否已发布；不改标签会阻塞下一次发版 PR
+          for pr in $(gh pr list --state merged --label "autorelease: pending" --json number --jq '.[].number'); do
+            gh pr edit "$pr" --remove-label "autorelease: pending" --add-label "autorelease: tagged"
+          done

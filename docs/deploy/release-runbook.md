@@ -103,15 +103,24 @@ make ci
    - 拉取精确 digest → `pg_dump` 压缩备份（保留最近 14 份）→ 独立执行 `/app/litegrid-migrate` → 原子写入 Compose/Nginx 配置 → 重建 `api` 并强制重建 `web`（防止 Nginx 缓存旧 `litegrid-api` IP 导致 502）→ 重载 `nginx-proxy` → 绕过代理直连验收 `/api/health`、首页 HTML 与所有同源 JS/CSS。
    - **若切换后验收失败**：屏蔽二次 `SIGINT`/`SIGTERM` 自动恢复上一个健康归档；不写入 `paused.json`；工作流仍标红并触发 `deploy-alert` 开 Issue。
 
-### 2.3 SemVer Tag 归档与 GitHub Release
+### 2.3 发版 PR、SemVer Tag 与 GitHub Release
+
+版本号由 release-please 维护，不再手动打 tag：
+
+1. 功能 PR 合入 `main` 后，`release-please.yml` 自动创建或更新「发版 PR」（`chore(main): release x.y.z`），内容是 `.release-please-manifest.json` 版本号与 `CHANGELOG.md`。`feat` 升次版本，`fix` / `perf` / `refactor` 升修订版本；纯 `docs` / `ci` / `chore` 不触发发版。
+2. 发版 PR 由 `GITHUB_TOKEN` 创建时不会自动触发 `pull_request` 事件，工作流会对其分支显式 dispatch 一次 `ci.yml`，让 `Backend (Go)`、`Frontend (React)`、`CI Gate` 三项必检挂到发版 PR 上。若配置了 `RELEASE_PLEASE_TOKEN`（PAT）则优先使用它。
+3. 合并发版 PR 后，`main` 上的 CI 全量验收成功，`release-tag.yml` 在该提交创建 `v<版本>` tag，并以 `--ref v<版本>` dispatch `release.yml`。
+4. `release.yml` 校验 tag 提交已合入 `main` 且存在完整成功 CI 证据，**不重新构建**，用 `docker buildx imagetools create` 为原 digest 追加 `:v<版本>`（正式版另加 `:v<主>.<次>`），并以 `CHANGELOG.md` 中本版说明创建带 `release-manifest-v<版本>.json` 附件的 GitHub Release。
+
+需要补发或手动发布时，仍可直接推送 tag：
 
 ```bash
 git checkout main && git pull --ff-only
-git tag v1.0.0
-git push origin v1.0.0
+git tag -a v0.2.1 -m "v0.2.1"
+git push origin v0.2.1
 ```
 
-`release.yml` 会校验 `v1.0.0` 已合入 `main` 且存在完整成功 CI 证据，**不重新构建**，直接用 `docker buildx imagetools create` 为原 digest 追加 `:v1.0.0`（及正式版 `:v1.0`）标签，并生成带 `release-manifest-v1.0.0.json` 附件的 GitHub Release（含 `-` 后缀自动标记为 Pre-release）。
+`v0.1.0` 是接入 release-please 前的基线版本，对应 `#21` 合入后的 `main`；1.0 之前 `feat` 只升次版本（0.1.0 → 0.2.0）。
 
 ---
 
