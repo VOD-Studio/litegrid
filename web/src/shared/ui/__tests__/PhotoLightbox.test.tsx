@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type LightboxTarget, PhotoLightbox } from "../PhotoLightbox";
 import { ProgressiveImage } from "../ProgressiveImage";
 
@@ -101,6 +101,48 @@ describe("PhotoLightbox", () => {
 		expect(screen.getByTestId("target").textContent).toBe("0-0-single");
 		fireEvent.click(dialog);
 		expect(screen.getByTestId("target").textContent).toBe("closed");
+	});
+
+	it("顶栏与翻页按钮采用正圆样式与 1.75 线宽图标，切图带横向滑动，关闭保留退场动画后卸载", () => {
+		vi.useFakeTimers();
+		try {
+			render(<Harness initial={{ group: 0, index: 0 }} />);
+
+			// 正圆工具栏按钮与 1.75 线宽图标
+			const listBtn = screen.getByRole("button", { name: "收起图片列表" });
+			expect(listBtn.className).toContain("rounded-full");
+			expect(listBtn.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
+
+			const nextBtn = screen.getByRole("button", { name: "下一张" });
+			expect(nextBtn.className).toContain("rounded-full");
+			expect(nextBtn.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
+
+			// 切换下一张：触发正向横向滑入与离场图滑出
+			fireEvent.click(nextBtn);
+			const exiting = document.querySelector("[data-exiting-slide]");
+			expect(exiting).not.toBeNull();
+			expect(exiting?.className).toContain("lg-lightbox-slide-out-left");
+			const incoming = document.querySelector('[data-slide-direction="1"]');
+			expect(incoming?.className).toContain("lg-lightbox-slide-in-right");
+
+			act(() => {
+				vi.advanceTimersByTime(260);
+			});
+			expect(document.querySelector("[data-exiting-slide]")).toBeNull();
+
+			// 关闭：立即可访问性隐藏并进入 closing 退场态，300ms 后彻底卸载
+			fireEvent.keyDown(window, { key: "Escape" });
+			expect(screen.queryByRole("dialog")).toBeNull();
+			const closingNode = document.querySelector("[data-photo-lightbox]");
+			expect(closingNode?.getAttribute("data-state")).toBe("closing");
+
+			act(() => {
+				vi.advanceTimersByTime(310);
+			});
+			expect(document.querySelector("[data-photo-lightbox]")).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 

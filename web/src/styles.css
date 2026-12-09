@@ -383,12 +383,64 @@
 	animation: lg-fade-out 0.22s ease-in forwards;
 }
 
-.lg-lightbox-in {
-	animation: lg-fade-in 0.25s ease-out;
+@keyframes lg-lightbox-slide-in-right {
+	from {
+		transform: translate3d(100%, 0, 0);
+	}
+	to {
+		transform: translate3d(0, 0, 0);
+	}
+}
+
+@keyframes lg-lightbox-slide-in-left {
+	from {
+		transform: translate3d(-100%, 0, 0);
+	}
+	to {
+		transform: translate3d(0, 0, 0);
+	}
+}
+
+@keyframes lg-lightbox-slide-out-left {
+	from {
+		transform: translate3d(0, 0, 0);
+	}
+	to {
+		transform: translate3d(-100%, 0, 0);
+	}
+}
+
+@keyframes lg-lightbox-slide-out-right {
+	from {
+		transform: translate3d(0, 0, 0);
+	}
+	to {
+		transform: translate3d(100%, 0, 0);
+	}
+}
+
+.lg-lightbox-slide-in-right {
+	animation: lg-lightbox-slide-in-right 0.25s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+.lg-lightbox-slide-in-left {
+	animation: lg-lightbox-slide-in-left 0.25s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+.lg-lightbox-slide-out-left {
+	animation: lg-lightbox-slide-out-left 0.25s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+
+.lg-lightbox-slide-out-right {
+	animation: lg-lightbox-slide-out-right 0.25s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
 }
 
 .lg-lightbox-thumb-in {
-	animation: lg-fade-in 0.18s cubic-bezier(0.22, 0.61, 0.36, 1);
+	animation: lg-fade-in 0.18s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+.lg-lightbox-thumb-out {
+	animation: lg-fade-out 0.18s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
 }
 
 .lg-sheet[data-side="right"][data-entering] {
