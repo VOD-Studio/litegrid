@@ -5,6 +5,7 @@ import type {
 } from "@entities/form/model/types";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DailyProgressSection } from "../DailyProgressSection";
 import { ExportDialog } from "../ExportDialog";
@@ -293,6 +294,47 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "全部周期" }));
 		expect(onRangeChange).toHaveBeenCalledWith("2026-12-05", expect.any(String));
+	});
+
+	it("汇总显示当前超期，超期与时效标签按超期数排序，日期改用范围选择器", async () => {
+		const user = userEvent.setup();
+		const onRangeChange = vi.fn();
+		render(
+			<DailyProgressSection
+				from="2026-12-01"
+				to="2026-12-08"
+				onRangeChange={onRangeChange}
+				report={{
+					...sampleReport,
+					assignee_summaries: sampleReport.assignee_summaries.map((r, i) =>
+						i === 1
+							? {
+									...r,
+									due_stats: {
+										...r.due_stats,
+										overdue_count: 2,
+										due_soon_count: 1,
+									},
+								}
+							: r,
+					),
+				}}
+				isLoading={false}
+				exportUrl="/export"
+			/>,
+		);
+		expect(screen.getByText("当前超期")).toBeTruthy();
+		expect(screen.getByText(/3 天内到期 1 · 平均 2.5 天整改/)).toBeTruthy();
+		expect(screen.queryByLabelText("开始日期")).toBeNull();
+
+		await user.click(screen.getByRole("tab", { name: /超期与时效/ }));
+		const rows = screen.getAllByRole("row").slice(1);
+		expect(rows[0].textContent).toContain("周伟");
+
+		await user.click(screen.getByRole("button", { name: /12 月 1 日 – 12 月 8 日/ }));
+		await user.click(await screen.findByRole("button", { name: /最近 7 天/ }));
+		await user.click(screen.getByRole("button", { name: "应用" }));
+		expect(onRangeChange).toHaveBeenCalledTimes(1);
 	});
 
 	it("ExportDialog 仅导出未指派时发送 unassigned_only 且重开弹窗自动重置筛选", async () => {
