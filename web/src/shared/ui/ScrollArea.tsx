@@ -4,6 +4,7 @@ import {
 	type CSSProperties,
 	type ReactNode,
 	type PointerEvent as ReactPointerEvent,
+	type UIEvent as ReactUIEvent,
 	type Ref,
 	useCallback,
 	useEffect,
@@ -14,9 +15,11 @@ import {
 
 export interface ScrollAreaProps {
 	children: ReactNode;
-	/** 外层（定高 / 最大高度在这里给） */
+	/** 外层（定高 / 最大高度 / 定位在这里给） */
 	className?: string;
-	/** 视口额外样式；视口默认 4px 内边距，子控件的焦点环、选中环不会被裁掉 */
+	/** 外层内联样式（如动态定位与过渡） */
+	style?: CSSProperties;
+	/** 视口额外样式；默认提供 4px 内边距以防子控件焦点环被裁，可通过工具类直接覆盖 */
 	viewportClassName?: string;
 	orientation?: "vertical" | "horizontal" | "both";
 	/** 顶部渐隐的起始偏移（px），用于让出吸顶表头 */
@@ -29,7 +32,7 @@ export interface ScrollAreaProps {
 	fadeColor?: string;
 	/** 视口元素引用（悬停滑块等需要挂在视口上） */
 	viewportRef?: Ref<HTMLDivElement | null>;
-	/** 视口额外属性（例如 data-hl-root 配套的类名） */
+	/** 视口额外属性（例如 data-hl-root 配套的类名、role、onScroll） */
 	viewportProps?: React.HTMLAttributes<HTMLDivElement>;
 	"aria-label"?: string;
 }
@@ -54,6 +57,7 @@ const MIN_THUMB = 30;
 export function ScrollArea({
 	children,
 	className,
+	style,
 	viewportClassName,
 	orientation = "vertical",
 	fadeTopOffset = 0,
@@ -116,12 +120,13 @@ export function ScrollArea({
 		};
 	}, [read]);
 
-	const onScroll = () => {
+	const onScroll = (e: ReactUIEvent<HTMLDivElement>) => {
 		cancelAnimationFrame(frame.current);
 		frame.current = requestAnimationFrame(read);
 		setLive(true);
 		window.clearTimeout(idle.current);
 		idle.current = window.setTimeout(() => setLive(false), 800);
+		viewportProps?.onScroll?.(e);
 	};
 
 	const vMax = Math.max(0, m.sh - m.vh);
@@ -168,14 +173,14 @@ export function ScrollArea({
 		el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: "smooth" });
 	};
 
-	const fade = { "--sa-fade": fadeColor } as CSSProperties;
+	const outerStyle = { ...style, "--sa-fade": fadeColor } as CSSProperties;
 	const bar =
 		"pointer-events-none absolute z-[6] opacity-0 transition-opacity duration-300 delay-[800ms] group-hover/sa:opacity-100 group-hover/sa:delay-0 group-hover/sa:duration-150 motion-reduce:opacity-100";
 	const thumb =
 		"pointer-events-auto absolute rounded-full bg-[rgba(15,27,45,0.24)] hover:bg-[rgba(15,27,45,0.38)] active:bg-[rgba(15,27,45,0.45)]";
 
 	return (
-		<div className={cn("group/sa relative isolate min-h-0 min-w-0", className)} style={fade}>
+		<div className={cn("group/sa lg-sa", className)} style={outerStyle}>
 			<div
 				{...viewportProps}
 				ref={vp}
@@ -184,9 +189,9 @@ export function ScrollArea({
 				// biome-ignore lint/a11y/noNoninteractiveTabindex: 可滚动区域需要能被键盘聚焦
 				tabIndex={0}
 				role="region"
-				aria-label={ariaLabel}
+				aria-label={ariaLabel ?? viewportProps?.["aria-label"]}
 				className={cn(
-					"size-full max-h-[inherit] p-1 outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+					"lg-sa__viewport",
 					orientation === "vertical" && "overflow-x-hidden overflow-y-auto",
 					orientation === "horizontal" && "overflow-x-auto overflow-y-hidden",
 					orientation === "both" && "overflow-auto",

@@ -1,5 +1,6 @@
 import { cn } from "@shared/lib/cn";
 import { LIST_HIGHLIGHT_ITEM, useListHighlight } from "@shared/ui/ListHighlight";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Check, Columns3 } from "lucide-react";
 import { Button as AriaButton, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import type { DataTableColumn } from "./data-table-types";
@@ -38,9 +39,11 @@ export function ColumnMenu<T>({
 			<Popover placement="bottom start" offset={6} className="lg-popover w-[200px]">
 				<Dialog aria-label="显示列" className="outline-none">
 					<div className="px-2.5 py-1.5 text-[11.5px] font-medium text-muted">显示列</div>
-					<div
-						ref={hlRef}
-						className="lg-hl max-h-[280px] overflow-y-auto [--hl-radius:8px]"
+					<ScrollArea
+						className="max-h-[280px]"
+						viewportRef={hlRef}
+						viewportProps={{ className: "lg-hl p-0 [--hl-radius:8px]" }}
+						aria-label="显示列列表"
 					>
 						{columns.map((column) => {
 							const checked = !hiddenKeys.has(column.key);
@@ -68,7 +71,7 @@ export function ColumnMenu<T>({
 								</button>
 							);
 						})}
-					</div>
+					</ScrollArea>
 					{canReset && (
 						<div className="mt-1 border-t border-border/70 pt-1">
 							<button

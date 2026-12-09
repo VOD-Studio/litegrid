@@ -1,5 +1,6 @@
 import { Modal } from "@heroui/react";
 import type { ReactNode } from "react";
+import { ScrollArea } from "./ScrollArea";
 
 export interface DialogShellProps {
 	open: boolean;
@@ -52,7 +53,16 @@ export function DialogShell({
 							</p>
 						)}
 					</Modal.Header>
-					<Modal.Body className="py-3">{children}</Modal.Body>
+					<Modal.Body className="flex min-h-0 flex-auto flex-col overflow-hidden p-0">
+						<ScrollArea
+							className="flex-auto"
+							fadeColor="var(--overlay)"
+							viewportClassName="px-1 py-3"
+							aria-label={`${title}内容`}
+						>
+							{children}
+						</ScrollArea>
+					</Modal.Body>
 					{footer && <Modal.Footer className="gap-2">{footer}</Modal.Footer>}
 				</Modal.Dialog>
 			</Modal.Container>
