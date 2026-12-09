@@ -17,11 +17,12 @@ export interface IssuePhotosProps {
 	stripLayout?: "stack" | "inline";
 }
 
-/** 问题的全部照片地址（原图在前），用于预取相邻问题。 */
+/** 问题首屏封面照片地址（缩略图在前、首张原图在后），避免预取未展示的多图原图打满带宽。 */
 export function issuePhotoUrls(issue: IssueDTO): string[] {
-	return [...issue.original_photos, ...(issue.rectification?.photos ?? [])].map(
-		(p) => p.full_url,
+	const covers = [issue.original_photos[0], issue.rectification?.photos[0]].filter(
+		(p): p is NonNullable<typeof p> => Boolean(p),
 	);
+	return [...covers.map((p) => p.thumb_url), ...covers.map((p) => p.full_url)].filter(Boolean);
 }
 
 /**
