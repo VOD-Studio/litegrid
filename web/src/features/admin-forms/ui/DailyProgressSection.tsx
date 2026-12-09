@@ -7,8 +7,13 @@ import { Label, Switch } from "@heroui/react";
 import { cn } from "@shared/lib/cn";
 import { formatLocalISODate, offsetLocalISODate } from "@shared/lib/date";
 import { formatPercent } from "@shared/lib/format";
-import { DataTable, type DataTableColumn, type DataTableSort } from "@shared/ui/DataTable";
 import { DateRangePicker, type DateRangePreset } from "@shared/ui/DateRangePicker";
+import {
+	DataTable,
+	type DataTableColumn,
+	type DataTableSort,
+	useClientPagination,
+} from "@shared/ui/data-table";
 import { PageSkeleton } from "@shared/ui/Loading";
 import { Segmented } from "@shared/ui/Segmented";
 import { FileSpreadsheet, FolderArchive, Search, X } from "lucide-react";
@@ -41,8 +46,6 @@ const SUMMARY_SORT_HINTS: Record<SummarySortKey, string> = {
 	comp: "按占已完成排序，全员相加等于 100%",
 	task: "按任务量排序",
 };
-
-const DEFAULT_PAGE_SIZE = 20;
 
 export interface DailyProgressSectionProps {
 	from: string;
@@ -131,16 +134,6 @@ export function DailyProgressSection({
 		order: "desc",
 	});
 	const [dailyAssigneeSearch, setDailyAssigneeSearch] = useState("");
-	const [pageState, setPageState] = useState<{ tab: TableTabKey; page: number; size: number }>({
-		tab: "summary",
-		page: 1,
-		size: DEFAULT_PAGE_SIZE,
-	});
-
-	const currentPage = pageState.tab === tableTab ? pageState.page : 1;
-	const pageSize = pageState.size;
-	const setPagination = (page: number, size: number) =>
-		setPageState({ tab: tableTab, page, size });
 
 	const today = offsetLocalISODate(0);
 	// 记住最近一次已知的 earliest_issue_date，避免请求刷新期间「全部周期」选项闪烁消失
@@ -468,6 +461,8 @@ export function DailyProgressSection({
 				key: "assignee",
 				header: "责任人",
 				width: includeFormBreakdown ? "240px" : "200px",
+				sticky: "left",
+				hideable: false,
 				cell: (row) => {
 					const name = row.assignee_name || "未指派";
 					const subParts = [
@@ -500,7 +495,7 @@ export function DailyProgressSection({
 			},
 			{
 				key: "dist",
-				minWidth: 220,
+				headerLabel: "状态分布",
 				header: (
 					<span className="inline-flex items-center gap-3 text-[12px] text-ink-2">
 						<span className="inline-flex items-center gap-1.5">
@@ -622,6 +617,8 @@ export function DailyProgressSection({
 				key: "assignee",
 				header: "责任人",
 				width: includeFormBreakdown ? "230px" : "190px",
+				sticky: "left",
+				hideable: false,
 				cell: (row) => {
 					const name = row.assignee_name || "未指派";
 					const sub = [
@@ -655,7 +652,7 @@ export function DailyProgressSection({
 			},
 			{
 				key: "open_bar",
-				minWidth: 200,
+				headerLabel: "未完成构成",
 				header: (
 					<span className="inline-flex items-center gap-3 text-[12px] text-ink-2">
 						<span className="inline-flex items-center gap-1.5">
@@ -838,7 +835,6 @@ export function DailyProgressSection({
 			{
 				key: "rate",
 				header: "累计完成率",
-				minWidth: 220,
 				headerClassName: "pl-6",
 				cellClassName: "pl-6",
 				cell: (row) => {
@@ -964,7 +960,7 @@ export function DailyProgressSection({
 			{
 				key: "form",
 				header: "表单",
-				minWidth: 220,
+				ellipsis: true,
 				cell: (row) => (
 					<span className="inline-flex min-w-0 items-center gap-2 font-medium text-foreground">
 						<span
@@ -1030,12 +1026,8 @@ export function DailyProgressSection({
 			cols.push({
 				key: "form",
 				header: "表单",
-				minWidth: 180,
-				cell: (row) => (
-					<span className="block max-w-[260px] truncate text-foreground">
-						{row.form_title}
-					</span>
-				),
+				ellipsis: true,
+				cell: (row) => row.form_title,
 			});
 		}
 		cols.push(
@@ -1091,28 +1083,13 @@ export function DailyProgressSection({
 		return cols;
 	}, [includeFormBreakdown]);
 
-	// ── 客户端分页切片 ──
-	const slicePage = <T,>(items: T[]) => {
-		const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
-		const safePage = Math.min(currentPage, totalPages);
-		const start = (safePage - 1) * pageSize;
-		return {
-			rows: items.slice(start, start + pageSize),
-			pagination: {
-				page: safePage,
-				pageSize,
-				total: items.length,
-				onChange: setPagination,
-			},
-		};
-	};
-
-	const summaryPage = slicePage(visibleSummaries);
-	const duePage = slicePage(dueRows);
-	const daysPage = slicePage(visibleDaysDesc);
-	const matrixPage = slicePage(assigneeSummaries);
-	const formPage = slicePage(byForm);
-	const flowPage = slicePage(filteredDailyAssignee);
+	// ── 客户端分页（复用 violet useClientPagination） ──
+	const summaryPage = useClientPagination(visibleSummaries);
+	const duePage = useClientPagination(dueRows);
+	const daysPage = useClientPagination(visibleDaysDesc);
+	const matrixPage = useClientPagination(assigneeSummaries);
+	const formPage = useClientPagination(byForm);
+	const flowPage = useClientPagination(filteredDailyAssignee);
 
 	const showInitialSkeleton = isLoading && !report;
 
@@ -1333,14 +1310,7 @@ export function DailyProgressSection({
 											type="button"
 											role="tab"
 											aria-selected={on}
-											onClick={() => {
-												setTableTab(t.id);
-												setPageState((prev) => ({
-													...prev,
-													tab: t.id,
-													page: 1,
-												}));
-											}}
+											onClick={() => setTableTab(t.id)}
 											className={cn(
 												"inline-flex h-[34px] items-center gap-1.5 rounded-[9px] px-3 text-[13.5px] font-medium outline-none transition-colors focus-visible:shadow-[inset_0_0_0_2px_var(--color-brand)]",
 												on
@@ -1379,7 +1349,7 @@ export function DailyProgressSection({
 											value={summarySearch}
 											onChange={(v) => {
 												setSummarySearch(v);
-												setPagination(1, pageSize);
+												summaryPage.resetPage();
 											}}
 										/>
 									)}
@@ -1430,7 +1400,7 @@ export function DailyProgressSection({
 									value={dailyAssigneeSearch}
 									onChange={(v) => {
 										setDailyAssigneeSearch(v);
-										setPagination(1, pageSize);
+										flowPage.resetPage();
 									}}
 									className="w-[240px]"
 								/>
@@ -1441,27 +1411,31 @@ export function DailyProgressSection({
 						{tableTab === "summary" && (
 							<DataTable
 								caption="责任人进度与占比"
+								storageKey={
+									includeFormBreakdown
+										? "lg-reports-summary-global"
+										: "lg-reports-summary-form"
+								}
+								resizable
 								columns={summaryColumns}
-								data={summaryPage.rows}
+								data={summaryPage.pagedData}
 								keyExtractor={(r) =>
 									`${r.form_id}-${r.assignee_id ?? "unassigned"}`
 								}
 								sort={summarySort}
 								onSortChange={(next) => {
 									setSummarySort(next);
-									setPagination(1, pageSize);
+									summaryPage.resetPage();
 								}}
 								pagination={summaryPage.pagination}
+								filtered={summarySearch.trim().length > 0}
 								onRowClick={
 									onSelectAssignee && !includeFormBreakdown
 										? (row) => onSelectAssignee(row.assignee_id)
 										: undefined
 								}
-								emptyTitle={
-									summarySearch.trim()
-										? `没有匹配「${summarySearch.trim()}」的责任人`
-										: "暂无责任人或问题汇总数据"
-								}
+								emptyTitle="暂无责任人或问题汇总数据"
+								filteredTitle={`没有匹配「${summarySearch.trim()}」的责任人`}
 							/>
 						)}
 
@@ -1469,8 +1443,10 @@ export function DailyProgressSection({
 						{dueStats && tableTab === "due" && (
 							<DataTable
 								caption="超期与时效"
+								storageKey="lg-reports-due"
+								resizable
 								columns={dueColumns}
-								data={duePage.rows}
+								data={duePage.pagedData}
 								keyExtractor={(r) =>
 									`${r.form_id}-${r.assignee_id ?? "unassigned"}`
 								}
@@ -1483,9 +1459,11 @@ export function DailyProgressSection({
 						{tableTab === "days" && (
 							<DataTable
 								caption="按日汇总"
+								storageKey="lg-reports-days"
 								density="compact"
+								resizable
 								columns={dayColumns}
-								data={daysPage.rows}
+								data={daysPage.pagedData}
 								keyExtractor={(r) => r.date}
 								pagination={daysPage.pagination}
 								rowClassName={(row) =>
@@ -1508,7 +1486,7 @@ export function DailyProgressSection({
 								density="compact"
 								horizontalPager
 								columns={matrixColumns}
-								data={matrixPage.rows}
+								data={matrixPage.pagedData}
 								keyExtractor={(r) =>
 									`${r.form_id}-${r.assignee_id ?? "unassigned"}`
 								}
@@ -1521,9 +1499,11 @@ export function DailyProgressSection({
 						{includeFormBreakdown && tableTab === "by_form" && (
 							<DataTable
 								caption="按表单明细"
+								storageKey="lg-reports-by-form"
 								density="compact"
+								resizable
 								columns={formColumns}
-								data={formPage.rows}
+								data={formPage.pagedData}
 								keyExtractor={(r) => `${r.date}-${r.form_id}`}
 								pagination={formPage.pagination}
 								emptyTitle="该日期区间内暂无表单动态记录"
@@ -1534,18 +1514,22 @@ export function DailyProgressSection({
 						{tableTab === "by_assignee" && (
 							<DataTable
 								caption="每日提交流水"
+								storageKey={
+									includeFormBreakdown
+										? "lg-reports-flow-global"
+										: "lg-reports-flow-form"
+								}
 								density="compact"
+								resizable
 								columns={flowColumns}
-								data={flowPage.rows}
+								data={flowPage.pagedData}
 								keyExtractor={(r) =>
 									`${r.date}-${r.form_id}-${r.assignee_id ?? r.assignee_name}-${r.assignee_label}`
 								}
 								pagination={flowPage.pagination}
-								emptyTitle={
-									dailyAssigneeSearch.trim()
-										? `没有匹配「${dailyAssigneeSearch.trim()}」的流水`
-										: "该日期区间内暂无责任人提交记录"
-								}
+								filtered={dailyAssigneeSearch.trim().length > 0}
+								emptyTitle="该日期区间内暂无责任人提交记录"
+								filteredTitle={`没有匹配「${dailyAssigneeSearch.trim()}」的流水`}
 							/>
 						)}
 					</div>
