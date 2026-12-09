@@ -1,8 +1,10 @@
+import { getDueInfo } from "@entities/form/model/due";
 import {
 	type AssigneeProgressDTO,
 	getIssueDisplayTitle,
 	type IssueDTO,
 } from "@entities/form/model/types";
+import { DueBadge } from "@entities/form/ui/DueBadge";
 import { IssueStatusBadge } from "@entities/form/ui/StatusBadge";
 import { cn } from "@shared/lib/cn";
 import { AppSelect } from "@shared/ui/AppSelect";
@@ -737,6 +739,7 @@ function Checklist({
 													: undefined
 											}
 										/>
+										<DueBadge info={getDueInfo(iss.due_at, iss.status)} />
 										{drafts[iss.id]?.dirty && (
 											<span className="text-[12.5px] text-brand">
 												有未提交的修改
