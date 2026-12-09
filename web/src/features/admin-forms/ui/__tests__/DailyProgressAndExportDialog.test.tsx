@@ -24,6 +24,12 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 const sampleReport: DailyProgressReportDTO = {
+	due_stats: {
+		overdue_count: 2,
+		due_soon_count: 1,
+		avg_rectify_days: 2.5,
+		oldest_open_at: "2026-12-05T01:00:00Z",
+	},
 	from: "2026-12-01",
 	to: "2026-12-08",
 	earliest_issue_date: "2026-12-05",
@@ -192,6 +198,12 @@ const sampleReport: DailyProgressReportDTO = {
 			first_assigned_at: "2026-12-05T01:00:00Z",
 			first_submitted_at: "2026-12-05T08:00:00Z",
 			latest_submitted_at: "2026-12-08T08:00:00Z",
+			due_stats: {
+				overdue_count: 0,
+				due_soon_count: 0,
+				avg_rectify_days: null,
+				oldest_open_at: null,
+			},
 		},
 		{
 			form_id: "f-1",
@@ -218,6 +230,12 @@ const sampleReport: DailyProgressReportDTO = {
 			first_assigned_at: "2026-12-05T01:00:00Z",
 			first_submitted_at: "2026-12-06T08:00:00Z",
 			latest_submitted_at: "2026-12-08T06:00:00Z",
+			due_stats: {
+				overdue_count: 0,
+				due_soon_count: 0,
+				avg_rectify_days: null,
+				oldest_open_at: null,
+			},
 		},
 	],
 };
@@ -353,6 +371,8 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 					},
 				],
 				rectification: null,
+				due_at: null,
+				due_overridden: false,
 				created_at: "2026-12-05T00:00:00Z",
 				updated_at: "2026-12-05T00:00:00Z",
 			},
@@ -368,6 +388,8 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 				sort_order: 2,
 				original_photos: [],
 				rectification: null,
+				due_at: null,
+				due_overridden: false,
 				created_at: "2026-12-05T00:00:00Z",
 				updated_at: "2026-12-05T00:00:00Z",
 			},
