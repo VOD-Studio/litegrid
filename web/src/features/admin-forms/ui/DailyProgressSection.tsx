@@ -312,7 +312,7 @@ export function DailyProgressSection({
 					</div>
 
 					<div className="flex flex-wrap items-center gap-2">
-						<div className="inline-flex rounded-xl border border-border bg-surface-secondary p-0.5">
+						<div className="inline-flex rounded-xl bg-surface-secondary p-0.5">
 							{PRESETS.map((p) => {
 								const isActive = activePreset === p.key;
 								return (
@@ -328,8 +328,8 @@ export function DailyProgressSection({
 										className={cn(
 											"rounded-lg px-2.5 py-1 text-xs font-medium transition",
 											isActive
-												? "bg-white text-zinc-950 shadow-2xs"
-												: "text-zinc-500 hover:text-zinc-900",
+												? "bg-white text-foreground shadow-2xs"
+												: "text-muted hover:text-foreground",
 										)}
 									>
 										{p.label}
@@ -343,8 +343,8 @@ export function DailyProgressSection({
 									className={cn(
 										"rounded-lg px-2.5 py-1 text-xs font-medium transition",
 										activePreset === "all"
-											? "bg-white text-zinc-950 shadow-2xs"
-											: "text-zinc-500 hover:text-zinc-900",
+											? "bg-white text-foreground shadow-2xs"
+											: "text-muted hover:text-foreground",
 									)}
 								>
 									全部周期
@@ -352,7 +352,7 @@ export function DailyProgressSection({
 							)}
 						</div>
 
-						<div className="flex items-center gap-1.5 rounded-xl border border-border bg-white px-2.5 py-1 text-xs">
+						<div className="flex items-center gap-1.5 rounded-xl bg-ivory px-2.5 py-1 text-xs">
 							<input
 								type="date"
 								aria-label="开始日期"
@@ -378,7 +378,7 @@ export function DailyProgressSection({
 
 						<a
 							href={exportUrl}
-							className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-zinc-900 px-3 text-xs font-medium text-white transition hover:bg-zinc-800"
+							className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-clay-strong px-3 text-xs font-medium text-white transition hover:bg-clay-deep"
 						>
 							<FileSpreadsheet className="size-3.5" />
 							导出进度报表 (.xlsx)
@@ -388,7 +388,7 @@ export function DailyProgressSection({
 							<button
 								type="button"
 								onClick={onOpenPackageExport}
-								className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border bg-white px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
+								className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-ivory px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
 							>
 								<FolderArchive className="size-3.5 text-accent" />
 								导出明细与图 (.zip)
@@ -399,10 +399,10 @@ export function DailyProgressSection({
 
 				{/* 跨天去重汇总指标条 */}
 				<div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-					<div className="rounded-xl border border-border bg-surface-secondary/50 px-3 py-2.5">
+					<div className="rounded-xl bg-surface-secondary/50 px-3 py-2.5">
 						<div className="flex items-center justify-between text-[11px] text-muted">
 							<span>当前整体完成</span>
-							<span className="font-medium text-emerald-700 tabular-nums">
+							<span className="font-medium text-st-ok-fg tabular-nums">
 								{formatPercent(overallRatePct)}
 							</span>
 						</div>
@@ -418,12 +418,12 @@ export function DailyProgressSection({
 						</p>
 					</div>
 
-					<div className="rounded-xl border border-border bg-surface-secondary/50 px-3 py-2.5">
+					<div className="rounded-xl bg-surface-secondary/50 px-3 py-2.5">
 						<p className="text-[11px] text-muted">区间净达标（去重）</p>
-						<p className="mt-0.5 text-lg font-semibold text-emerald-600 tabular-nums">
+						<p className="mt-0.5 text-lg font-semibold text-st-ok-fg tabular-nums">
 							{periodSummary.net_rectified_count}
 							{overall.total > 0 && periodSummary.net_rectified_count > 0 && (
-								<span className="ml-1.5 text-[11px] font-normal text-emerald-700">
+								<span className="ml-1.5 text-[11px] font-normal text-st-ok-fg">
 									+
 									{formatPercent(
 										(periodSummary.net_rectified_count * 100) / overall.total,
@@ -438,7 +438,7 @@ export function DailyProgressSection({
 						</p>
 					</div>
 
-					<div className="rounded-xl border border-border bg-surface-secondary/50 px-3 py-2.5">
+					<div className="rounded-xl bg-surface-secondary/50 px-3 py-2.5">
 						<p className="text-[11px] text-muted">区间部分整改（去重）</p>
 						<p className="mt-0.5 text-lg font-semibold text-accent tabular-nums">
 							{periodSummary.partial_count}
@@ -450,7 +450,7 @@ export function DailyProgressSection({
 						</p>
 					</div>
 
-					<div className="rounded-xl border border-border bg-surface-secondary/50 px-3 py-2.5">
+					<div className="rounded-xl bg-surface-secondary/50 px-3 py-2.5">
 						<p className="text-[11px] text-muted">区间新增 / 退回</p>
 						<p className="mt-0.5 text-lg font-semibold text-foreground tabular-nums">
 							+{periodSummary.created_count}
@@ -484,7 +484,7 @@ export function DailyProgressSection({
 				) : (
 					<>
 						{/* Recharts 交互式图表区 */}
-						<div className="rounded-xl border border-border bg-surface-secondary/35 p-3.5">
+						<div className="rounded-xl bg-surface-secondary/35 p-3.5">
 							<DailyProgressCharts
 								overall={overall}
 								days={days}
@@ -543,7 +543,7 @@ export function DailyProgressSection({
 														占总进度
 													</strong>{" "}
 													= 个人完全整改 ÷ 全部总题数（全员合计 ={" "}
-													<span className="font-semibold text-emerald-700 tabular-nums">
+													<span className="font-semibold text-st-ok-fg tabular-nums">
 														{formatPercent(overallRatePct)}
 													</span>
 													）；点击表头可排序
@@ -562,7 +562,7 @@ export function DailyProgressSection({
 												</SearchField>
 											</div>
 
-											<div className="max-h-96 overflow-auto rounded-xl border border-border">
+											<div className="max-h-96 overflow-auto rounded-xl">
 												<table className="w-full min-w-[820px] border-collapse text-left text-xs">
 													<thead className="sticky top-0 z-10 bg-surface-secondary text-[11px] font-medium text-muted">
 														<tr className="border-b border-border">
@@ -709,7 +709,7 @@ export function DailyProgressSection({
 																	<td className="px-2.5 py-2 text-right text-foreground">
 																		{row.progress.total}
 																	</td>
-																	<td className="px-2.5 py-2 text-right font-medium text-emerald-600">
+																	<td className="px-2.5 py-2 text-right font-medium text-st-ok-fg">
 																		{row.progress.rectified}
 																	</td>
 																	<td className="px-2.5 py-2 text-right text-accent">
@@ -766,7 +766,7 @@ export function DailyProgressSection({
 																			row.task_share_pct,
 																		)}
 																	</td>
-																	<td className="px-2.5 py-2 text-right font-semibold text-emerald-700">
+																	<td className="px-2.5 py-2 text-right font-semibold text-st-ok-fg">
 																		{formatPercent(
 																			row.overall_contribution_pct,
 																		)}
@@ -776,7 +776,7 @@ export function DailyProgressSection({
 																			row.completed_share_pct,
 																		)}
 																	</td>
-																	<td className="px-2.5 py-2 text-right text-emerald-600">
+																	<td className="px-2.5 py-2 text-right text-st-ok-fg">
 																		{row.period_rectified
 																			? `+${row.period_rectified}`
 																			: "—"}
@@ -803,7 +803,7 @@ export function DailyProgressSection({
 															<td className="px-2.5 py-2 text-right">
 																{overall.total}
 															</td>
-															<td className="px-2.5 py-2 text-right text-emerald-600">
+															<td className="px-2.5 py-2 text-right text-st-ok-fg">
 																{overall.rectified}
 															</td>
 															<td className="px-2.5 py-2 text-right text-accent">
@@ -823,7 +823,7 @@ export function DailyProgressSection({
 															<td className="px-2.5 py-2 text-right">
 																{overall.total > 0 ? "100%" : "0%"}
 															</td>
-															<td className="px-2.5 py-2 text-right text-emerald-700">
+															<td className="px-2.5 py-2 text-right text-st-ok-fg">
 																{formatPercent(overallRatePct)}
 															</td>
 															<td className="px-2.5 py-2 text-right">
@@ -831,7 +831,7 @@ export function DailyProgressSection({
 																	? "100%"
 																	: "0%"}
 															</td>
-															<td className="px-2.5 py-2 text-right text-emerald-600">
+															<td className="px-2.5 py-2 text-right text-st-ok-fg">
 																{periodSummary.rectified_count > 0
 																	? `+${periodSummary.rectified_count}`
 																	: "—"}
@@ -865,7 +865,7 @@ export function DailyProgressSection({
 											</button>
 										</div>
 									)}
-									<div className="max-h-80 overflow-auto rounded-xl border border-border">
+									<div className="max-h-80 overflow-auto rounded-xl">
 										<table className="w-full min-w-[680px] border-collapse text-left text-xs">
 											<thead className="sticky top-0 bg-surface-secondary text-[11px] font-medium text-muted">
 												<tr className="border-b border-border">
@@ -918,10 +918,10 @@ export function DailyProgressSection({
 															<td className="px-3 py-2 text-right font-medium text-accent">
 																{row.partial_count || "—"}
 															</td>
-															<td className="px-3 py-2 text-right font-medium text-emerald-600">
+															<td className="px-3 py-2 text-right font-medium text-st-ok-fg">
 																{row.rectified_count || "—"}
 															</td>
-															<td className="px-3 py-2 text-right text-teal-700">
+															<td className="px-3 py-2 text-right text-clay-strong">
 																{row.net_rectified_count || "—"}
 															</td>
 															<td className="px-3 py-2 text-right text-danger">
@@ -977,13 +977,11 @@ export function DailyProgressSection({
 										<>
 											<p className="text-[11px] text-muted">
 												单元格数字为当日
-												<strong className="text-emerald-700">
-													完全整改
-												</strong>
+												<strong className="text-st-ok-fg">完全整改</strong>
 												题数（蓝色小标为当日部分整改），与导出 Excel
 												的「责任人×日期矩阵」工作表一致。
 											</p>
-											<div className="max-h-96 overflow-auto rounded-xl border border-border">
+											<div className="max-h-96 overflow-auto rounded-xl">
 												<table className="w-full border-collapse text-left text-xs tabular-nums">
 													<thead className="sticky top-0 z-10 bg-surface-secondary text-[11px] font-medium text-muted">
 														<tr className="border-b border-border">
@@ -1051,14 +1049,14 @@ export function DailyProgressSection({
 																			cell?.part ?? 0;
 																		const tone =
 																			rect >= 5
-																				? "bg-emerald-600 text-white"
+																				? "bg-st-ok text-white"
 																				: rect >= 3
-																					? "bg-emerald-500/85 text-white"
+																					? "bg-st-ok text-white"
 																					: rect >= 1
-																						? "bg-emerald-100 text-emerald-800"
+																						? "bg-st-ok-soft text-st-ok-fg"
 																						: part > 0
-																							? "bg-blue-50 text-blue-700"
-																							: "text-zinc-300";
+																							? "bg-st-part-soft text-st-part-fg"
+																							: "text-muted";
 																		return (
 																			<td
 																				key={d}
@@ -1088,21 +1086,21 @@ export function DailyProgressSection({
 																							)}
 																					</span>
 																				) : (
-																					<span className="text-[11px] text-zinc-300">
+																					<span className="text-[11px] text-muted">
 																						·
 																					</span>
 																				)}
 																			</td>
 																		);
 																	})}
-																	<td className="border-l border-border px-2.5 py-2 text-right font-medium text-emerald-600">
+																	<td className="border-l border-border px-2.5 py-2 text-right font-medium text-st-ok-fg">
 																		{s.period_rectified || "—"}
 																	</td>
 																	<td className="px-2.5 py-2 text-right text-foreground">
 																		{s.progress.rectified}/
 																		{s.progress.total}
 																	</td>
-																	<td className="px-3 py-2 text-right font-semibold text-emerald-700">
+																	<td className="px-3 py-2 text-right font-semibold text-st-ok-fg">
 																		{formatPercent(
 																			s.overall_contribution_pct,
 																		)}
@@ -1122,19 +1120,19 @@ export function DailyProgressSection({
 																return (
 																	<td
 																		key={d}
-																		className="px-2 py-2 text-center text-[11px] text-emerald-700"
+																		className="px-2 py-2 text-center text-[11px] text-st-ok-fg"
 																	>
 																		{ct?.rect || "—"}
 																	</td>
 																);
 															})}
-															<td className="border-l border-border px-2.5 py-2 text-right text-emerald-700">
+															<td className="border-l border-border px-2.5 py-2 text-right text-st-ok-fg">
 																{periodSummary.rectified_count}
 															</td>
 															<td className="px-2.5 py-2 text-right">
 																{overall.rectified}/{overall.total}
 															</td>
-															<td className="px-3 py-2 text-right text-emerald-700">
+															<td className="px-3 py-2 text-right text-st-ok-fg">
 																{formatPercent(overallRatePct)}
 															</td>
 														</tr>
@@ -1152,7 +1150,7 @@ export function DailyProgressSection({
 												该日期区间内暂无表单动态记录
 											</p>
 										) : (
-											<div className="max-h-80 overflow-auto rounded-xl border border-border">
+											<div className="max-h-80 overflow-auto rounded-xl">
 												<table className="w-full min-w-[540px] border-collapse text-left text-xs">
 													<thead className="sticky top-0 bg-surface-secondary text-[11px] font-medium text-muted">
 														<tr className="border-b border-border">
@@ -1190,7 +1188,7 @@ export function DailyProgressSection({
 																<td className="px-3 py-2 text-right font-medium text-accent">
 																	{row.partial_count || "—"}
 																</td>
-																<td className="px-3 py-2 text-right font-medium text-emerald-600">
+																<td className="px-3 py-2 text-right font-medium text-st-ok-fg">
 																	{row.rectified_count || "—"}
 																</td>
 																<td className="px-3.5 py-2 text-right text-danger">
@@ -1227,7 +1225,7 @@ export function DailyProgressSection({
 													</SearchField.Group>
 												</SearchField>
 											</div>
-											<div className="max-h-80 overflow-auto rounded-xl border border-border">
+											<div className="max-h-80 overflow-auto rounded-xl">
 												<table className="w-full min-w-[540px] border-collapse text-left text-xs">
 													<thead className="sticky top-0 bg-surface-secondary text-[11px] font-medium text-muted">
 														<tr className="border-b border-border">
@@ -1274,7 +1272,7 @@ export function DailyProgressSection({
 																<td className="px-3 py-2 text-right font-medium text-accent">
 																	{row.partial_count || "—"}
 																</td>
-																<td className="px-3 py-2 text-right font-medium text-emerald-600">
+																<td className="px-3 py-2 text-right font-medium text-st-ok-fg">
 																	{row.rectified_count || "—"}
 																</td>
 																<td className="px-3.5 py-2 text-right text-danger">

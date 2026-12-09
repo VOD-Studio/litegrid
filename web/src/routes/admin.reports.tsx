@@ -8,12 +8,13 @@ import {
 	useGlobalExports,
 } from "@features/admin-forms/api/forms-api";
 import { DailyProgressSection } from "@features/admin-forms/ui/DailyProgressSection";
-import { Button, Card, Checkbox, Chip, Label, ProgressBar, Spinner } from "@heroui/react";
+import { Button, Card, Checkbox, Chip, Label, Spinner } from "@heroui/react";
 import { cn } from "@shared/lib/cn";
 import { formatBytes, formatDateTime, offsetLocalISODate } from "@shared/lib/date";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Download, FolderArchive } from "lucide-react";
+import { Check, ChevronDown, Download, FolderArchive } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Button as AriaButton, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import { toast } from "sonner";
 
 interface ReportsSearch {
@@ -138,121 +139,118 @@ function AdminReportsPage() {
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
-			<header className="shrink-0 border-b border-border px-5 pt-6 pb-4 md:px-8">
-				<div className="space-y-1">
-					<h1 className="text-xl font-semibold tracking-tight text-foreground">
-						每日进度与导出
-					</h1>
-					<p className="text-xs text-muted">
-						跨表单统计每天新增与完成进度，一键下载每日工作进度表（.xlsx）或打包导出全部表单数据与高清照片（.zip）。
-					</p>
-				</div>
-
-				{/* 表单范围筛选 */}
-				{allForms.length > 0 && (
-					<div className="mt-4 flex flex-wrap items-center gap-1.5">
-						<span className="mr-1 text-xs font-medium text-muted">统计范围：</span>
-						<button
-							type="button"
-							onClick={() => setSelectedFormIds([])}
-							className={cn(
-								"rounded-full border px-3 py-1 text-xs font-medium transition",
-								selectedFormIds.length === 0
-									? "border-zinc-900 bg-zinc-900 text-white"
-									: "border-border bg-white text-zinc-600 hover:bg-surface-secondary",
-							)}
-						>
-							全部表单（{allForms.length}）
-						</button>
-						{allForms.map((f) => {
-							const active = selectedFormIds.includes(f.id);
-							return (
-								<button
-									key={f.id}
-									type="button"
-									onClick={() => toggleFormId(f.id)}
-									className={cn(
-										"inline-flex max-w-[220px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition",
-										active
-											? "border-accent bg-accent/10 font-medium text-accent"
-											: "border-border bg-white text-zinc-600 hover:bg-surface-secondary",
-									)}
-								>
-									<span className="truncate">{f.title}</span>
-									<FormStatusBadge status={f.status} className="scale-90" />
-								</button>
-							);
-						})}
+			<header className="shrink-0 px-5 pt-7 pb-2 md:px-10">
+				<div className="flex flex-wrap items-end justify-between gap-4">
+					<div>
+						<h1 className="font-serif text-[30px] leading-tight font-medium">
+							每日进度与导出
+						</h1>
+						<p className="mt-2 text-muted">
+							区间内按问题去重统计，同一个问题多次提交只算一次
+						</p>
 					</div>
-				)}
+					{allForms.length > 0 && (
+						<DialogTrigger>
+							<AriaButton className="inline-flex h-9 w-[150px] items-center justify-between gap-2 rounded-[10px] bg-ivory-2 px-3 font-medium text-ink-2 outline-none hover:bg-oat">
+								<span className="truncate">
+									{selectedFormIds.length
+										? `${selectedFormIds.length} 个表单`
+										: "全部表单"}
+								</span>
+								<ChevronDown className="size-3.5 shrink-0" />
+							</AriaButton>
+							<Popover
+								placement="bottom end"
+								offset={6}
+								className="lg-popover w-[320px]"
+							>
+								<Dialog aria-label="统计哪些表单" className="outline-none">
+									<div className="flex items-center justify-between px-2.5 py-1.5 text-[12.5px] text-muted">
+										统计哪些表单
+										<button
+											type="button"
+											onClick={() => setSelectedFormIds([])}
+											className="font-medium text-clay-strong"
+										>
+											全部
+										</button>
+									</div>
+									<div className="max-h-[320px] overflow-y-auto">
+										{allForms.map((f) => {
+											const on = selectedFormIds.includes(f.id);
+											return (
+												<button
+													key={f.id}
+													type="button"
+													role="checkbox"
+													aria-checked={on}
+													onClick={() => toggleFormId(f.id)}
+													className="flex h-10 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-ink-2 hover:bg-ivory-2"
+												>
+													<span
+														className={cn(
+															"flex size-[18px] shrink-0 items-center justify-center rounded-md text-white",
+															on
+																? "bg-clay-strong"
+																: "shadow-[inset_0_0_0_1.5px_#c2c0b6]",
+														)}
+													>
+														{on && (
+															<Check
+																className="size-3"
+																strokeWidth={3.5}
+															/>
+														)}
+													</span>
+													<span className="min-w-0 flex-1 truncate">
+														{f.title}
+													</span>
+													<FormStatusBadge status={f.status} />
+												</button>
+											);
+										})}
+									</div>
+								</Dialog>
+							</Popover>
+						</DialogTrigger>
+					)}
+				</div>
 			</header>
 
-			<div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 md:px-8">
-				{/* 当前总体进度 KPI */}
-				<div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-					<Card variant="secondary" className="p-4">
-						<p className="text-xs text-muted">问题总数</p>
-						<p className="mt-1 text-2xl font-semibold text-foreground tabular-nums">
-							{overall?.total ?? 0}
-						</p>
-						<p className="mt-1 text-[11px] text-muted">
-							{selectedFormIds.length > 0
-								? `已选 ${selectedFormIds.length} 个表单`
-								: `覆盖 ${allForms.length} 个表单`}
-						</p>
-					</Card>
-
-					<Card variant="secondary" className="p-4">
-						<p className="text-xs text-muted">完全整改 / 完成率</p>
-						<div className="mt-1 flex items-baseline gap-2">
-							<span className="text-2xl font-semibold text-emerald-600 tabular-nums">
-								{overall?.rectified ?? 0}
-							</span>
-							<span className="text-xs font-medium text-muted tabular-nums">
-								{overall?.completion_rate ?? 0}%
-							</span>
+			<div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 pt-4 pb-12 md:px-10">
+				{/* 当前整体状态：排版而非卡片，固定列宽避免数字位数变化时抖动 */}
+				<div className="flex flex-wrap items-end gap-x-11 gap-y-5">
+					{(
+						[
+							["问题总数", overall?.total ?? 0, undefined],
+							["完全整改", overall?.rectified ?? 0, "var(--st-ok-fg)"],
+							["部分整改", overall?.partial ?? 0, "var(--st-part-fg)"],
+							["待整改", overall?.pending ?? 0, undefined],
+							[
+								"已驳回",
+								overall?.rejected ?? 0,
+								(overall?.rejected ?? 0) > 0 ? "var(--st-rej-fg)" : undefined,
+							],
+							["待认领", unassignedCount, undefined],
+						] as const
+					).map(([label, value, color]) => (
+						<div key={label} className="w-[92px]">
+							<div className="text-[13px] text-muted">{label}</div>
+							<div
+								className="num mt-1 text-[36px] leading-none font-medium"
+								style={{ color }}
+							>
+								{value}
+							</div>
 						</div>
-						<ProgressBar
-							aria-label="总体完成率"
-							value={overall?.completion_rate ?? 0}
-							size="sm"
-							color={overall?.completion_rate === 100 ? "success" : "accent"}
-							className="mt-2"
-						>
-							<ProgressBar.Track>
-								<ProgressBar.Fill />
-							</ProgressBar.Track>
-						</ProgressBar>
-					</Card>
-
-					<Card variant="secondary" className="p-4">
-						<p className="text-xs text-muted">部分整改</p>
-						<p className="mt-1 text-2xl font-semibold text-accent tabular-nums">
-							{overall?.partial ?? 0}
-						</p>
-						<p className="mt-1 text-[11px] text-muted">不计入完成率分子</p>
-					</Card>
-
-					<Card variant="secondary" className="p-4">
-						<p className="text-xs text-muted">待整改 / 已驳回</p>
-						<p className="mt-1 text-2xl font-semibold text-foreground tabular-nums">
-							{overall?.pending ?? 0}
-							{(overall?.rejected ?? 0) > 0 && (
-								<span className="ml-1.5 text-sm font-medium text-danger">
-									· 驳回 {overall?.rejected}
-								</span>
-							)}
-						</p>
-						<p className="mt-1 text-[11px] text-muted">尚未完成闭环</p>
-					</Card>
-
-					<Card variant="secondary" className="col-span-2 p-4 lg:col-span-1">
-						<p className="text-xs text-muted">暂未指派（待认领）</p>
-						<p className="mt-1 text-2xl font-semibold text-warning tabular-nums">
-							{unassignedCount}
-						</p>
-						<p className="mt-1 text-[11px] text-muted">可在分享页或后台认领指派</p>
-					</Card>
+					))}
+					<div className="ml-auto text-right">
+						<div className="text-[13px] text-muted">当前整体完成</div>
+						<div className="num mt-1 text-[36px] leading-none font-medium text-clay-strong">
+							{overall?.completion_rate ?? 0}
+							<span className="text-xl">%</span>
+						</div>
+					</div>
 				</div>
 
 				{/* 每日完成进度趋势 + 明细 + Excel 导出 */}
@@ -308,7 +306,7 @@ function AdminReportsPage() {
 							</Button>
 						</div>
 
-						<div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-surface-secondary/50 px-3.5 py-2.5">
+						<div className="flex flex-wrap items-center gap-4 rounded-xl bg-surface-secondary/50 px-3.5 py-2.5">
 							<span className="text-xs font-medium text-muted">包含问题状态：</span>
 							<Checkbox isSelected={includeRectified} onChange={setIncludeRectified}>
 								<Checkbox.Content className="flex items-center gap-1.5">
@@ -360,7 +358,7 @@ function AdminReportsPage() {
 									暂无全量导出记录，点击右上角按钮即可打包生成
 								</div>
 							) : (
-								<div className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+								<div className="divide-y divide-border overflow-hidden rounded-xl">
 									{exportJobs.slice(0, 10).map((job) => (
 										<div
 											key={job.id}

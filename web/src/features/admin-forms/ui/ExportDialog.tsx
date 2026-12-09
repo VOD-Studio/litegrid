@@ -200,9 +200,9 @@ export function ExportDialog({
 				<div className="flex w-full flex-wrap items-center justify-between gap-2">
 					<a
 						href={dailyXlsxUrl}
-						className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
+						className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-foreground transition hover:bg-surface-secondary"
 					>
-						<FileSpreadsheet className="size-3.5 text-emerald-600" />
+						<FileSpreadsheet className="size-3.5 text-st-ok-fg" />
 						仅导出进度报表 (.xlsx)
 					</a>
 					<div className="flex items-center gap-2">
