@@ -108,7 +108,7 @@ make ci
 版本号由 release-please 维护，不再手动打 tag：
 
 1. 功能 PR 合入 `main` 后，`release-please.yml` 自动创建或更新「发版 PR」（`chore(main): release x.y.z`），内容是 `.release-please-manifest.json` 版本号与 `CHANGELOG.md`。`feat` 升次版本，`fix` / `perf` / `refactor` 升修订版本；纯 `docs` / `ci` / `chore` 不触发发版。
-2. 发版 PR 由 `GITHUB_TOKEN` 创建时不会自动触发 `pull_request` 事件，工作流会对其分支显式 dispatch 一次 `ci.yml`，让 `Backend (Go)`、`Frontend (React)`、`CI Gate` 三项必检挂到发版 PR 上。若配置了 `RELEASE_PLEASE_TOKEN`（PAT）则优先使用它。
+2. 发版 PR 由 `GITHUB_TOKEN`（`github-actions[bot]`）创建时，`pull_request` 触发的 CI 会停在 `action_required` 等待批准；工作流额外 dispatch 的 `ci.yml` 只能提前验证，其检查不关联 PR，不满足 `Protect main` 的必检。合并前需批准那次 CI：Actions 页面点 **Approve and run**，或 `gh api -X POST repos/VOD-Studio/litegrid/actions/runs/<run_id>/approve`，通过后 PR 变为可合并。配置 `RELEASE_PLEASE_TOKEN`（PAT 或 GitHub App token）后由该身份创建 PR，可免去这一步。
 3. 合并发版 PR 后，`main` 上的 CI 全量验收成功，`release-tag.yml` 在该提交创建 `v<版本>` tag，并以 `--ref v<版本>` dispatch `release.yml`。
 4. `release.yml` 校验 tag 提交已合入 `main` 且存在完整成功 CI 证据，**不重新构建**，用 `docker buildx imagetools create` 为原 digest 追加 `:v<版本>`（正式版另加 `:v<主>.<次>`），并以 `CHANGELOG.md` 中本版说明创建带 `release-manifest-v<版本>.json` 附件的 GitHub Release。
 
