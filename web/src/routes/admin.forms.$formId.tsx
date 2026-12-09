@@ -40,6 +40,7 @@ import { LIST_HIGHLIGHT_ITEM, useListHighlight } from "@shared/ui/ListHighlight"
 import { LoadingRegion, PageSkeleton, SkeletonRows } from "@shared/ui/Loading";
 import { preloadImages } from "@shared/ui/ProgressiveImage";
 import { ProgressRing } from "@shared/ui/ProgressRing";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Segmented } from "@shared/ui/Segmented";
 import { Sheet } from "@shared/ui/Sheet";
 import { SwitchRow } from "@shared/ui/SwitchRow";
@@ -277,7 +278,11 @@ function AdminFormWorkspacePage() {
 				/>
 			)}
 			{tab === "progress" && (
-				<div className="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-12 md:px-9">
+				<ScrollArea
+					className="flex-1"
+					viewportClassName="px-5 pt-2 pb-12 md:px-9"
+					aria-label="每日进度"
+				>
 					<FormDailyProgress
 						formId={formId}
 						from={dailyFrom}
@@ -290,7 +295,7 @@ function AdminFormWorkspacePage() {
 							switchTab("submissions", { assigneeId: aid ?? "unassigned" })
 						}
 					/>
-				</div>
+				</ScrollArea>
 			)}
 			{tab === "activity" && (
 				<ActivityTab
@@ -542,17 +547,21 @@ function IssuesTab({
 
 	return (
 		<div className="relative min-h-0 flex-1">
-			<div
-				ref={listRef}
-				className="lg-hl absolute inset-0 overflow-y-auto pb-20 pl-3 transition-[padding] duration-500 md:pl-6"
-				style={
-					{
-						paddingRight: peek ? 574 : 24,
-						transitionTimingFunction: "cubic-bezier(0.2,1,0.25,1)",
+			<ScrollArea
+				className="absolute inset-0 transition-[right] duration-500"
+				style={{
+					right: peek ? 550 : 0,
+					transitionTimingFunction: "cubic-bezier(0.2,1,0.25,1)",
+				}}
+				viewportRef={listRef}
+				viewportProps={{
+					className: "lg-hl pt-0 pr-6 pb-20 pl-3 md:pl-6",
+					style: {
 						"--hl-color": "var(--color-paper)",
 						"--hl-radius": "11px",
-					} as React.CSSProperties
-				}
+					} as React.CSSProperties,
+				}}
+				aria-label="问题列表"
 			>
 				<div className="flex flex-wrap items-center gap-2 px-3 pt-1 pb-2">
 					<label className="flex h-9 w-[220px] items-center gap-2 rounded-[10px] bg-paper-2 px-3 text-muted focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)]">
@@ -634,7 +643,7 @@ function IssuesTab({
 						</section>
 					);
 				})}
-			</div>
+			</ScrollArea>
 
 			<div
 				className={cn(
@@ -790,7 +799,11 @@ function AssigneesTab({
 	};
 
 	return (
-		<div className="min-h-0 flex-1 overflow-y-auto px-3 pb-16 md:px-6">
+		<ScrollArea
+			className="flex-1"
+			viewportClassName="px-3 pt-0 pb-16 md:px-6"
+			aria-label="责任人列表"
+		>
 			<div className="flex flex-wrap items-center justify-between gap-3 px-3 pb-2">
 				<div className="flex items-center gap-1 text-muted">
 					<span className="num">{assignees.length}</span> 位责任人
@@ -951,7 +964,7 @@ function AssigneesTab({
 					</button>
 				</div>
 			</Sheet>
-		</div>
+		</ScrollArea>
 	);
 }
 
@@ -973,7 +986,11 @@ function ActivityTab({
 	onOpen: (issueId: string) => void;
 }) {
 	return (
-		<div className="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-16 md:px-9">
+		<ScrollArea
+			className="flex-1"
+			viewportClassName="px-5 pt-2 pb-16 md:px-9"
+			aria-label="动态记录"
+		>
 			{events.length === 0 ? (
 				<div className="max-w-[660px] py-16 text-center text-sm text-muted">
 					还没有整改动态，责任人提交后会按时间显示在这里
@@ -1009,7 +1026,7 @@ function ActivityTab({
 					))}
 				</ul>
 			)}
-		</div>
+		</ScrollArea>
 	);
 }
 
@@ -1110,7 +1127,11 @@ function SettingsTab({ form }: { form: FormDTO }) {
 		"mt-2 block w-full rounded-[10px] bg-paper-2 px-3 outline-none transition focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]";
 
 	return (
-		<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-16 md:px-9">
+		<ScrollArea
+			className="flex-1"
+			viewportClassName="px-5 pt-0 pb-16 md:px-9"
+			aria-label="表单设置"
+		>
 			<div className="flex max-w-[620px] flex-col gap-6 pt-3">
 				<label className="block font-medium">
 					表单名称
@@ -1208,6 +1229,6 @@ function SettingsTab({ form }: { form: FormDTO }) {
 					</button>
 				</div>
 			</Sheet>
-		</div>
+		</ScrollArea>
 	);
 }

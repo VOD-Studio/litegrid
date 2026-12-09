@@ -1,6 +1,7 @@
 import type { FormSummaryDTO } from "@entities/form/model/types";
 import { Button, FieldError, Label, Tabs, TextArea, TextField } from "@heroui/react";
 import { DialogShell } from "@shared/ui/DialogShell";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { useForm } from "@tanstack/react-form";
 import { Check, Copy, Users } from "lucide-react";
 import { useState } from "react";
@@ -160,7 +161,11 @@ export function AssigneeManagerDialog({ open, onClose, formId }: AssigneeManager
 							暂无其他历史表单可复制
 						</p>
 					) : (
-						<div className="max-h-64 space-y-2 overflow-y-auto">
+						<ScrollArea
+							className="max-h-64"
+							viewportClassName="space-y-2"
+							aria-label="历史表单列表"
+						>
 							{otherForms.map((f) => {
 								const active = sourceFormId === f.id;
 								return (
@@ -188,7 +193,7 @@ export function AssigneeManagerDialog({ open, onClose, formId }: AssigneeManager
 									</button>
 								);
 							})}
-						</div>
+						</ScrollArea>
 					)}
 				</Tabs.Panel>
 			</Tabs>

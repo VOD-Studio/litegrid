@@ -15,6 +15,7 @@ import { cn } from "@shared/lib/cn";
 import { formatRelativeTime } from "@shared/lib/date";
 import { LoadingRegion, SkeletonRows } from "@shared/ui/Loading";
 import { ProgressRing } from "@shared/ui/ProgressRing";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Segmented } from "@shared/ui/Segmented";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -318,7 +319,11 @@ function AdminFormsListPage() {
 				</div>
 			</header>
 
-			<div className="min-h-0 flex-1 overflow-y-auto px-3 pb-28 md:px-7">
+			<ScrollArea
+				className="flex-1"
+				viewportClassName="px-3 pt-0 pb-28 md:px-7"
+				aria-label="整改表单列表"
+			>
 				{isLoading && (
 					<LoadingRegion label="正在加载表单" className="pt-2">
 						<SkeletonRows count={6} avatar rowClassName="h-14" />
@@ -405,7 +410,7 @@ function AdminFormsListPage() {
 						</section>
 					);
 				})}
-			</div>
+			</ScrollArea>
 
 			{/* 批量操作条 */}
 			<div

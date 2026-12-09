@@ -1,6 +1,7 @@
 import type { FormSummaryDTO } from "@entities/form/model/types";
 import { cn } from "@shared/lib/cn";
 import { ProgressRing } from "@shared/ui/ProgressRing";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { useNavigate } from "@tanstack/react-router";
 import { BarChart3, Inbox, Plus, Search, ShieldCheck } from "lucide-react";
 import {
@@ -186,58 +187,62 @@ export function CommandPaletteProvider({
 							/>
 						</div>
 						<div className="mx-4 h-px bg-mist" />
-						<div
-							ref={listRef}
-							className="max-h-[380px] overflow-y-auto px-2 pt-1.5 pb-2.5"
-							role="listbox"
-							aria-label="结果"
+						<ScrollArea
+							className="max-h-[380px]"
+							viewportRef={listRef}
+							viewportClassName="px-2 pt-1.5 pb-2.5"
+							aria-label="搜索结果"
 						>
-							{items.length === 0 && (
-								<div className="py-9 text-center text-muted">没有找到「{q}」</div>
-							)}
-							{items.map((it, i) => {
-								const header = it.group !== lastGroup ? it.group : null;
-								lastGroup = it.group;
-								return (
-									<div key={it.key}>
-										{header && (
-											<div className="px-3 pt-2.5 pb-1 text-xs text-muted">
-												{header}
-											</div>
-										)}
-										<button
-											type="button"
-											role="option"
-											aria-selected={i === active}
-											data-index={i}
-											onMouseMove={() => setActive(i)}
-											onClick={it.run}
-											className={cn(
-												"flex h-[42px] w-full items-center gap-3 rounded-[10px] px-3 text-left text-ink-2 transition-colors",
-												i === active && "bg-paper-2 text-foreground",
+							<div role="listbox" aria-label="结果">
+								{items.length === 0 && (
+									<div className="py-9 text-center text-muted">
+										没有找到「{q}」
+									</div>
+								)}
+								{items.map((it, i) => {
+									const header = it.group !== lastGroup ? it.group : null;
+									lastGroup = it.group;
+									return (
+										<div key={it.key}>
+											{header && (
+												<div className="px-3 pt-2.5 pb-1 text-xs text-muted">
+													{header}
+												</div>
 											)}
-										>
-											<span
+											<button
+												type="button"
+												role="option"
+												aria-selected={i === active}
+												data-index={i}
+												onMouseMove={() => setActive(i)}
+												onClick={it.run}
 												className={cn(
-													"flex size-[26px] shrink-0 items-center justify-center rounded-[7px] bg-paper-2 text-muted",
-													i === active && "bg-white",
+													"flex h-[42px] w-full items-center gap-3 rounded-[10px] px-3 text-left text-ink-2 transition-colors",
+													i === active && "bg-paper-2 text-foreground",
 												)}
 											>
-												{it.icon}
-											</span>
-											<span className="min-w-0 flex-1 truncate">
-												{it.label}
-											</span>
-											{it.hint && (
-												<span className="text-[12.5px] text-muted">
-													{it.hint}
+												<span
+													className={cn(
+														"flex size-[26px] shrink-0 items-center justify-center rounded-[7px] bg-paper-2 text-muted",
+														i === active && "bg-white",
+													)}
+												>
+													{it.icon}
 												</span>
-											)}
-										</button>
-									</div>
-								);
-							})}
-						</div>
+												<span className="min-w-0 flex-1 truncate">
+													{it.label}
+												</span>
+												{it.hint && (
+													<span className="text-[12.5px] text-muted">
+														{it.hint}
+													</span>
+												)}
+											</button>
+										</div>
+									);
+								})}
+							</div>
+						</ScrollArea>
 						<div className="flex gap-4 bg-paper px-4 py-2.5 text-xs text-muted">
 							<span>↑↓ 选择</span>
 							<span>↵ 打开</span>

@@ -6,6 +6,7 @@ import { IssuePhotos } from "@entities/form/ui/IssuePhotos";
 import { composeRejectReason, RejectComposer } from "@entities/form/ui/RejectComposer";
 import { IssueStatusBadge } from "@entities/form/ui/StatusBadge";
 import { formatDateTime, formatRelativeTime } from "@shared/lib/date";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import {
 	ArrowRight,
 	Check,
@@ -187,7 +188,7 @@ export function IssuePeek({
 				</button>
 			</div>
 
-			<div className="min-h-0 flex-1 overflow-y-auto">
+			<ScrollArea className="flex-1" viewportClassName="p-0" aria-label="问题详情内容">
 				{/* 换问题时原地替换内容：不重播进场动画，照片先显示缩略图再换原图 */}
 				<div className="px-6 pt-0.5 pb-6">
 					<h2 className="font-display text-[21px] leading-[1.45] font-semibold">
@@ -279,7 +280,7 @@ export function IssuePeek({
 						</div>
 					)}
 				</div>
-			</div>
+			</ScrollArea>
 
 			<div className="shrink-0 bg-white px-[18px] pt-3.5 pb-4">
 				{submitted && (

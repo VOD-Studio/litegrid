@@ -2,6 +2,7 @@ import type { AssigneeProgressDTO, IssueDTO, IssueStatus } from "@entities/form/
 import { Button, Card, Checkbox, Chip, Label, Spinner, Tabs } from "@heroui/react";
 import { formatBytes, formatRelativeTime } from "@shared/lib/date";
 import { DialogShell } from "@shared/ui/DialogShell";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Download, FileSpreadsheet, FolderArchive } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -270,36 +271,45 @@ export function ExportDialog({
 								</div>
 							)}
 							<Card variant="secondary">
-								<Card.Content className="max-h-36 overflow-y-auto p-2.5">
-									{assignees.length === 0 ? (
-										<p className="py-3 text-center text-xs text-muted">
-											暂无责任人
-										</p>
-									) : (
-										<div className="grid grid-cols-2 gap-2">
-											{assignees.map((ap) => (
-												<Checkbox
-													key={ap.assignee.id}
-													isSelected={selectedIds.includes(
-														ap.assignee.id,
-													)}
-													onChange={() => toggleAssignee(ap.assignee.id)}
-												>
-													<Checkbox.Content className="flex items-center gap-2">
-														<Checkbox.Control>
-															<Checkbox.Indicator />
-														</Checkbox.Control>
-														<Label className="truncate text-xs font-normal">
-															{ap.assignee.name}
-															{ap.assignee.label
-																? ` · ${ap.assignee.label}`
-																: ""}
-														</Label>
-													</Checkbox.Content>
-												</Checkbox>
-											))}
-										</div>
-									)}
+								<Card.Content className="p-0">
+									<ScrollArea
+										className="max-h-36"
+										fadeColor="var(--surface-secondary)"
+										viewportClassName="p-2.5"
+										aria-label="责任人列表"
+									>
+										{assignees.length === 0 ? (
+											<p className="py-3 text-center text-xs text-muted">
+												暂无责任人
+											</p>
+										) : (
+											<div className="grid grid-cols-2 gap-2">
+												{assignees.map((ap) => (
+													<Checkbox
+														key={ap.assignee.id}
+														isSelected={selectedIds.includes(
+															ap.assignee.id,
+														)}
+														onChange={() =>
+															toggleAssignee(ap.assignee.id)
+														}
+													>
+														<Checkbox.Content className="flex items-center gap-2">
+															<Checkbox.Control>
+																<Checkbox.Indicator />
+															</Checkbox.Control>
+															<Label className="truncate text-xs font-normal">
+																{ap.assignee.name}
+																{ap.assignee.label
+																	? ` · ${ap.assignee.label}`
+																	: ""}
+															</Label>
+														</Checkbox.Content>
+													</Checkbox>
+												))}
+											</div>
+										)}
+									</ScrollArea>
 								</Card.Content>
 							</Card>
 							{unassignedCount > 0 && (
@@ -377,8 +387,14 @@ export function ExportDialog({
 					</div>
 					<Card variant="secondary">
 						<Card.Content className="p-3">
-							<pre className="overflow-x-auto font-mono text-[11px] leading-relaxed text-foreground">
-								{`${safeZipName}
+							<ScrollArea
+								orientation="horizontal"
+								fadeColor="var(--surface-secondary)"
+								viewportClassName="p-0"
+								aria-label="导出包目录预览"
+							>
+								<pre className="font-mono text-[11px] leading-relaxed text-foreground">
+									{`${safeZipName}
 ├── 汇总表.xlsx
 │   ├── 按人进度汇总（含完成率/任务占比/占总进度/占已完成比/合计）
 │   ├── 问题整改明细（完整题目 + 动态展开全部原图/整改图缩略图）
@@ -394,7 +410,8 @@ export function ExportDialog({
         └── 01_完整问题标题/（原图_1..N.jpg）`
 			: ""
 	}`}
-							</pre>
+								</pre>
+							</ScrollArea>
 						</Card.Content>
 					</Card>
 				</div>
@@ -406,7 +423,11 @@ export function ExportDialog({
 							最近生成记录（保留 24 小时）
 						</p>
 						<Card className="overflow-hidden p-0">
-							<div className="max-h-40 divide-y divide-border overflow-y-auto">
+							<ScrollArea
+								className="max-h-40"
+								viewportClassName="divide-y divide-border p-0"
+								aria-label="最近生成记录"
+							>
 								{jobs.slice(0, 5).map((job) => (
 									<div
 										key={job.id}
@@ -454,7 +475,7 @@ export function ExportDialog({
 										)}
 									</div>
 								))}
-							</div>
+							</ScrollArea>
 						</Card>
 					</div>
 				)}

@@ -2,6 +2,7 @@ import { getIssueDisplayTitle, type IssueDTO } from "@entities/form/model/types"
 import { IssueStatusBadge } from "@entities/form/ui/StatusBadge";
 import { MobilePhotoUploader, type UploadedPhotoItem } from "@shared/ui/MobilePhotoUploader";
 import { PhotoCarousel } from "@shared/ui/PhotoCarousel";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Segmented } from "@shared/ui/Segmented";
 import { Sheet } from "@shared/ui/Sheet";
 import { Check, X } from "lucide-react";
@@ -122,7 +123,12 @@ export function IssueDrawer({
 				</div>
 			</div>
 
-			<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
+			<ScrollArea
+				className="flex-1"
+				fadeColor="var(--background)"
+				viewportClassName="px-5 pt-0 pb-6"
+				aria-label="问题详情"
+			>
 				{originals.length > 0 && (
 					<PhotoCarousel
 						photos={originals}
@@ -206,7 +212,7 @@ export function IssueDrawer({
 						/>
 					</>
 				)}
-			</div>
+			</ScrollArea>
 
 			{!readOnly && (
 				<div className="safe-bottom shrink-0 bg-gradient-to-t from-paper from-75% to-transparent px-5 pt-3">

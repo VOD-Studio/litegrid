@@ -310,7 +310,12 @@ export function ReviewInbox() {
 								</button>
 							</div>
 
-							<div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
+							<ScrollArea
+								className="flex-1"
+								fadeColor="var(--background)"
+								viewportClassName="px-6 pt-0 pb-4"
+								aria-label="复核详情"
+							>
 								<div className="flex items-center justify-between gap-4">
 									<h2 className="truncate font-display text-xl leading-snug font-semibold">
 										{getIssueDisplayTitle(cur)}
@@ -373,7 +378,7 @@ export function ReviewInbox() {
 										</p>
 									</div>
 								)}
-							</div>
+							</ScrollArea>
 
 							<div className="shrink-0 px-6 pt-3 pb-3.5">
 								<RejectComposer
