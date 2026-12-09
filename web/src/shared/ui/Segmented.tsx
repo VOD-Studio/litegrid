@@ -41,7 +41,10 @@ export function Segmented<T extends string>({
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 选项文本变化时需要重新测量
 	useLayoutEffect(() => {
 		const el = refs.current[value];
-		if (!el) return;
+		if (!el) {
+			setThumb(null);
+			return;
+		}
 		const measure = () => setThumb({ x: el.offsetLeft, w: el.offsetWidth });
 		measure();
 		const ro = new ResizeObserver(measure);
