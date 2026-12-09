@@ -14,6 +14,7 @@ import { cn } from "@shared/lib/cn";
 import { formatDateTime, formatRelativeTime } from "@shared/lib/date";
 import { AppSelect } from "@shared/ui/AppSelect";
 import { LIST_HIGHLIGHT_ITEM, useListHighlight } from "@shared/ui/ListHighlight";
+import { PageSkeleton } from "@shared/ui/Loading";
 import { preloadImages } from "@shared/ui/ProgressiveImage";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Segmented } from "@shared/ui/Segmented";
@@ -181,6 +182,8 @@ export function ReviewInbox() {
 		partial: inForm.filter((i) => i.status === "partial").length,
 	};
 
+	if (isLoading) return <PageSkeleton variant="split" label="正在加载待复核" />;
+
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<header className="flex shrink-0 flex-wrap items-end justify-between gap-4 px-5 pt-7 pb-4 md:px-8">
@@ -223,9 +226,7 @@ export function ReviewInbox() {
 				</div>
 			</header>
 
-			{isLoading ? (
-				<div className="px-8 py-10 text-muted">正在加载待复核…</div>
-			) : order.length === 0 ? (
+			{order.length === 0 ? (
 				<div className="flex flex-1 flex-col items-center justify-center gap-3 pb-20 text-center text-muted">
 					<span className="flex size-11 items-center justify-center rounded-full bg-st-ok-soft text-st-ok-fg">
 						<Check className="size-5" />

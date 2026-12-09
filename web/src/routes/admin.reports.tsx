@@ -11,6 +11,7 @@ import { DailyProgressSection } from "@features/admin-forms/ui/DailyProgressSect
 import { Button, Card, Checkbox, Chip, Label, Spinner } from "@heroui/react";
 import { cn } from "@shared/lib/cn";
 import { formatBytes, formatDateTime, offsetLocalISODate } from "@shared/lib/date";
+import { LoadingRegion, SkeletonRows } from "@shared/ui/Loading";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Check, ChevronDown, Download, FolderArchive } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -349,10 +350,9 @@ function AdminReportsPage() {
 						<div className="space-y-2">
 							<p className="text-xs font-medium text-muted">最近全量导出记录</p>
 							{exportsLoading ? (
-								<div className="flex items-center gap-2 py-4 text-xs text-muted">
-									<Spinner size="sm" />
-									加载导出记录…
-								</div>
+								<LoadingRegion label="正在加载导出记录">
+									<SkeletonRows count={2} rowClassName="h-12" />
+								</LoadingRegion>
 							) : exportJobs.length === 0 ? (
 								<div className="rounded-xl border border-dashed border-border py-6 text-center text-xs text-muted">
 									暂无全量导出记录，点击右上角按钮即可打包生成

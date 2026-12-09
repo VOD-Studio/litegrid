@@ -3,6 +3,8 @@ import { AdminSidebar } from "@features/admin-layout/ui/AdminSidebar";
 import { CommandPaletteProvider } from "@features/admin-layout/ui/CommandPalette";
 import { AdminHeaderActionSlotProvider } from "@features/admin-layout/ui/PageShell";
 import { authKeys, fetchMe, useLogout, useMe } from "@features/auth/api/auth-api";
+import { TopProgress } from "@shared/ui/Loading";
+import { useIsFetching } from "@tanstack/react-query";
 import {
 	createFileRoute,
 	Outlet,
@@ -37,6 +39,10 @@ function AdminLayout() {
 	const { data: admin } = useMe();
 	const { data: allForms = [] } = useAdminForms("", "");
 	const logout = useLogout();
+	// 页面级加载：首屏数据（还没有缓存的查询）或路由切换未就绪时，工作区顶部出现进度条
+	const firstLoads = useIsFetching({ predicate: (q) => q.state.data === undefined });
+	const routePending = useRouterState({ select: (s) => s.status === "pending" });
+	const busy = firstLoads > 0 || routePending;
 
 	if (!admin) return null;
 
@@ -51,7 +57,8 @@ function AdminLayout() {
 	return (
 		<CommandPaletteProvider forms={allForms} isSuperAdmin={admin.role === "super_admin"}>
 			{focusMode ? (
-				<div className="flex h-dvh min-w-0 flex-col bg-paper">
+				<div className="relative flex h-dvh min-w-0 flex-col bg-paper">
+					<TopProgress active={busy} />
 					<Outlet />
 				</div>
 			) : (
@@ -62,7 +69,8 @@ function AdminLayout() {
 						forms={allForms}
 						onLogout={() => void handleLogout()}
 					/>
-					<div className="flex min-h-0 min-w-0 flex-1 flex-col bg-white md:my-2.5 md:mr-2.5 md:overflow-hidden md:rounded-[18px] md:shadow-[var(--shadow-soft)]">
+					<div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-white md:my-2.5 md:mr-2.5 md:overflow-hidden md:rounded-[18px] md:shadow-[var(--shadow-soft)]">
+						<TopProgress active={busy} />
 						<AdminHeaderActionSlotProvider slot={null}>
 							<main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 								<Outlet />

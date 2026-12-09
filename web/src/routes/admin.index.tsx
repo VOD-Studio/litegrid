@@ -13,6 +13,7 @@ import { FormModal } from "@features/admin-forms/ui/FormModal";
 import { ShareLinkDialog } from "@features/admin-forms/ui/ShareLinkDialog";
 import { cn } from "@shared/lib/cn";
 import { formatRelativeTime } from "@shared/lib/date";
+import { LoadingRegion, SkeletonRows } from "@shared/ui/Loading";
 import { ProgressRing } from "@shared/ui/ProgressRing";
 import { Segmented } from "@shared/ui/Segmented";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -318,13 +319,11 @@ function AdminFormsListPage() {
 			</header>
 
 			<div className="min-h-0 flex-1 overflow-y-auto px-3 pb-28 md:px-7">
-				{isLoading &&
-					[0, 1, 2, 3].map((i) => (
-						<div key={i} className="flex h-14 items-center gap-3.5 px-3">
-							<span className="size-[30px] animate-pulse rounded-full bg-mist" />
-							<span className="h-3.5 w-64 animate-pulse rounded bg-mist" />
-						</div>
-					))}
+				{isLoading && (
+					<LoadingRegion label="正在加载表单" className="pt-2">
+						<SkeletonRows count={6} avatar rowClassName="h-14" />
+					</LoadingRegion>
+				)}
 
 				{!isLoading && forms.length === 0 && (
 					<div className="flex flex-col items-center px-6 py-20 text-center">

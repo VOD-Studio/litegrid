@@ -37,6 +37,7 @@ import { cn } from "@shared/lib/cn";
 import { formatRelativeTime, offsetLocalISODate } from "@shared/lib/date";
 import { AppSelect } from "@shared/ui/AppSelect";
 import { LIST_HIGHLIGHT_ITEM, useListHighlight } from "@shared/ui/ListHighlight";
+import { LoadingRegion, PageSkeleton, SkeletonRows } from "@shared/ui/Loading";
 import { preloadImages } from "@shared/ui/ProgressiveImage";
 import { ProgressRing } from "@shared/ui/ProgressRing";
 import { Segmented } from "@shared/ui/Segmented";
@@ -141,9 +142,7 @@ function AdminFormWorkspacePage() {
 	};
 
 	if (isLoading || !form) {
-		return (
-			<div className="flex flex-1 items-center justify-center text-muted">正在打开表单…</div>
-		);
+		return <PageSkeleton variant="workspace" label="正在打开表单" />;
 	}
 
 	const setStatus = async (status: FormStatus) => {
@@ -589,7 +588,11 @@ function IssuesTab({
 					/>
 				</div>
 
-				{loading && <div className="px-4 py-10 text-muted">正在加载问题…</div>}
+				{loading && (
+					<LoadingRegion label="正在加载问题" className="pt-2">
+						<SkeletonRows count={7} thumb />
+					</LoadingRegion>
+				)}
 				{!loading && issues.length === 0 && (
 					<div className="flex flex-col items-center py-20 text-center">
 						<p className="font-display text-xl">还没有问题</p>

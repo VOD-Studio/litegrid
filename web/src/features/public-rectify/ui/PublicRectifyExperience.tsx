@@ -6,6 +6,7 @@ import {
 import { IssueStatusBadge } from "@entities/form/ui/StatusBadge";
 import { cn } from "@shared/lib/cn";
 import { AppSelect } from "@shared/ui/AppSelect";
+import { LoadingRegion, PageSkeleton, Skeleton } from "@shared/ui/Loading";
 import { LogoMark } from "@shared/ui/Logo";
 import { PhotoLightbox } from "@shared/ui/PhotoLightbox";
 import { ProgressRing } from "@shared/ui/ProgressRing";
@@ -90,9 +91,7 @@ export function PublicRectifyExperience({
 	if (metaQuery.isLoading) {
 		return (
 			<Shell>
-				<div className="flex flex-1 items-center justify-center">
-					<LogoMark size={40} className="animate-pulse" />
-				</div>
+				<PageSkeleton variant="mobile" label="正在打开整改清单" />
 			</Shell>
 		);
 	}
@@ -690,7 +689,25 @@ function Checklist({
 			</header>
 
 			<main className="flex-1 pb-28">
-				{loading && <p className="px-5 py-10 text-center text-muted">正在加载你的清单…</p>}
+				{loading && (
+					<LoadingRegion
+						label="正在加载你的清单"
+						className="flex flex-col gap-2.5 px-4 pt-4"
+					>
+						{[0, 1, 2].map((i) => (
+							<div
+								key={i}
+								className="flex items-center gap-3 rounded-[18px] bg-white p-3"
+							>
+								<Skeleton className="size-16 rounded-[14px]" />
+								<div className="flex flex-1 flex-col gap-2">
+									<Skeleton className="h-4 w-4/5 rounded" />
+									<Skeleton className="h-3 w-1/2 rounded" />
+								</div>
+							</div>
+						))}
+					</LoadingRegion>
+				)}
 
 				{todo.length > 0 && (
 					<>

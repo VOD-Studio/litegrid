@@ -6,10 +6,11 @@ import {
 import { createAccountSchema } from "@features/admin-accounts/model/schema";
 import { PageShell } from "@features/admin-layout/ui/PageShell";
 import { useMe } from "@features/auth/api/auth-api";
-import { Button, Card, Chip, FieldError, Input, Label, Spinner, TextField } from "@heroui/react";
+import { Button, Card, Chip, FieldError, Input, Label, TextField } from "@heroui/react";
 import { formatDateTime } from "@shared/lib/date";
 import { AppSelect } from "@shared/ui/AppSelect";
 import { DialogShell } from "@shared/ui/DialogShell";
+import { LoadingRegion, SkeletonRows } from "@shared/ui/Loading";
 import { useForm } from "@tanstack/react-form";
 import { createFileRoute } from "@tanstack/react-router";
 import { KeyRound, Plus, UserCheck, UserX } from "lucide-react";
@@ -94,10 +95,9 @@ function AdminAccountsPage() {
 			}
 		>
 			{isLoading ? (
-				<div className="flex items-center justify-center gap-2 py-12 text-sm text-muted">
-					<Spinner size="sm" />
-					加载管理员列表...
-				</div>
+				<LoadingRegion label="正在加载管理员">
+					<SkeletonRows count={3} avatar rowClassName="h-16" />
+				</LoadingRegion>
 			) : (
 				<Card className="overflow-hidden p-0">
 					<div className="divide-y divide-border">

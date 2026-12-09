@@ -2,6 +2,7 @@ import type { IssueStatus } from "@entities/form/model/types";
 import { Button, Card, Chip, Spinner } from "@heroui/react";
 import { formatBytes, formatDateTime } from "@shared/lib/date";
 import { AppSelect } from "@shared/ui/AppSelect";
+import { LoadingRegion, SkeletonRows } from "@shared/ui/Loading";
 import { Download, FileArchive, FileSpreadsheet, PackageCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -142,10 +143,9 @@ export function ExportPanel({ formId, selectedAssigneeIds, onClearSelection }: E
 			<div className="space-y-2.5">
 				<h4 className="text-sm font-semibold text-foreground">最近导出记录</h4>
 				{isLoading ? (
-					<div className="flex items-center gap-2 py-8 text-sm text-muted">
-						<Spinner size="sm" />
-						加载导出记录...
-					</div>
+					<LoadingRegion label="正在加载导出记录">
+						<SkeletonRows count={2} rowClassName="h-14" />
+					</LoadingRegion>
 				) : jobs.length === 0 ? (
 					<div className="rounded-2xl border border-dashed border-border py-10 text-center text-sm text-muted">
 						暂无导出记录，点击上方按钮即可生成首个打包归档
