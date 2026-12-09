@@ -1,3 +1,4 @@
+import { getDueInfo } from "@entities/form/model/due";
 import {
 	type ActivityEventDTO,
 	type AssigneeDTO,
@@ -9,6 +10,7 @@ import {
 	type IssueStatus,
 	type ProgressDTO,
 } from "@entities/form/model/types";
+import { DueBadge } from "@entities/form/ui/DueBadge";
 import { issuePhotoUrls } from "@entities/form/ui/IssuePhotos";
 import { AssigneeStatusDot, IssueStatusIcon } from "@entities/form/ui/StatusBadge";
 import {
@@ -34,6 +36,7 @@ import { parseAssigneePaste } from "@shared/lib/assignee-parser";
 import { cn } from "@shared/lib/cn";
 import { formatRelativeTime, offsetLocalISODate } from "@shared/lib/date";
 import { AppSelect } from "@shared/ui/AppSelect";
+import { LIST_HIGHLIGHT_ITEM, useListHighlight } from "@shared/ui/ListHighlight";
 import { preloadImages } from "@shared/ui/ProgressiveImage";
 import { ProgressRing } from "@shared/ui/ProgressRing";
 import { Segmented } from "@shared/ui/Segmented";
@@ -153,6 +156,9 @@ function AdminFormWorkspacePage() {
 	};
 
 	const okRatio = overall.total ? overall.rectified / overall.total : 0;
+	const overdueCount = allIssues.filter(
+		(i) => getDueInfo(i.due_at, i.status)?.tone === "over",
+	).length;
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
@@ -236,6 +242,11 @@ function AdminFormWorkspacePage() {
 							</span>
 							<span className="num"> / {overall.total}</span> 已整改
 						</span>
+						{overdueCount > 0 && (
+							<span className="num inline-flex h-[22px] items-center rounded-full bg-st-rej-soft px-2 text-xs font-medium text-st-rej-fg">
+								超期 {overdueCount}
+							</span>
+						)}
 					</div>
 				</div>
 			</header>
@@ -425,6 +436,7 @@ function IssuesTab({
 	const [peekId, setPeekId] = useState<string | null>(initialIssueId ?? null);
 	const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 	const [hidden, setHidden] = useState<Record<string, boolean>>({});
+	const listRef = useListHighlight<HTMLDivElement>();
 
 	useEffect(() => {
 		if (initialAssignee) setWho(initialAssignee);
@@ -546,11 +558,16 @@ function IssuesTab({
 	return (
 		<div className="relative min-h-0 flex-1">
 			<div
-				className="absolute inset-0 overflow-y-auto pb-20 pl-3 transition-[padding] duration-500 md:pl-6"
-				style={{
-					paddingRight: peek ? 574 : 24,
-					transitionTimingFunction: "cubic-bezier(0.2,1,0.25,1)",
-				}}
+				ref={listRef}
+				className="lg-hl absolute inset-0 overflow-y-auto pb-20 pl-3 transition-[padding] duration-500 md:pl-6"
+				style={
+					{
+						paddingRight: peek ? 574 : 24,
+						transitionTimingFunction: "cubic-bezier(0.2,1,0.25,1)",
+						"--hl-color": "var(--color-paper)",
+						"--hl-radius": "11px",
+					} as React.CSSProperties
+				}
 			>
 				<div className="flex flex-wrap items-center gap-2 px-3 pt-1 pb-2">
 					<label className="flex h-9 w-[220px] items-center gap-2 rounded-[10px] bg-paper-2 px-3 text-muted focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)]">
@@ -670,11 +687,12 @@ function IssueRow({
 	return (
 		<button
 			type="button"
+			{...LIST_HIGHLIGHT_ITEM}
 			onClick={onClick}
 			aria-pressed={active}
 			className={cn(
-				"flex h-[46px] w-full items-center gap-3 rounded-[11px] pr-3.5 pl-3 text-left transition-colors",
-				active ? "bg-brand-soft" : "hover:bg-paper",
+				"flex h-[46px] w-full items-center gap-3 rounded-[11px] pr-3.5 pl-3 text-left outline-none transition-colors focus-visible:shadow-[inset_0_0_0_2px_var(--color-brand)]",
+				active && "bg-brand-soft",
 			)}
 		>
 			<span className="min-w-0 flex-1 truncate font-medium">
@@ -696,6 +714,9 @@ function IssueRow({
 				{photos.length > 1 && (
 					<span className="num text-[12.5px] text-muted">{photos.length}</span>
 				)}
+			</span>
+			<span className="w-[84px] shrink-0">
+				<DueBadge info={getDueInfo(issue.due_at, issue.status)} />
 			</span>
 			<span className="flex w-[110px] shrink-0 items-center gap-2 text-[13px] text-ink-2">
 				{issue.assignee_id ? (
@@ -1114,12 +1135,18 @@ function SettingsTab({ form }: { form: FormDTO }) {
 	const [title, setTitle] = useState(form.title);
 	const [desc, setDesc] = useState(form.description);
 	const [requireNote, setRequireNote] = useState(form.require_rectification_note);
+	const [dueDays, setDueDays] = useState(String(form.due_days));
 	const [confirmDelete, setConfirmDelete] = useState(false);
 
 	const dirty =
 		title !== form.title ||
 		desc !== form.description ||
-		requireNote !== form.require_rectification_note;
+		requireNote !== form.require_rectification_note ||
+		Number(dueDays) !== form.due_days;
+	const dueOptions = [0, 3, 5, 7, 10, 14, 30, form.due_days]
+		.filter((d, i, all) => all.indexOf(d) === i)
+		.sort((a, b) => a - b)
+		.map((d) => ({ value: String(d), label: d === 0 ? "不设期限" : `下发后 ${d} 天内` }));
 
 	const save = async () => {
 		if (!title.trim()) {
@@ -1131,6 +1158,7 @@ function SettingsTab({ form }: { form: FormDTO }) {
 				title: title.trim(),
 				description: desc.trim(),
 				require_rectification_note: requireNote,
+				due_days: Number(dueDays),
 			});
 			toast.success("设置已保存");
 		} catch (err) {
@@ -1172,7 +1200,22 @@ function SettingsTab({ form }: { form: FormDTO }) {
 						className={cn(field, "resize-none py-2.5 leading-relaxed font-normal")}
 					/>
 				</label>
-				<div className="rounded-2xl bg-paper p-[18px]">
+				<div className="flex flex-col gap-4 rounded-2xl bg-paper p-[18px]">
+					<div className="flex items-center gap-3">
+						<div className="flex-1">
+							<div className="font-medium">整改期限</div>
+							<div className="mt-0.5 text-[13px] text-muted">
+								每个问题从下发时起算；单个问题可以在复核面板里延期
+							</div>
+						</div>
+						<AppSelect
+							ariaLabel="整改期限"
+							options={dueOptions}
+							value={dueDays}
+							onChange={setDueDays}
+							className="w-[168px]"
+						/>
+					</div>
 					<SwitchRow
 						title="整改说明必填"
 						description="关闭时只需上传整改照片"

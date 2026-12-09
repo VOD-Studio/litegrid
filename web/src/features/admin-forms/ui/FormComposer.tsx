@@ -70,6 +70,8 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 	);
 	const [maxPhotos, setMaxPhotos] = useState(initialForm?.max_photos_per_field || 6);
 	const [maxItems, setMaxItems] = useState(initialForm?.max_items_per_assignee ?? 0);
+	// 新表单默认下发后 7 天内完成；自主填报模式提交即整改，不设期限
+	const [dueDays, setDueDays] = useState(initialForm?.due_days ?? 7);
 	const [passOn, setPassOn] = useState(initialForm ? initialForm.has_passcode : true);
 	const [passcode, setPasscode] = useState(() =>
 		initialForm?.has_passcode ? "" : randomPasscode(),
@@ -108,6 +110,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 					require_rectification_note: requireNote,
 					max_photos_per_field: maxPhotos,
 					max_items_per_assignee: maxItems,
+					due_days: mode === "self_report" ? 0 : dueDays,
 					passcode: passOn ? passcode : "",
 				});
 				setForm(created);
@@ -139,12 +142,13 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 					require_rectification_note: requireNote,
 					max_photos_per_field: maxPhotos,
 					max_items_per_assignee: maxItems,
+					due_days: mode === "self_report" ? 0 : dueDays,
 				},
 				{ onSuccess: (f) => setForm(f) },
 			);
 		}, 700);
 		return () => clearTimeout(t);
-	}, [title, desc, mode, requireNote, maxPhotos, maxItems]);
+	}, [title, desc, mode, requireNote, maxPhotos, maxItems, dueDays]);
 
 	const savePasscode = (on: boolean, code: string) => {
 		setPassOn(on);
@@ -740,6 +744,20 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 										onChange={setRequireNote}
 									/>
 								</div>
+								{!selfReport && (
+									<Rule
+										title="整改期限"
+										hint="下发后多少天内完成，0 表示不设期限"
+									>
+										<Stepper
+											value={dueDays}
+											min={0}
+											max={60}
+											onChange={setDueDays}
+											unit="天"
+										/>
+									</Rule>
+								)}
 								<Rule title="每项最多照片" hint="每个问题最多上传几张整改照片">
 									<Stepper
 										value={maxPhotos}

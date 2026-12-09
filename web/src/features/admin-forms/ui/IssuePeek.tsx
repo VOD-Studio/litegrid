@@ -1,14 +1,33 @@
+import { useConfirmReview, useSetIssueDue, useUndoReview } from "@entities/form/api/review-api";
+import { getDueInfo } from "@entities/form/model/due";
 import { getIssueDisplayTitle, type IssueDTO } from "@entities/form/model/types";
+import { DueBadge } from "@entities/form/ui/DueBadge";
 import { IssuePhotos } from "@entities/form/ui/IssuePhotos";
+import { composeRejectReason, RejectComposer } from "@entities/form/ui/RejectComposer";
 import { IssueStatusBadge } from "@entities/form/ui/StatusBadge";
-import { cn } from "@shared/lib/cn";
 import { formatDateTime, formatRelativeTime } from "@shared/lib/date";
-import { ArrowRight, ChevronDown, ChevronUp, Download, Pencil, Trash2, X } from "lucide-react";
+import {
+	ArrowRight,
+	Check,
+	ChevronDown,
+	ChevronUp,
+	Download,
+	Pencil,
+	Trash2,
+	X,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useRejectIssue } from "../api/forms-api";
 
-const REASONS = ["照片看不清", "没拍到问题位置", "整改不彻底", "需要补充说明"];
+const DAY = 86_400_000;
+/** 「延期 3 天」：从当前期限与现在两者较晚的时刻起算 */
+const POSTPONE_DAYS = 3;
+
+function formatDueDate(iso: string): string {
+	const d = new Date(iso);
+	return `${d.getMonth() + 1}/${d.getDate()} 周${"日一二三四五六"[d.getDay()]}`;
+}
 
 export interface IssuePeekProps {
 	formId: string;
@@ -24,8 +43,8 @@ export interface IssuePeekProps {
 }
 
 /**
- * 复核侧滑面板：整改前后拖动对比（可分别挑选对比的照片）、整改说明、
- * 行内驳回（常用原因 + 补充说明），以及上一条 / 下一条快速切换。
+ * 复核侧滑面板：整改前后拖动对比（可分别挑选对比的照片）、整改说明、期限与延期、
+ * 行内驳回（常用原因 + 补充说明）；待复核的提交可直接「通过」（可撤销），否则上一条 / 下一条快速切换。
  */
 export function IssuePeek({
 	formId,
@@ -43,6 +62,9 @@ export function IssuePeek({
 	const [reasons, setReasons] = useState<string[]>([]);
 	const [note, setNote] = useState("");
 	const reject = useRejectIssue(formId);
+	const confirm = useConfirmReview();
+	const undo = useUndoReview();
+	const setDue = useSetIssueDue();
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 切换问题时重置选择与驳回草稿
 	useEffect(() => {
@@ -60,8 +82,43 @@ export function IssuePeek({
 				? issue.rectification?.submitted_at
 				: issue.created_at;
 
+	const awaitingReview =
+		submitted &&
+		Boolean(issue.rectification?.submitted_at) &&
+		!issue.rectification?.reviewed_at;
+	const due = getDueInfo(issue.due_at, issue.status);
+
+	const approve = async () => {
+		const target = { formId, issueId: issue.id };
+		const title = getIssueDisplayTitle(issue);
+		try {
+			await confirm.mutateAsync(target);
+			toast.success(`已通过「${title}」`, {
+				duration: 5000,
+				action: { label: "撤销", onClick: () => undo.mutate(target) },
+			});
+			onNext();
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : "确认失败");
+		}
+	};
+
+	const postpone = async () => {
+		if (!issue.due_at) return;
+		const base = Math.max(new Date(issue.due_at).getTime(), Date.now());
+		const next = new Date(base + POSTPONE_DAYS * DAY).toISOString();
+		try {
+			await setDue.mutateAsync({ formId, issueId: issue.id, dueAt: next });
+			toast.success(
+				`已延期到 ${formatDueDate(next)}，${issue.assignee_name || "责任人"}会看到新的期限`,
+			);
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : "延期失败");
+		}
+	};
+
 	const confirmReject = async () => {
-		const reason = [...reasons, note.trim()].filter(Boolean).join("；");
+		const reason = composeRejectReason(reasons, note);
 		try {
 			await reject.mutateAsync({ issueId: issue.id, reason });
 			toast.success(`已驳回，${issue.assignee_name || "责任人"} 会在填报页看到原因`);
@@ -163,6 +220,42 @@ export function IssuePeek({
 						</dd>
 						<dt className="text-muted">{timeLabel}</dt>
 						<dd title={formatDateTime(timeValue)}>{formatRelativeTime(timeValue)}</dd>
+						{submitted && (
+							<>
+								<dt className="text-muted">复核</dt>
+								<dd
+									className={
+										awaitingReview ? "font-medium text-brand" : "text-muted"
+									}
+								>
+									{awaitingReview
+										? "待复核"
+										: `已确认 · ${formatRelativeTime(issue.rectification?.reviewed_at)}`}
+								</dd>
+							</>
+						)}
+						{issue.due_at && issue.status !== "rectified" && (
+							<>
+								<dt className="text-muted">整改期限</dt>
+								<dd className="flex min-h-8 items-center gap-2">
+									<span className="num" title={formatDateTime(issue.due_at)}>
+										{formatDueDate(issue.due_at)}
+									</span>
+									<DueBadge info={due} />
+									{issue.due_overridden && (
+										<span className="text-xs text-muted">已单独延期</span>
+									)}
+									<button
+										type="button"
+										disabled={setDue.isPending}
+										onClick={() => void postpone()}
+										className="ml-auto h-7 rounded-lg px-2.5 text-[12.5px] font-medium text-ink-2 hover:bg-paper-2 disabled:opacity-50"
+									>
+										延期 {POSTPONE_DAYS} 天
+									</button>
+								</dd>
+							</>
+						)}
 					</dl>
 
 					<div className="mt-4">
@@ -190,50 +283,14 @@ export function IssuePeek({
 
 			<div className="shrink-0 bg-white px-[18px] pt-3.5 pb-4">
 				{submitted && (
-					<div className="lg-collapse" data-open={rejectOpen}>
-						<div className="p-0.5">
-							<div className="mb-2.5 font-medium">
-								为什么驳回？
-								<span className="text-[13px] font-normal text-muted">
-									{" "}
-									责任人会在手机上看到
-								</span>
-							</div>
-							<div className="flex flex-wrap gap-1.5">
-								{REASONS.map((r) => {
-									const on = reasons.includes(r);
-									return (
-										<button
-											key={r}
-											type="button"
-											aria-pressed={on}
-											onClick={() =>
-												setReasons((rs) =>
-													on ? rs.filter((x) => x !== r) : [...rs, r],
-												)
-											}
-											className={cn(
-												"h-8 rounded-full px-3.5 text-[13px] font-medium transition-colors",
-												on
-													? "bg-st-rej text-white"
-													: "bg-paper-2 text-ink-2 hover:bg-mist",
-											)}
-										>
-											{r}
-										</button>
-									);
-								})}
-							</div>
-							<textarea
-								value={note}
-								onChange={(e) => setNote(e.target.value)}
-								rows={2}
-								placeholder="补充说明（选填）"
-								aria-label="驳回补充说明"
-								className="mt-2.5 mb-3 block w-full resize-none rounded-[10px] bg-paper-2 px-3 py-2.5 leading-relaxed outline-none focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]"
-							/>
-						</div>
-					</div>
+					<RejectComposer
+						open={rejectOpen}
+						reasons={reasons}
+						onReasonsChange={setReasons}
+						note={note}
+						onNoteChange={setNote}
+						assigneeName={issue.assignee_name}
+					/>
 				)}
 				<div className="flex items-center gap-2">
 					{submitted &&
@@ -265,14 +322,35 @@ export function IssuePeek({
 							</button>
 						))}
 					<span className="flex-1" />
-					<button
-						type="button"
-						onClick={onNext}
-						className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand px-4 font-medium text-white transition-colors hover:bg-brand-deep active:scale-[0.97]"
-					>
-						下一条
-						<ArrowRight className="size-4" />
-					</button>
+					{awaitingReview ? (
+						<>
+							<button
+								type="button"
+								onClick={onNext}
+								className="h-9 rounded-[10px] px-3.5 font-medium text-ink-2 hover:bg-paper-2"
+							>
+								稍后再看
+							</button>
+							<button
+								type="button"
+								disabled={confirm.isPending}
+								onClick={() => void approve()}
+								className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand px-4 font-medium text-white transition-colors hover:bg-brand-deep active:scale-[0.97] disabled:opacity-60"
+							>
+								<Check className="size-4" />
+								{issue.status === "partial" ? "确认进度" : "通过"}
+							</button>
+						</>
+					) : (
+						<button
+							type="button"
+							onClick={onNext}
+							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand px-4 font-medium text-white transition-colors hover:bg-brand-deep active:scale-[0.97]"
+						>
+							下一条
+							<ArrowRight className="size-4" />
+						</button>
+					)}
 				</div>
 			</div>
 		</aside>
