@@ -337,6 +337,27 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 		expect(onRangeChange).toHaveBeenCalledTimes(1);
 	});
 
+	it("单表单紧凑形态采用设计稿顶栏，不嵌套外层卡片并展示活跃日开关与导出入口", () => {
+		const onRangeChange = vi.fn();
+		const { container } = render(
+			<DailyProgressSection
+				from="2026-12-01"
+				to="2026-12-08"
+				onRangeChange={onRangeChange}
+				report={sampleReport}
+				isLoading={false}
+				exportUrl="/export"
+				compact
+			/>,
+		);
+		expect(container.querySelector(".card")).toBeNull();
+		expect(screen.getByRole("tablist", { name: "快捷范围" })).toBeTruthy();
+		expect(screen.getByRole("switch", { name: "只看活跃日" })).toBeTruthy();
+		expect(screen.getByRole("link", { name: "导出本表单进度表" }).getAttribute("href")).toBe(
+			"/export",
+		);
+	});
+
 	it("ExportDialog 仅导出未指派时发送 unassigned_only 且重开弹窗自动重置筛选", async () => {
 		const posted: unknown[] = [];
 		vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {

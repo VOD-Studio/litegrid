@@ -61,7 +61,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { toast } from "sonner";
 
-type WorkspaceTab = "overview" | "submissions" | "assignees" | "settings";
+type WorkspaceTab = "submissions" | "assignees" | "progress" | "activity" | "settings";
 
 interface FormWorkspaceSearch {
 	tab?: WorkspaceTab;
@@ -73,12 +73,15 @@ export const Route = createFileRoute("/admin/forms/$formId")({
 	validateSearch: (search: Record<string, unknown>): FormWorkspaceSearch => {
 		const rawTab = search.tab;
 		const tab: WorkspaceTab | undefined =
-			rawTab === "overview" ||
 			rawTab === "submissions" ||
 			rawTab === "assignees" ||
+			rawTab === "progress" ||
+			rawTab === "activity" ||
 			rawTab === "settings"
 				? rawTab
-				: undefined;
+				: rawTab === "overview"
+					? "progress"
+					: undefined;
 		return {
 			tab,
 			assigneeId: typeof search.assigneeId === "string" ? search.assigneeId : undefined,
@@ -101,7 +104,7 @@ const EMPTY_PROGRESS: ProgressDTO = {
 const UNDO_MS = 5000;
 
 /**
- * 表单工作台：问题与复核（分组列表 + 侧滑复核面板）、责任人、概览与每日进度、设置。
+ * 表单工作台：问题（分组列表 + 侧滑复核面板）、责任人、进度、动态、设置。
  * 删除问题采用 5 秒可撤销的延迟提交，驳回在复核面板内完成，不再弹窗。
  */
 function AdminFormWorkspacePage() {
@@ -154,7 +157,6 @@ function AdminFormWorkspacePage() {
 		}
 	};
 
-	const okRatio = overall.total ? overall.rectified / overall.total : 0;
 	const overdueCount = allIssues.filter(
 		(i) => getDueInfo(i.due_at, i.status)?.tone === "over",
 	).length;
@@ -210,9 +212,10 @@ function AdminFormWorkspacePage() {
 						value={tab}
 						onChange={(k) => switchTab(k)}
 						options={[
-							{ value: "submissions", label: "问题与复核", count: allIssues.length },
+							{ value: "submissions", label: "问题", count: allIssues.length },
 							{ value: "assignees", label: "责任人", count: assignees.length },
-							{ value: "overview", label: "概览与进度" },
+							{ value: "progress", label: "进度" },
+							{ value: "activity", label: "动态" },
 							{ value: "settings", label: "设置" },
 						]}
 					/>
@@ -273,44 +276,27 @@ function AdminFormWorkspacePage() {
 					onOpenIssues={(aid) => switchTab("submissions", { assigneeId: aid })}
 				/>
 			)}
-			{tab === "overview" && (
-				<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-12 md:px-9">
-					<Ledger
-						overall={overall}
-						okRatio={okRatio}
-						unsubmitted={
-							assigneeProgress.filter(
-								(a) =>
-									a.progress.rectified +
-										a.progress.partial +
-										a.progress.rejected ===
-									0,
-							).length
+			{tab === "progress" && (
+				<div className="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-12 md:px-9">
+					<FormDailyProgress
+						formId={formId}
+						from={dailyFrom}
+						to={dailyTo}
+						onRangeChange={(f, t) => {
+							setDailyFrom(f);
+							setDailyTo(t);
+						}}
+						onSelectAssignee={(aid) =>
+							switchTab("submissions", { assigneeId: aid ?? "unassigned" })
 						}
-						unassigned={unassignedCount}
-						today={progressData?.today_submitted_count ?? 0}
-						onUnassigned={() => switchTab("submissions", { assigneeId: "unassigned" })}
 					/>
-					<Activity
-						events={progressData?.recent_activity ?? []}
-						onOpen={(id) => switchTab("submissions", { issueId: id })}
-					/>
-					<div className="mt-8">
-						<FormDailyProgress
-							formId={formId}
-							from={dailyFrom}
-							to={dailyTo}
-							onRangeChange={(f, t) => {
-								setDailyFrom(f);
-								setDailyTo(t);
-							}}
-							onOpenExport={() => setExportOpen(true)}
-							onSelectAssignee={(aid) =>
-								switchTab("submissions", { assigneeId: aid ?? "unassigned" })
-							}
-						/>
-					</div>
 				</div>
+			)}
+			{tab === "activity" && (
+				<ActivityTab
+					events={progressData?.recent_activity ?? []}
+					onOpen={(id) => switchTab("submissions", { issueId: id })}
+				/>
 			)}
 			{tab === "settings" && <SettingsTab form={form} />}
 
@@ -969,81 +955,7 @@ function AssigneesTab({
 	);
 }
 
-/* ===================== 概览 ===================== */
-
-function Ledger({
-	overall,
-	okRatio,
-	unsubmitted,
-	unassigned,
-	today,
-	onUnassigned,
-}: {
-	overall: ProgressDTO;
-	okRatio: number;
-	unsubmitted: number;
-	unassigned: number;
-	today: number;
-	onUnassigned: () => void;
-}) {
-	const item = (label: string, value: number, sub?: React.ReactNode, color?: string) => (
-		<div className="w-[120px]">
-			<div className="text-[13px] text-muted">{label}</div>
-			<div className="num mt-1 text-[36px] leading-none font-medium" style={{ color }}>
-				{value}
-			</div>
-			<div className="mt-2 min-h-[18px] text-[12.5px] text-muted">{sub}</div>
-		</div>
-	);
-	return (
-		<div className="flex flex-wrap items-end gap-x-11 gap-y-6 pt-4 pb-2">
-			<div className="flex items-center gap-4">
-				<ProgressRing value={okRatio} size={84} stroke={9}>
-					<span className="num text-lg font-semibold">{Math.round(okRatio * 100)}%</span>
-				</ProgressRing>
-				<div>
-					<div className="text-[13px] text-muted">完全整改</div>
-					<div className="num mt-1 text-[30px] leading-none font-medium">
-						{overall.rectified}
-						<span className="text-base text-muted"> / {overall.total}</span>
-					</div>
-				</div>
-			</div>
-			{item(
-				"部分整改",
-				overall.partial,
-				<>
-					今日提交 <span className="num">{today}</span>
-				</>,
-				"var(--st-part-fg)",
-			)}
-			{item(
-				"待整改",
-				overall.pending,
-				<>
-					<span className="num">{unsubmitted}</span> 人还没提交
-				</>,
-			)}
-			{item(
-				"已驳回",
-				overall.rejected,
-				"等待重新提交",
-				overall.rejected ? "var(--st-rej-fg)" : undefined,
-			)}
-			<div className="w-[120px]">
-				<div className="text-[13px] text-muted">待认领</div>
-				<div className="num mt-1 text-[36px] leading-none font-medium">{unassigned}</div>
-				<button
-					type="button"
-					onClick={onUnassigned}
-					className="mt-2 text-[12.5px] font-medium text-brand hover:text-brand-deep"
-				>
-					查看待认领 →
-				</button>
-			</div>
-		</div>
-	);
-}
+/* ===================== 进度与动态 ===================== */
 
 const ACTIVITY_TEXT: Record<ActivityEventDTO["kind"], string> = {
 	submitted: "提交了完全整改",
@@ -1053,45 +965,51 @@ const ACTIVITY_TEXT: Record<ActivityEventDTO["kind"], string> = {
 	claimed: "认领了问题",
 };
 
-function Activity({
+function ActivityTab({
 	events,
 	onOpen,
 }: {
 	events: ActivityEventDTO[];
 	onOpen: (issueId: string) => void;
 }) {
-	if (!events.length) return null;
 	return (
-		<section className="mt-8">
-			<h2 className="font-display text-xl font-semibold">最近动态</h2>
-			<ul className="relative mt-3 max-w-[720px]">
-				<span
-					className="absolute top-3 bottom-3 left-[13px] w-[1.5px] bg-mist"
-					aria-hidden="true"
-				/>
-				{events.slice(0, 8).map((ev) => (
-					<li key={`${ev.kind}-${ev.issue_id}-${ev.occurred_at}`}>
-						<button
-							type="button"
-							onClick={() => onOpen(ev.issue_id)}
-							className="relative flex w-full items-start gap-3 rounded-xl py-2 pr-3 text-left hover:bg-paper"
-						>
-							<span className="font-num relative z-[1] flex size-7 shrink-0 items-center justify-center rounded-full bg-mist-2 text-xs font-semibold text-ink-2 ring-4 ring-white">
-								{(ev.assignee_name || "?").slice(0, 1)}
-							</span>
-							<span className="min-w-0 flex-1 leading-relaxed">
-								<b className="font-medium">{ev.assignee_name || "成员"}</b>{" "}
-								<span className="text-ink-2">{ACTIVITY_TEXT[ev.kind]}</span>
-								<span className="block truncate text-[13px] text-muted">
-									{ev.title || ev.description || "（仅照片问题）"} ·{" "}
-									{formatRelativeTime(ev.occurred_at)}
+		<div className="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-16 md:px-9">
+			{events.length === 0 ? (
+				<div className="max-w-[660px] py-16 text-center text-sm text-muted">
+					还没有整改动态，责任人提交后会按时间显示在这里
+				</div>
+			) : (
+				<ul className="relative max-w-[660px]">
+					<span
+						className="absolute top-5 bottom-5 left-[13px] w-[1.5px] bg-mist"
+						aria-hidden="true"
+					/>
+					{events.map((ev) => (
+						<li key={`${ev.kind}-${ev.issue_id}-${ev.occurred_at}`}>
+							<button
+								type="button"
+								onClick={() => onOpen(ev.issue_id)}
+								className="relative flex w-full items-start gap-3.5 rounded-xl py-2.5 pr-3 text-left transition-colors hover:bg-paper"
+							>
+								<span className="font-num relative z-[1] flex size-7 shrink-0 items-center justify-center rounded-full bg-mist text-xs font-semibold text-ink-2 ring-4 ring-white">
+									{(ev.assignee_name || "?").slice(0, 1)}
 								</span>
-							</span>
-						</button>
-					</li>
-				))}
-			</ul>
-		</section>
+								<span className="min-w-0 flex-1 leading-relaxed">
+									<b className="font-medium text-foreground">
+										{ev.assignee_name || "成员"}
+									</b>{" "}
+									<span className="text-ink-2">{ACTIVITY_TEXT[ev.kind]}</span>
+									<span className="mt-0.5 block truncate text-[12.5px] text-muted">
+										{ev.title || ev.description || "（仅照片问题）"} ·{" "}
+										{formatRelativeTime(ev.occurred_at)}
+									</span>
+								</span>
+							</button>
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
 	);
 }
 
@@ -1100,21 +1018,17 @@ function FormDailyProgress({
 	from,
 	to,
 	onRangeChange,
-	onOpenExport,
 	onSelectAssignee,
 }: {
 	formId: string;
 	from: string;
 	to: string;
 	onRangeChange: (from: string, to: string) => void;
-	onOpenExport: () => void;
 	onSelectAssignee: (assigneeId: string | null) => void;
 }) {
 	const query = useFormDailyProgress(formId, from, to);
 	return (
 		<DailyProgressSection
-			title="每日进度与占比"
-			subtitle="区间内按问题去重统计；可导出含图表的 Excel，或打包全部题目与照片"
 			from={from}
 			to={to}
 			onRangeChange={onRangeChange}
@@ -1122,7 +1036,6 @@ function FormDailyProgress({
 			isLoading={query.isLoading}
 			error={query.error instanceof Error ? query.error : null}
 			exportUrl={getFormDailyExportUrl(formId, from, to)}
-			onOpenPackageExport={onOpenExport}
 			onSelectAssignee={onSelectAssignee}
 			compact
 		/>
@@ -1131,23 +1044,37 @@ function FormDailyProgress({
 
 /* ===================== 设置 ===================== */
 
+function normalizeDueDays(value: unknown): number {
+	return typeof value === "number" && Number.isFinite(value) && value >= 0
+		? Math.trunc(value)
+		: 0;
+}
+
 function SettingsTab({ form }: { form: FormDTO }) {
 	const updateForm = useUpdateForm(form.id);
 	const deleteForm = useDeleteForm();
 	const navigate = useNavigate();
+	const initialDueDays = normalizeDueDays(form.due_days);
 	const [title, setTitle] = useState(form.title);
 	const [desc, setDesc] = useState(form.description);
 	const [requireNote, setRequireNote] = useState(form.require_rectification_note);
-	const [dueDays, setDueDays] = useState(String(form.due_days));
+	const [dueDays, setDueDays] = useState(String(initialDueDays));
 	const [confirmDelete, setConfirmDelete] = useState(false);
+
+	useEffect(() => {
+		setTitle(form.title);
+		setDesc(form.description);
+		setRequireNote(form.require_rectification_note);
+		setDueDays(String(initialDueDays));
+	}, [form.title, form.description, form.require_rectification_note, initialDueDays]);
 
 	const dirty =
 		title !== form.title ||
 		desc !== form.description ||
 		requireNote !== form.require_rectification_note ||
-		Number(dueDays) !== form.due_days;
-	const dueOptions = [0, 3, 5, 7, 10, 14, 30, form.due_days]
-		.filter((d, i, all) => all.indexOf(d) === i)
+		Number(dueDays) !== initialDueDays;
+	const dueOptions = [0, 3, 5, 7, 10, 14, 30, initialDueDays]
+		.filter((d, i, all) => Number.isFinite(d) && d >= 0 && all.indexOf(d) === i)
 		.sort((a, b) => a - b)
 		.map((d) => ({ value: String(d), label: d === 0 ? "不设期限" : `下发后 ${d} 天内` }));
 
