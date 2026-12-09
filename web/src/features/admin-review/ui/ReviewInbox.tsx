@@ -81,17 +81,23 @@ export function ReviewInbox() {
 	const cur = order.find((i) => i.id === selId) ?? order[0] ?? null;
 	const ci = cur ? order.indexOf(cur) : -1;
 
-	// 换题时清空驳回草稿，并预取前后各 2 题的原图
+	// 换题时清空驳回草稿，并在当前图空闲后低优先级预取紧邻前后各 1 题（下一题优先）
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 只在当前题变化时执行
 	useEffect(() => {
 		setRejectOpen(false);
 		setReasons([]);
 		setNote("");
-		if (ci < 0) return;
-		const near = [-2, -1, 1, 2]
-			.map((d) => order[ci + d])
-			.filter((i): i is IssueDTO => Boolean(i));
-		preloadImages(near.flatMap(issuePhotoUrls));
+		if (ci < 0 || order.length < 2) return;
+		const seen = new Set<string>([cur?.id ?? ""]);
+		const near: IssueDTO[] = [];
+		for (const d of [1, -1]) {
+			const cand = order[ci + d];
+			if (cand && !seen.has(cand.id)) {
+				seen.add(cand.id);
+				near.push(cand);
+			}
+		}
+		return preloadImages(near.flatMap(issuePhotoUrls));
 	}, [cur?.id]);
 
 	const go = (d: number) => {

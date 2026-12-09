@@ -448,26 +448,36 @@ function IssuesTab({
 		});
 	}, [issues, q, who, hidden]);
 
-	const groups = ISSUE_GROUPS.map((g) => ({
-		...g,
-		rows: filtered
-			.filter((i) => i.status === g.status)
-			.sort((a, b) =>
-				(b.rectification?.submitted_at ?? b.updated_at).localeCompare(
-					a.rectification?.submitted_at ?? a.updated_at,
-				),
-			),
-	})).filter((g) => g.rows.length > 0);
-	const order = groups.flatMap((g) => g.rows);
+	const groups = useMemo(
+		() =>
+			ISSUE_GROUPS.map((g) => ({
+				...g,
+				rows: filtered
+					.filter((i) => i.status === g.status)
+					.sort((a, b) =>
+						(b.rectification?.submitted_at ?? b.updated_at).localeCompare(
+							a.rectification?.submitted_at ?? a.updated_at,
+						),
+					),
+			})).filter((g) => g.rows.length > 0),
+		[filtered],
+	);
+	const order = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
 	const peek = order.find((i) => i.id === peekId) ?? null;
 	const peekIndex = peek ? order.indexOf(peek) : -1;
-	// 预取前后各 2 题的原图，切换时多半已在缓存里
+	// 仅在当前图空闲后低优先级预取紧邻前后各 1 题（下一题优先），切题或关闭时自动取消队列
 	useEffect(() => {
-		if (peekIndex < 0) return;
-		const near = [-2, -1, 1, 2]
-			.map((d) => order[(peekIndex + d + order.length) % order.length])
-			.filter((i): i is IssueDTO => Boolean(i) && i.id !== peekId);
-		preloadImages(near.flatMap(issuePhotoUrls));
+		if (peekIndex < 0 || order.length < 2) return;
+		const seen = new Set<string>([peekId ?? ""]);
+		const near: IssueDTO[] = [];
+		for (const d of [1, -1]) {
+			const cand = order[(peekIndex + d + order.length) % order.length];
+			if (cand && !seen.has(cand.id)) {
+				seen.add(cand.id);
+				near.push(cand);
+			}
+		}
+		return preloadImages(near.flatMap(issuePhotoUrls));
 	}, [peekIndex, peekId, order]);
 
 	const go = (d: number) => {
