@@ -586,6 +586,36 @@
 	transition: opacity 120ms ease;
 }
 
+/* ===== 数据表格固定列滚动边缘细线与渐隐（对齐 violet DataTable） ===== */
+.lg-data-table [data-sticky-edge]::after {
+	content: "";
+	position: absolute;
+	inset-block: 0;
+	inline-size: 1.25rem;
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 160ms ease-out;
+}
+
+.lg-data-table [data-sticky="left"][data-sticky-edge]::after {
+	inset-inline-start: 100%;
+	background:
+		linear-gradient(rgba(15, 27, 45, 0.09), rgba(15, 27, 45, 0.09)) left / 1px 100% no-repeat,
+		linear-gradient(to right, rgba(255, 255, 255, 0.92), transparent);
+}
+
+.lg-data-table [data-sticky="right"][data-sticky-edge]::after {
+	inset-inline-end: 100%;
+	background:
+		linear-gradient(rgba(15, 27, 45, 0.09), rgba(15, 27, 45, 0.09)) right / 1px 100% no-repeat,
+		linear-gradient(to left, rgba(255, 255, 255, 0.92), transparent);
+}
+
+.lg-data-table[data-scrolled-start] [data-sticky="left"][data-sticky-edge]::after,
+.lg-data-table[data-scrolled-end] [data-sticky="right"][data-sticky-edge]::after {
+	opacity: 1;
+}
+
 /* 移动端底部安全区适配 */
 .safe-bottom {
 	padding-bottom: max(0.75rem, env(safe-area-inset-bottom));

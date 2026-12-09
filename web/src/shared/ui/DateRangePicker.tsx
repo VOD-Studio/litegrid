@@ -211,12 +211,12 @@ export function DateRangePicker({
 				)}
 			>
 				<CalendarDays className="size-4 shrink-0" />
-				<span className="num whitespace-nowrap">
+				<span className="num w-[178px] text-left whitespace-nowrap">
 					{formatMonthDay(value.from)} – {formatMonthDay(value.to)}
 				</span>
 				<span
 					className={cn(
-						"num inline-flex h-[22px] items-center rounded-md px-1.5 text-xs",
+						"num inline-flex h-[22px] min-w-[48px] shrink-0 items-center justify-center rounded-md px-1.5 text-xs",
 						open ? "bg-brand-soft text-brand-deep" : "bg-white text-muted",
 					)}
 				>
