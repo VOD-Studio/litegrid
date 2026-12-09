@@ -14,6 +14,7 @@ import { cn } from "@shared/lib/cn";
 import { AppSelect } from "@shared/ui/AppSelect";
 import { DialogShell } from "@shared/ui/DialogShell";
 import { MobilePhotoUploader, type UploadedPhotoItem } from "@shared/ui/MobilePhotoUploader";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Plus, Trash2, UserPlus, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -473,7 +474,11 @@ export function QuickAddIssueDialog({
 										</button>
 									</div>
 								</div>
-								<div className="grid max-h-40 grid-cols-2 gap-2 overflow-y-auto rounded-xl p-2.5 sm:grid-cols-3">
+								<ScrollArea
+									className="max-h-40 rounded-xl"
+									viewportClassName="grid grid-cols-2 gap-2 p-2.5 sm:grid-cols-3"
+									aria-label="选择责任人"
+								>
 									{assignees.map((a) => (
 										<Checkbox
 											key={a.id}
@@ -491,7 +496,7 @@ export function QuickAddIssueDialog({
 											</Checkbox.Content>
 										</Checkbox>
 									))}
-								</div>
+								</ScrollArea>
 							</Tabs.Panel>
 
 							<Tabs.Panel id="per_item" className="pt-2.5">

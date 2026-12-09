@@ -1,12 +1,13 @@
 import type { AdminDTO } from "@entities/admin/model/types";
 import type { FormSummaryDTO } from "@entities/form/model/types";
 import { cn } from "@shared/lib/cn";
-import { LIST_HIGHLIGHT_ITEM, ListHighlight } from "@shared/ui/ListHighlight";
+import { LIST_HIGHLIGHT_ITEM, ListHighlight, useListHighlight } from "@shared/ui/ListHighlight";
 import { Logo, LogoMark } from "@shared/ui/Logo";
 import { ProgressRing } from "@shared/ui/ProgressRing";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Link } from "@tanstack/react-router";
 import { BarChart3, ClipboardList, Inbox, LogOut, Search, ShieldCheck } from "lucide-react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useOpenCommandPalette } from "./CommandPalette";
 
 export interface AdminSidebarProps {
@@ -17,7 +18,7 @@ export interface AdminSidebarProps {
 }
 
 const NAV_BASE =
-	"flex h-9 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-ink-2 transition-colors";
+	"flex h-9 w-full shrink-0 items-center gap-2.5 rounded-[9px] px-2.5 text-ink-2 transition-colors";
 const NAV_ON = "bg-white font-medium text-foreground shadow-[var(--shadow-soft)]";
 /** 悬停底色由 ListHighlight 的滑块承担，条目只改文字色 */
 const NAV_OFF = "hover:text-foreground";
@@ -33,6 +34,7 @@ function NavIcon({ active, children }: { active: boolean; children: ReactNode })
  */
 export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarProps) {
 	const openPalette = useOpenCommandPalette();
+	const openFormsRef = useListHighlight<HTMLDivElement>();
 	const isSuper = admin.role === "super_admin";
 	const isForms = pathname === "/admin" || pathname.startsWith("/admin/forms");
 	const isReports = pathname.startsWith("/admin/reports");
@@ -166,10 +168,18 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 				{openForms.length > 0 && (
 					<>
 						<p className="mx-2.5 mt-[26px] mb-2 text-xs text-muted">正在收集</p>
-						<ListHighlight
-							color={HL_COLOR}
-							radius={9}
-							className="flex min-h-0 flex-col gap-0.5 overflow-y-auto"
+						<ScrollArea
+							className="min-h-0"
+							fadeColor="var(--background)"
+							viewportRef={openFormsRef}
+							viewportProps={{
+								className: "lg-hl flex flex-col gap-0.5 p-0",
+								style: {
+									"--hl-color": HL_COLOR,
+									"--hl-radius": "9px",
+								} as CSSProperties,
+							}}
+							aria-label="正在收集的表单"
 						>
 							{openForms.slice(0, 8).map((f) => {
 								const on = pathname.startsWith(`/admin/forms/${f.id}`);
@@ -199,7 +209,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 									</Link>
 								);
 							})}
-						</ListHighlight>
+						</ScrollArea>
 					</>
 				)}
 

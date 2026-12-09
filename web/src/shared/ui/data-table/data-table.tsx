@@ -393,7 +393,7 @@ export function DataTable<T>({
 						role: "region",
 						tabIndex: 0,
 						"aria-label": caption ?? "数据表格",
-						className: "!p-0 outline-none",
+						className: "p-0 outline-none",
 					}}
 					fadeTopOffset={density === "compact" ? 36 : 38}
 				>

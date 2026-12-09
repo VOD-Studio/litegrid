@@ -12,6 +12,7 @@ import { cn } from "@shared/lib/cn";
 import { formatBytes, formatDateTime, offsetLocalISODate } from "@shared/lib/date";
 import { LIST_HIGHLIGHT_ITEM, useListHighlight } from "@shared/ui/ListHighlight";
 import { LoadingRegion, SkeletonRows } from "@shared/ui/Loading";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Segmented } from "@shared/ui/Segmented";
 import { Sheet } from "@shared/ui/Sheet";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -145,9 +146,11 @@ function AdminReportsPage() {
 								全部
 							</button>
 						</div>
-						<div
-							ref={scopeHighlightRef}
-							className="lg-hl max-h-[320px] overflow-y-auto [--hl-radius:9px]"
+						<ScrollArea
+							className="max-h-[320px]"
+							viewportRef={scopeHighlightRef}
+							viewportProps={{ className: "lg-hl p-0 [--hl-radius:9px]" }}
+							aria-label="表单范围列表"
 						>
 							{allForms.map((f) => {
 								const on =
@@ -187,7 +190,7 @@ function AdminReportsPage() {
 									</button>
 								);
 							})}
-						</div>
+						</ScrollArea>
 					</Dialog>
 				</Popover>
 			</DialogTrigger>
@@ -225,7 +228,11 @@ function AdminReportsPage() {
 				</div>
 			</header>
 
-			<div className="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-12 md:px-9">
+			<ScrollArea
+				className="flex-1"
+				viewportClassName="px-5 pt-5 pb-12 md:px-9"
+				aria-label="每日进度"
+			>
 				<DailyProgressSection
 					from={from}
 					to={to}
@@ -240,7 +247,7 @@ function AdminReportsPage() {
 					scopeControl={scopeControl}
 					includeFormBreakdown
 				/>
-			</div>
+			</ScrollArea>
 
 			<GlobalExportDrawer
 				open={exportOpen}
@@ -353,7 +360,12 @@ function GlobalExportDrawer({
 				</button>
 			</div>
 
-			<div className="min-h-0 flex-1 overflow-y-auto px-6 pt-2 pb-6">
+			<ScrollArea
+				className="flex-1"
+				fadeColor="var(--background)"
+				viewportClassName="px-6 pt-2 pb-6"
+				aria-label="导出配置"
+			>
 				<div className="flex items-center justify-between rounded-[14px] bg-white px-4 py-3 text-sm shadow-[0_1px_2px_rgba(15,27,45,0.05)]">
 					<span className="text-muted">表单范围</span>
 					<span className="font-medium text-foreground">{scopeLabel}</span>
@@ -526,7 +538,7 @@ function GlobalExportDrawer({
 						})
 					)}
 				</div>
-			</div>
+			</ScrollArea>
 		</Sheet>
 	);
 }

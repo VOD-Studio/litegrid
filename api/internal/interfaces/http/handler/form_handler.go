@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -842,8 +843,49 @@ func serveFormMedia(w http.ResponseWriter, r *http.Request, mediaSvc *appmedia.S
 	}
 	defer func() { _ = rc.Close() }()
 
-	w.Header().Set("Content-Type", mf.MimeType)
-	w.Header().Set("Cache-Control", "private, max-age=86400")
+	variant := "full"
+	if thumb {
+		variant = "thumb"
+	}
+	etag := fmt.Sprintf(`"%s-%s"`, mf.ID.String(), variant)
+
+	if mf.MimeType != "" {
+		w.Header().Set("Content-Type", mf.MimeType)
+	}
+	// 每次上传都会生成新的不可变 mediaID，允许浏览器强缓存并通过 ETag 协商 304。
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	w.Header().Set("ETag", etag)
+
+	if rs, ok := rc.(io.ReadSeeker); ok {
+		http.ServeContent(w, r, mf.OriginalFilename, mf.CreatedAt, rs)
+		return
+	}
+
+	// 兼容未实现 io.ReadSeeker 的流式存储适配器
+	if !mf.CreatedAt.IsZero() {
+		w.Header().Set("Last-Modified", mf.CreatedAt.UTC().Format(http.TimeFormat))
+	}
+	if matchETagHeader(r.Header.Get("If-None-Match"), etag) {
+		w.Header().Del("Content-Type")
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	if !thumb && mf.SizeBytes > 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(mf.SizeBytes, 10))
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, rc)
+}
+
+func matchETagHeader(header, target string) bool {
+	if header == "" {
+		return false
+	}
+	for _, part := range strings.Split(header, ",") {
+		cand := strings.TrimSpace(part)
+		if cand == "*" || cand == target || strings.TrimPrefix(cand, "W/") == target {
+			return true
+		}
+	}
+	return false
 }

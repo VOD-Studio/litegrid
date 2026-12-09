@@ -3,6 +3,7 @@ import { getIssueDisplayTitle } from "@entities/form/model/types";
 import { cn } from "@shared/lib/cn";
 import { LogoMark } from "@shared/ui/Logo";
 import { MobilePhotoUploader, type UploadedPhotoItem } from "@shared/ui/MobilePhotoUploader";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Segmented } from "@shared/ui/Segmented";
 import { Sheet } from "@shared/ui/Sheet";
 import { SwitchRow } from "@shared/ui/SwitchRow";
@@ -345,7 +346,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 			</header>
 
 			<div className="mx-2.5 mb-2.5 flex min-h-0 flex-1 overflow-hidden rounded-[18px] bg-white shadow-[var(--shadow-soft)]">
-				<div className="min-w-0 flex-1 overflow-y-auto">
+				<ScrollArea className="flex-1" viewportClassName="p-0" aria-label="表单编辑区">
 					<div className="mx-auto max-w-[680px] px-6 pt-11 pb-24 md:px-10">
 						<input
 							value={title}
@@ -770,17 +771,22 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 							</div>
 						</Block>
 					</div>
-				</div>
+				</ScrollArea>
 
 				<aside
 					aria-label="填报页预览"
 					className={cn(
-						"hidden shrink-0 overflow-hidden bg-paper-2 transition-[width] duration-500 lg:block",
+						"hidden shrink-0 overflow-hidden bg-paper-2 transition-[width] duration-500 lg:flex lg:flex-col",
 						preview ? "w-[440px]" : "w-0",
 					)}
 					style={{ transitionTimingFunction: "cubic-bezier(0.2,1.05,0.25,1)" }}
 				>
-					<div className="w-[440px] overflow-y-auto px-14 pt-5 pb-6">
+					<ScrollArea
+						className="w-[440px] flex-1"
+						fadeColor="var(--color-paper-2)"
+						viewportClassName="px-14 pt-5 pb-6"
+						aria-label="填报页预览内容"
+					>
 						<SharePreview
 							title={title}
 							description={desc}
@@ -788,7 +794,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 							person={first ? { name: first.name, label: first.label } : undefined}
 							issues={selfReport ? [] : previewIssues}
 						/>
-					</div>
+					</ScrollArea>
 				</aside>
 			</div>
 

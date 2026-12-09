@@ -1,3 +1,4 @@
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -43,11 +44,7 @@ export function PageShell({ title, description, action, sticky, children }: Page
 
 	useEffect(() => {
 		const el = scrollRef.current;
-		if (!el) return;
-		const onScroll = () => setScrolled(el.scrollTop > 8);
-		onScroll();
-		el.addEventListener("scroll", onScroll);
-		return () => el.removeEventListener("scroll", onScroll);
+		if (el) setScrolled(el.scrollTop > 8);
 	}, []);
 
 	const portaled = portalAction && headerSlot ? createPortal(action, headerSlot) : null;
@@ -82,11 +79,17 @@ export function PageShell({ title, description, action, sticky, children }: Page
 					{sticky}
 				</div>
 			)}
-			<div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+			<ScrollArea
+				className="flex-1"
+				viewportRef={scrollRef}
+				viewportClassName="p-0"
+				viewportProps={{ onScroll: (e) => setScrolled(e.currentTarget.scrollTop > 8) }}
+				aria-label={title ? `${title}内容` : "页面内容"}
+			>
 				<div className="flex min-h-full flex-col gap-5 px-4 pt-2 pb-10 md:px-10">
 					{children}
 				</div>
-			</div>
+			</ScrollArea>
 		</div>
 	);
 }

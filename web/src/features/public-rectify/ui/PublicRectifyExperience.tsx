@@ -12,6 +12,7 @@ import { LoadingRegion, PageSkeleton, Skeleton } from "@shared/ui/Loading";
 import { LogoMark } from "@shared/ui/Logo";
 import { PhotoLightbox } from "@shared/ui/PhotoLightbox";
 import { ProgressRing } from "@shared/ui/ProgressRing";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Sheet } from "@shared/ui/Sheet";
 import { ChevronDown, ChevronRight, ImageOff, Lock, Plus, Search, X } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
@@ -450,7 +451,12 @@ function PoolSheet({
 					/>
 				</div>
 			)}
-			<div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8">
+			<ScrollArea
+				className="flex-1"
+				fadeColor="var(--background)"
+				viewportClassName="px-4 pt-0 pb-8"
+				aria-label="待认领问题列表"
+			>
 				<PoolList
 					token={token}
 					pool={pool}
@@ -458,7 +464,7 @@ function PoolSheet({
 					closed={closed}
 					onClaimed={onClaimed}
 				/>
-			</div>
+			</ScrollArea>
 		</Sheet>
 	);
 }

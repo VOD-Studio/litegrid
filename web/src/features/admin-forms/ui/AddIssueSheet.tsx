@@ -1,6 +1,7 @@
 import type { AssigneeDTO } from "@entities/form/model/types";
 import { cn } from "@shared/lib/cn";
 import { MobilePhotoUploader, type UploadedPhotoItem } from "@shared/ui/MobilePhotoUploader";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Sheet } from "@shared/ui/Sheet";
 import { Tip } from "@shared/ui/Tip";
 import { ImagePlus, Trash2, X } from "lucide-react";
@@ -146,7 +147,12 @@ export function AddIssueSheet({
 				</Tip>
 			</div>
 
-			<div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
+			<ScrollArea
+				className="flex-1"
+				fadeColor="var(--background)"
+				viewportClassName="px-5 pt-0 pb-5"
+				aria-label="待添加问题列表"
+			>
 				<div className="flex flex-col gap-0.5">
 					{drafts.map((d) => {
 						const isOpen = expanded === d.key;
@@ -289,7 +295,7 @@ export function AddIssueSheet({
 						写一句话就是一条问题；从 Excel 复制多行粘贴进来，会自动拆成多条。
 					</p>
 				)}
-			</div>
+			</ScrollArea>
 
 			<div className="flex shrink-0 items-center gap-3.5 px-7 pt-3.5 pb-4 shadow-[0_-1px_0_rgba(31,30,29,0.06)]">
 				<div className="min-w-0 flex-1 leading-snug">

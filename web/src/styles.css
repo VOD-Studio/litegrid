@@ -550,41 +550,71 @@
 	box-shadow: inset 0 0 0 1.5px var(--focus);
 }
 
-/* ===== 列表悬停滑块（对应 violet ListHighlight） =====
- * 容器 ::before 是一块底色，跟随 data-hl-item 条目滑动 280ms；从外面进入时只淡入（data-hl-jump）。
- * 条目本身不写 :hover 底色；选中底色由条目自己画，压在滑块之上。
+/* ===== 滚动区域与列表悬停滑块 =====
+ * 声明在 @layer components 内，确保外部传入的 Tailwind 工具类（如 absolute、p-0、px-5）
+ * 始终压过默认定位与 4px 内边距，避免无层 position:relative 破坏 absolute inset-0 滚动容器。
  */
-.lg-hl {
-	position: relative;
-	isolation: isolate;
-}
+@layer components {
+	.lg-sa {
+		position: relative;
+		isolation: isolate;
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		min-width: 0;
+	}
 
-.lg-hl::before {
-	content: "";
-	position: absolute;
-	z-index: -1;
-	top: 0;
-	left: 0;
-	width: var(--hl-w, 0px);
-	height: var(--hl-h, 0px);
-	border-radius: var(--hl-radius, 10px);
-	background: var(--hl-color, var(--surface-secondary));
-	opacity: 0;
-	pointer-events: none;
-	transform: translate3d(var(--hl-x, 0px), var(--hl-y, 0px), 0);
-	transition:
-		transform 280ms cubic-bezier(0.32, 0.72, 0, 1),
-		width 280ms cubic-bezier(0.32, 0.72, 0, 1),
-		height 280ms cubic-bezier(0.32, 0.72, 0, 1),
-		opacity 120ms ease;
-}
+	.lg-sa__viewport {
+		flex: 1 1 auto;
+		min-height: 0;
+		min-width: 0;
+		width: 100%;
+		max-height: inherit;
+		padding: 4px;
+		outline: none;
+		scrollbar-width: none;
+	}
 
-.lg-hl[data-hl-visible="true"]::before {
-	opacity: 1;
-}
+	.lg-sa__viewport::-webkit-scrollbar {
+		display: none;
+	}
 
-.lg-hl[data-hl-jump="true"]::before {
-	transition: opacity 120ms ease;
+	/* 列表悬停滑块（对应 violet ListHighlight）：
+	 * 容器 ::before 是一块底色，跟随 data-hl-item 条目滑动 280ms；从外面进入时只淡入（data-hl-jump）。
+	 * 条目本身不写 :hover 底色；选中底色由条目自己画，压在滑块之上。
+	 */
+	.lg-hl {
+		position: relative;
+		isolation: isolate;
+	}
+
+	.lg-hl::before {
+		content: "";
+		position: absolute;
+		z-index: -1;
+		top: 0;
+		left: 0;
+		width: var(--hl-w, 0px);
+		height: var(--hl-h, 0px);
+		border-radius: var(--hl-radius, 10px);
+		background: var(--hl-color, var(--surface-secondary));
+		opacity: 0;
+		pointer-events: none;
+		transform: translate3d(var(--hl-x, 0px), var(--hl-y, 0px), 0);
+		transition:
+			transform 280ms cubic-bezier(0.32, 0.72, 0, 1),
+			width 280ms cubic-bezier(0.32, 0.72, 0, 1),
+			height 280ms cubic-bezier(0.32, 0.72, 0, 1),
+			opacity 120ms ease;
+	}
+
+	.lg-hl[data-hl-visible="true"]::before {
+		opacity: 1;
+	}
+
+	.lg-hl[data-hl-jump="true"]::before {
+		transition: opacity 120ms ease;
+	}
 }
 
 /* 移动端底部安全区适配 */

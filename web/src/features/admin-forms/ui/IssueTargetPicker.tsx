@@ -1,5 +1,6 @@
 import type { AssigneeDTO } from "@entities/form/model/types";
 import { cn } from "@shared/lib/cn";
+import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Check, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { Button as AriaButton, Dialog, DialogTrigger, Popover } from "react-aria-components";
@@ -101,7 +102,11 @@ export function IssueTargetPicker({
 								<span className={radio(value.kind === "unassigned")} />
 							</button>
 							<div className="mx-1.5 my-1 h-px bg-mist" />
-							<div className="max-h-[220px] overflow-y-auto">
+							<ScrollArea
+								className="max-h-[220px]"
+								viewportClassName="p-0"
+								aria-label="选择责任人"
+							>
 								{list.map((a) => {
 									const on = ids.includes(a.id);
 									return (
@@ -148,7 +153,7 @@ export function IssueTargetPicker({
 											: "还没有责任人，先在「责任人」里添加"}
 									</div>
 								)}
-							</div>
+							</ScrollArea>
 						</>
 					)}
 				</Dialog>
