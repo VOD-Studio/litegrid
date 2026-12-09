@@ -28,6 +28,10 @@ _Avoid_: Question, defect, ticket, item
 The current submitted evidence (rectification photos and optional notes) for a specific Issue; submitting transitions the Issue to `rectified`, while an Admin rejection transitions it to `rejected` with an optional reason.
 _Avoid_: Answer, reply, submission
 
+**Review（复核）**:
+An Admin's confirmation of the current Rectification submission (`rectified` or `partial`), recorded on the Rectification without changing the Issue status. An Issue whose current submission is not yet confirmed is awaiting review（待复核）; resubmitting clears the confirmation, and rejecting removes it from the queue.
+_Avoid_: Approval, audit, check
+
 **Progress（整改进度）**:
 The ratio of `rectified` Issues to total Issues for an Assignee or Form; `pending` and `rejected` Issues count as incomplete.
 _Avoid_: Completion rate, score

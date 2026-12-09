@@ -217,6 +217,22 @@ func (i *Issue) DisplayTitle() string {
 	return "未命名问题"
 }
 
+// AwaitingReview 判断问题是否处于待复核：完全或部分整改已提交、管理员尚未确认这次提交。
+func (i *Issue) AwaitingReview() bool {
+	if i.Status != IssueStatusRectified && i.Status != IssueStatusPartial {
+		return false
+	}
+	return i.Rectification != nil && i.Rectification.SubmittedAt != nil && i.Rectification.ReviewedAt == nil
+}
+
+// CanConfirmReview 校验复核确认不变量：只有已提交的完全或部分整改可以确认或撤销确认。
+func CanConfirmReview(status IssueStatus, submitted bool) error {
+	if (status != IssueStatusRectified && status != IssueStatusPartial) || !submitted {
+		return shared.Conflict("只有已提交整改的问题可以确认复核")
+	}
+	return nil
+}
+
 // ValidateIssueContent 校验问题项不变量：标题、内容与问题原图至少填一项，原图最多 9 张。
 func ValidateIssueContent(title, description string, photoCount int) error {
 	if strings.TrimSpace(title) == "" && strings.TrimSpace(description) == "" && photoCount == 0 {
@@ -243,6 +259,8 @@ type Rectification struct {
 	RejectedAt *time.Time
 	// SubmittedAt 最近一次提交整改时间
 	SubmittedAt *time.Time
+	// ReviewedAt 管理员确认当前这次提交的时间；重新提交时清空，为 nil 且已提交即处于待复核
+	ReviewedAt *time.Time
 	// UpdatedAt 更新时间
 	UpdatedAt time.Time
 	// ExtraPayload 未来附加扩展字段载荷（ADR-0001）
@@ -348,6 +366,8 @@ type FormSummary struct {
 	Progress Progress
 	// LatestSubmittedAt 最近一次整改提交时间
 	LatestSubmittedAt *time.Time
+	// ReviewCount 已提交整改但管理员尚未确认的问题数（待复核）
+	ReviewCount int
 }
 
 // ActivityEvent 表单最近动态条目（新增、认领、部分整改、完全整改或驳回事件）。
@@ -601,6 +621,10 @@ type Repository interface {
 	UpdateSelfReportSubmission(ctx context.Context, formID, issueID uuid.UUID, title, description string, origPhotoIDs []uuid.UUID, status IssueStatus, note string, recPhotoIDs []uuid.UUID, submittedAt time.Time) (*Issue, error)
 	CreateSelfReportSubmissions(ctx context.Context, formID uuid.UUID, items []SelfReportRecord) ([]*Issue, error)
 	RejectRectification(ctx context.Context, formID, issueID uuid.UUID, reason string, rejectedAt time.Time) (*Issue, error)
+	// SetIssueReviewed 写入或清空当前提交的复核确认时间；reviewedAt 为 nil 表示撤销确认。
+	SetIssueReviewed(ctx context.Context, formID, issueID uuid.UUID, reviewedAt *time.Time) (*Issue, error)
+	// ListReviewQueue 列出所有收集中表单里待复核的问题，按提交时间从早到晚。
+	ListReviewQueue(ctx context.Context) ([]*Issue, error)
 	GetFormProgress(ctx context.Context, formID uuid.UUID) (Progress, error)
 	CountTodaySubmitted(ctx context.Context, formID uuid.UUID, since time.Time) (int, error)
 	ListRecentActivity(ctx context.Context, formID uuid.UUID, limit int) ([]ActivityEvent, error)

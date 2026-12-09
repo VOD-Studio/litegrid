@@ -695,6 +695,53 @@ func (h *FormHandler) RejectIssue(w http.ResponseWriter, r *http.Request) {
 	response.WriteJSON(w, http.StatusOK, ToIssueDTO(iss, adminMediaPrefix(formID)))
 }
 
+// ConfirmReview 确认当前这次整改提交（POST），DELETE 撤销确认。
+func (h *FormHandler) ConfirmReview(w http.ResponseWriter, r *http.Request) {
+	h.setReviewed(w, r, true)
+}
+
+func (h *FormHandler) UndoReview(w http.ResponseWriter, r *http.Request) {
+	h.setReviewed(w, r, false)
+}
+
+func (h *FormHandler) setReviewed(w http.ResponseWriter, r *http.Request, confirm bool) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	issueID, err := parseUUIDParam(r, "issueId", "问题 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var iss *form.Issue
+	if confirm {
+		iss, err = h.formSvc.ConfirmReview(r.Context(), formID, issueID)
+	} else {
+		iss, err = h.formSvc.UndoReview(r.Context(), formID, issueID)
+	}
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToIssueDTO(iss, adminMediaPrefix(formID)))
+}
+
+// ListReviewQueue 跨表单待复核队列；每项的图片地址按所属表单生成。
+func (h *FormHandler) ListReviewQueue(w http.ResponseWriter, r *http.Request) {
+	issues, err := h.formSvc.ListReviewQueue(r.Context())
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	items := make([]IssueDTO, 0, len(issues))
+	for _, iss := range issues {
+		items = append(items, ToIssueDTO(iss, adminMediaPrefix(iss.FormID)))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 // ============================================================
 // 管理员图片上传与受控读取
 // ============================================================

@@ -817,6 +817,22 @@ func (s *Service) RejectIssue(ctx context.Context, formID, issueID uuid.UUID, re
 	return s.forms.RejectRectification(ctx, formID, issueID, strings.TrimSpace(reason), time.Now().UTC())
 }
 
+// ConfirmReview 管理员确认当前这次整改提交，问题离开待复核队列；状态不变。
+func (s *Service) ConfirmReview(ctx context.Context, formID, issueID uuid.UUID) (*form.Issue, error) {
+	now := time.Now().UTC()
+	return s.forms.SetIssueReviewed(ctx, formID, issueID, &now)
+}
+
+// UndoReview 撤销复核确认，问题回到待复核队列（用于「通过」后的撤销）。
+func (s *Service) UndoReview(ctx context.Context, formID, issueID uuid.UUID) (*form.Issue, error) {
+	return s.forms.SetIssueReviewed(ctx, formID, issueID, nil)
+}
+
+// ListReviewQueue 列出跨表单的待复核问题。
+func (s *Service) ListReviewQueue(ctx context.Context) ([]*form.Issue, error) {
+	return s.forms.ListReviewQueue(ctx)
+}
+
 func (s *Service) findAssigneeByNameLabel(ctx context.Context, formID uuid.UUID, name, label string) (*form.Assignee, error) {
 	list, err := s.forms.ListAssignees(ctx, formID)
 	if err != nil {

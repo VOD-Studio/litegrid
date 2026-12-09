@@ -101,6 +101,8 @@ type FormSummaryDTO struct {
 	UnassignedCount        int         `json:"unassigned_count"`
 	Progress               ProgressDTO `json:"progress"`
 	LatestSubmittedAt      *time.Time  `json:"latest_submitted_at"`
+	// ReviewCount 已提交但管理员尚未确认的问题数
+	ReviewCount int `json:"review_count"`
 }
 
 func ToFormSummaryDTO(s *form.FormSummary) FormSummaryDTO {
@@ -111,6 +113,7 @@ func ToFormSummaryDTO(s *form.FormSummary) FormSummaryDTO {
 		UnassignedCount:        s.UnassignedCount,
 		Progress:               ToProgressDTO(s.Progress),
 		LatestSubmittedAt:      s.LatestSubmittedAt,
+		ReviewCount:            s.ReviewCount,
 	}
 }
 
@@ -366,12 +369,14 @@ func ToPhotoRefDTOs(refs []form.PhotoRef, urlPrefix string) []PhotoRefDTO {
 }
 
 type RectificationDTO struct {
-	Note           string        `json:"note"`
-	RejectedReason string        `json:"rejected_reason"`
-	RejectedAt     *time.Time    `json:"rejected_at"`
-	SubmittedAt    *time.Time    `json:"submitted_at"`
-	UpdatedAt      time.Time     `json:"updated_at"`
-	Photos         []PhotoRefDTO `json:"photos"`
+	Note           string     `json:"note"`
+	RejectedReason string     `json:"rejected_reason"`
+	RejectedAt     *time.Time `json:"rejected_at"`
+	SubmittedAt    *time.Time `json:"submitted_at"`
+	// ReviewedAt 管理员确认当前这次提交的时间；为 null 且已提交即待复核
+	ReviewedAt *time.Time    `json:"reviewed_at"`
+	UpdatedAt  time.Time     `json:"updated_at"`
+	Photos     []PhotoRefDTO `json:"photos"`
 }
 
 type IssueDTO struct {
@@ -399,6 +404,7 @@ func ToIssueDTO(iss *form.Issue, mediaURLPrefix string) IssueDTO {
 			RejectedReason: iss.Rectification.RejectedReason,
 			RejectedAt:     iss.Rectification.RejectedAt,
 			SubmittedAt:    iss.Rectification.SubmittedAt,
+			ReviewedAt:     iss.Rectification.ReviewedAt,
 			UpdatedAt:      iss.Rectification.UpdatedAt,
 			Photos:         ToPhotoRefDTOs(iss.Rectification.Photos, mediaURLPrefix),
 		}

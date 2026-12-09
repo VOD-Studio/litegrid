@@ -2,6 +2,7 @@ package form_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -67,4 +68,28 @@ func TestParseAssigneeLines(t *testing.T) {
 	require.Equal(t, "质检部", items[3].Label)
 	require.Equal(t, "王五", items[4].Name)
 	require.Equal(t, "维修组", items[4].Label)
+}
+
+func TestAwaitingReview(t *testing.T) {
+	now := time.Now()
+	submitted := &form.Rectification{SubmittedAt: &now}
+	reviewed := &form.Rectification{SubmittedAt: &now, ReviewedAt: &now}
+
+	cases := []struct {
+		name string
+		iss  form.Issue
+		want bool
+	}{
+		{"完全整改未确认", form.Issue{Status: form.IssueStatusRectified, Rectification: submitted}, true},
+		{"部分整改未确认", form.Issue{Status: form.IssueStatusPartial, Rectification: submitted}, true},
+		{"已确认", form.Issue{Status: form.IssueStatusRectified, Rectification: reviewed}, false},
+		{"已驳回", form.Issue{Status: form.IssueStatusRejected, Rectification: submitted}, false},
+		{"未提交", form.Issue{Status: form.IssueStatusPending}, false},
+	}
+	for _, c := range cases {
+		require.Equal(t, c.want, c.iss.AwaitingReview(), c.name)
+	}
+
+	require.Error(t, form.CanConfirmReview(form.IssueStatusPending, false), "待整改的问题不应允许确认复核")
+	require.NoError(t, form.CanConfirmReview(form.IssueStatusRectified, true))
 }
