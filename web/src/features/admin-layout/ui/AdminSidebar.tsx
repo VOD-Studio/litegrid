@@ -1,6 +1,7 @@
 import type { AdminDTO } from "@entities/admin/model/types";
 import type { FormSummaryDTO } from "@entities/form/model/types";
 import { cn } from "@shared/lib/cn";
+import { LIST_HIGHLIGHT_ITEM, ListHighlight } from "@shared/ui/ListHighlight";
 import { Logo, LogoMark } from "@shared/ui/Logo";
 import { ProgressRing } from "@shared/ui/ProgressRing";
 import { Link } from "@tanstack/react-router";
@@ -18,7 +19,9 @@ export interface AdminSidebarProps {
 const NAV_BASE =
 	"flex h-9 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-ink-2 transition-colors";
 const NAV_ON = "bg-white font-medium text-foreground shadow-[var(--shadow-soft)]";
-const NAV_OFF = "hover:bg-[rgba(91,101,119,0.09)] hover:text-foreground";
+/** 悬停底色由 ListHighlight 的滑块承担，条目只改文字色 */
+const NAV_OFF = "hover:text-foreground";
+const HL_COLOR = "rgba(91,101,119,0.09)";
 
 function NavIcon({ active, children }: { active: boolean; children: ReactNode }) {
 	return <span className={cn("shrink-0", active ? "text-brand" : "text-muted")}>{children}</span>;
@@ -33,14 +36,11 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 	const isSuper = admin.role === "super_admin";
 	const isForms = pathname === "/admin" || pathname.startsWith("/admin/forms");
 	const isReports = pathname.startsWith("/admin/reports");
+	const isReview = pathname.startsWith("/admin/review");
 	const isAccounts = pathname.startsWith("/admin/accounts");
 
 	const openForms = forms.filter((f) => f.status === "open");
-	const reviewForms = openForms.filter((f) => f.progress.rectified + f.progress.partial > 0);
-	const reviewCount = reviewForms.reduce(
-		(n, f) => n + f.progress.rectified + f.progress.partial,
-		0,
-	);
+	const reviewCount = openForms.reduce((n, f) => n + f.review_count, 0);
 	const pill = (on: boolean) =>
 		cn("rounded-lg px-2.5 py-1.5", on ? "bg-white shadow-[var(--shadow-soft)]" : "text-muted");
 
@@ -52,6 +52,9 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 					<LogoMark size={28} />
 				</Link>
 				<nav className="flex items-center gap-1 text-[13px]" aria-label="主导航">
+					<Link to="/admin/review" className={pill(isReview)}>
+						复核{reviewCount > 0 ? ` ${reviewCount}` : ""}
+					</Link>
 					<Link to="/admin" className={pill(isForms)}>
 						表单
 					</Link>
@@ -99,25 +102,32 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 					</span>
 				</button>
 
-				<nav className="flex flex-col gap-0.5" aria-label="主导航">
-					{reviewForms[0] && (
-						<Link
-							to="/admin/forms/$formId"
-							params={{ formId: reviewForms[0].id }}
-							search={{ tab: "submissions" }}
-							className={cn(NAV_BASE, NAV_OFF)}
-						>
-							<NavIcon active={false}>
-								<Inbox className="size-[17px]" />
-							</NavIcon>
-							<span className="flex-1">整改可复核</span>
+				<ListHighlight
+					as="nav"
+					color={HL_COLOR}
+					radius={9}
+					className="flex flex-col gap-0.5"
+					aria-label="主导航"
+				>
+					<Link
+						to="/admin/review"
+						{...LIST_HIGHLIGHT_ITEM}
+						aria-current={isReview ? "page" : undefined}
+						className={cn(NAV_BASE, isReview ? NAV_ON : NAV_OFF)}
+					>
+						<NavIcon active={isReview}>
+							<Inbox className="size-[17px]" />
+						</NavIcon>
+						<span className="flex-1">待复核</span>
+						{reviewCount > 0 && (
 							<span className="num inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-[11.5px] font-semibold text-white">
 								{reviewCount}
 							</span>
-						</Link>
-					)}
+						)}
+					</Link>
 					<Link
 						to="/admin"
+						{...LIST_HIGHLIGHT_ITEM}
 						aria-current={isForms ? "page" : undefined}
 						className={cn(NAV_BASE, isForms ? NAV_ON : NAV_OFF)}
 					>
@@ -129,6 +139,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 					</Link>
 					<Link
 						to="/admin/reports"
+						{...LIST_HIGHLIGHT_ITEM}
 						aria-current={isReports ? "page" : undefined}
 						className={cn(NAV_BASE, isReports ? NAV_ON : NAV_OFF)}
 					>
@@ -140,6 +151,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 					{isSuper && (
 						<Link
 							to="/admin/accounts"
+							{...LIST_HIGHLIGHT_ITEM}
 							aria-current={isAccounts ? "page" : undefined}
 							className={cn(NAV_BASE, isAccounts ? NAV_ON : NAV_OFF)}
 						>
@@ -149,12 +161,16 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 							<span className="flex-1">管理员</span>
 						</Link>
 					)}
-				</nav>
+				</ListHighlight>
 
 				{openForms.length > 0 && (
 					<>
 						<p className="mx-2.5 mt-[26px] mb-2 text-xs text-muted">正在收集</p>
-						<div className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
+						<ListHighlight
+							color={HL_COLOR}
+							radius={9}
+							className="flex min-h-0 flex-col gap-0.5 overflow-y-auto"
+						>
 							{openForms.slice(0, 8).map((f) => {
 								const on = pathname.startsWith(`/admin/forms/${f.id}`);
 								return (
@@ -162,6 +178,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 										key={f.id}
 										to="/admin/forms/$formId"
 										params={{ formId: f.id }}
+										{...LIST_HIGHLIGHT_ITEM}
 										aria-current={on ? "page" : undefined}
 										className={cn(
 											NAV_BASE,
@@ -182,7 +199,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 									</Link>
 								);
 							})}
-						</div>
+						</ListHighlight>
 					</>
 				)}
 

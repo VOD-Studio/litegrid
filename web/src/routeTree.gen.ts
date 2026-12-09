@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAccountsRouteImport } from './routes/admin.accounts'
 import { Route as AdminReportsRouteImport } from './routes/admin.reports'
+import { Route as AdminReviewRouteImport } from './routes/admin.review'
 import { Route as FTokenRouteImport } from './routes/f.$token'
 import { Route as AdminFormsFormIdRouteImport } from './routes/admin.forms.$formId'
 import { Route as AdminFormsNewRouteImport } from './routes/admin.forms.new'
@@ -50,6 +51,11 @@ const AdminReportsRoute = AdminReportsRouteImport.update({
   path: '/reports',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminReviewRoute = AdminReviewRouteImport.update({
+  id: '/review',
+  path: '/review',
+  getParentRoute: () => AdminRoute,
+} as any)
 const FTokenRoute = FTokenRouteImport.update({
   id: '/f/$token',
   path: '/f/$token',
@@ -77,6 +83,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/admin/accounts': typeof AdminAccountsRoute
   '/admin/reports': typeof AdminReportsRoute
+  '/admin/review': typeof AdminReviewRoute
   '/f/$token': typeof FTokenRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/forms/$formId': typeof AdminFormsFormIdRoute
@@ -88,6 +95,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/admin/accounts': typeof AdminAccountsRoute
   '/admin/reports': typeof AdminReportsRoute
+  '/admin/review': typeof AdminReviewRoute
   '/f/$token': typeof FTokenRoute
   '/admin': typeof AdminIndexRoute
   '/admin/forms/$formId': typeof AdminFormsFormIdRoute
@@ -101,6 +109,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/admin/accounts': typeof AdminAccountsRoute
   '/admin/reports': typeof AdminReportsRoute
+  '/admin/review': typeof AdminReviewRoute
   '/f/$token': typeof FTokenRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/forms/$formId': typeof AdminFormsFormIdRoute
@@ -115,6 +124,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/admin/accounts'
     | '/admin/reports'
+    | '/admin/review'
     | '/f/$token'
     | '/admin/'
     | '/admin/forms/$formId'
@@ -126,6 +136,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/admin/accounts'
     | '/admin/reports'
+    | '/admin/review'
     | '/f/$token'
     | '/admin'
     | '/admin/forms/$formId'
@@ -138,6 +149,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/admin/accounts'
     | '/admin/reports'
+    | '/admin/review'
     | '/f/$token'
     | '/admin/'
     | '/admin/forms/$formId'
@@ -196,6 +208,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminReportsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/review': {
+      id: '/admin/review'
+      path: '/review'
+      fullPath: '/admin/review'
+      preLoaderRoute: typeof AdminReviewRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/f/$token': {
       id: '/f/$token'
       path: '/f/$token'
@@ -230,6 +249,7 @@ declare module '@tanstack/react-router' {
 interface AdminRouteChildren {
   AdminAccountsRoute: typeof AdminAccountsRoute
   AdminReportsRoute: typeof AdminReportsRoute
+  AdminReviewRoute: typeof AdminReviewRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminFormsFormIdRoute: typeof AdminFormsFormIdRoute
   AdminFormsNewRoute: typeof AdminFormsNewRoute
@@ -239,6 +259,7 @@ interface AdminRouteChildren {
 const AdminRouteChildren: AdminRouteChildren = {
   AdminAccountsRoute: AdminAccountsRoute,
   AdminReportsRoute: AdminReportsRoute,
+  AdminReviewRoute: AdminReviewRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminFormsFormIdRoute: AdminFormsFormIdRoute,
   AdminFormsNewRoute: AdminFormsNewRoute,

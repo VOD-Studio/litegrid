@@ -139,15 +139,10 @@ function AdminFormsListPage() {
 		);
 	}, [forms, tab, search]);
 
-	const review = useMemo(() => {
-		const withSubs = forms.filter(
-			(f) => f.status === "open" && f.progress.rectified + f.progress.partial > 0,
-		);
-		return {
-			count: withSubs.reduce((n, f) => n + f.progress.rectified + f.progress.partial, 0),
-			firstId: withSubs[0]?.id ?? null,
-		};
-	}, [forms]);
+	const reviewCount = useMemo(
+		() => forms.filter((f) => f.status === "open").reduce((n, f) => n + f.review_count, 0),
+		[forms],
+	);
 
 	const openForm = (f: FormSummaryDTO) => {
 		if (f.status === "draft") {
@@ -252,16 +247,14 @@ function AdminFormsListPage() {
 						<p className="mt-2 text-muted">
 							<span className="num font-semibold text-foreground">{counts.open}</span>{" "}
 							个表单正在收集
-							{review.count > 0 && review.firstId && (
+							{reviewCount > 0 && (
 								<>
 									，
 									<Link
-										to="/admin/forms/$formId"
-										params={{ formId: review.firstId }}
-										search={{ tab: "submissions" }}
+										to="/admin/review"
 										className="font-medium text-brand hover:text-brand-deep"
 									>
-										<span className="num">{review.count}</span> 条整改可以复核 →
+										<span className="num">{reviewCount}</span> 条整改待复核 →
 									</Link>
 								</>
 							)}

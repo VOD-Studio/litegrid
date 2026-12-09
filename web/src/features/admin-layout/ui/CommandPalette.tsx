@@ -2,7 +2,7 @@ import type { FormSummaryDTO } from "@entities/form/model/types";
 import { cn } from "@shared/lib/cn";
 import { ProgressRing } from "@shared/ui/ProgressRing";
 import { useNavigate } from "@tanstack/react-router";
-import { BarChart3, Plus, Search, ShieldCheck } from "lucide-react";
+import { BarChart3, Inbox, Plus, Search, ShieldCheck } from "lucide-react";
 import {
 	createContext,
 	type ReactNode,
@@ -83,6 +83,13 @@ export function CommandPaletteProvider({
 				label: "新建表单",
 				icon: <Plus className="size-4" />,
 				run: go(() => void navigate({ to: "/admin/forms/new" })),
+			},
+			{
+				key: "review",
+				group: "操作",
+				label: "去复核新提交的整改",
+				icon: <Inbox className="size-4" />,
+				run: go(() => void navigate({ to: "/admin/review" })),
 			},
 			{
 				key: "reports",
