@@ -224,7 +224,7 @@ export function MobilePhotoUploader({
 					{value.map((item, idx) => (
 						<div
 							key={item.localId}
-							className="group relative aspect-square overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100"
+							className="group relative aspect-square overflow-hidden rounded-xl border border-transparent bg-oat"
 						>
 							<button
 								type="button"
@@ -240,7 +240,7 @@ export function MobilePhotoUploader({
 										loading="lazy"
 									/>
 								) : (
-									<div className="flex size-full items-center justify-center text-xs text-zinc-400">
+									<div className="flex size-full items-center justify-center text-xs text-muted">
 										照片 {idx + 1}
 									</div>
 								)}
@@ -256,7 +256,7 @@ export function MobilePhotoUploader({
 							)}
 
 							{item.status === "error" && (
-								<div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-red-950/85 p-2 text-center text-white">
+								<div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-ink/85 p-2 text-center text-white">
 									<span className="line-clamp-2 text-[11px] leading-tight">
 										{item.error ?? "上传失败"}
 									</span>
@@ -280,7 +280,7 @@ export function MobilePhotoUploader({
 								<button
 									type="button"
 									onClick={() => removeItem(item.localId)}
-									className="absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-full bg-black/65 text-white shadow-xs transition hover:bg-rose-600"
+									className="absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-full bg-black/65 text-white shadow-xs transition hover:bg-st-rej"
 									aria-label={`删除第 ${idx + 1} 张照片`}
 								>
 									<Trash2 className="size-3.5" />
@@ -294,17 +294,17 @@ export function MobilePhotoUploader({
 							<button
 								type="button"
 								onClick={() => cameraInputRef.current?.click()}
-								className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 text-zinc-600 transition hover:border-zinc-500 hover:bg-zinc-100 active:scale-[0.98]"
+								className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl bg-white text-clay-strong shadow-[inset_0_0_0_1.5px_#ebd3c8] transition active:scale-95 active:bg-clay-soft disabled:opacity-50"
 							>
-								<Camera className="size-5 text-zinc-500" />
+								<Camera className="size-5 text-muted" />
 								<span className="text-xs font-medium whitespace-nowrap">拍照</span>
 							</button>
 							<button
 								type="button"
 								onClick={() => albumInputRef.current?.click()}
-								className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 text-zinc-600 transition hover:border-zinc-500 hover:bg-zinc-100 active:scale-[0.98]"
+								className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-xl bg-white text-clay-strong shadow-[inset_0_0_0_1.5px_#ebd3c8] transition active:scale-95 active:bg-clay-soft disabled:opacity-50"
 							>
-								<ImagePlus className="size-5 text-zinc-500" />
+								<ImagePlus className="size-5 text-muted" />
 								<span className="text-xs font-medium whitespace-nowrap">相册</span>
 							</button>
 						</>

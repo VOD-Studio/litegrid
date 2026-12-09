@@ -162,6 +162,22 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
+
+	/* 统一 HeroUI 按钮与卡片的外形：圆角矩形、描边按钮改为暖色块（不使用边框） */
+	.button {
+		border-radius: 10px;
+	}
+
+	.button--outline {
+		border-color: transparent;
+		--button-bg: var(--surface-secondary);
+		--button-bg-hover: var(--surface-tertiary);
+		--button-bg-pressed: var(--surface-tertiary);
+	}
+
+	.card {
+		border-radius: 16px;
+	}
 }
 
 @layer utilities {

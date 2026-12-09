@@ -43,9 +43,13 @@ export function DialogShell({
 				<Modal.Dialog>
 					<Modal.CloseTrigger />
 					<Modal.Header>
-						<Modal.Heading>{title}</Modal.Heading>
+						<Modal.Heading className="font-serif text-xl font-medium">
+							{title}
+						</Modal.Heading>
 						{description && (
-							<p className="mt-1 text-xs leading-relaxed text-muted">{description}</p>
+							<p className="mt-1.5 text-[13px] leading-relaxed text-muted">
+								{description}
+							</p>
 						)}
 					</Modal.Header>
 					<Modal.Body className="py-3">{children}</Modal.Body>
