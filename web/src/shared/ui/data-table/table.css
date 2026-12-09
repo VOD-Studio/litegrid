@@ -1,0 +1,700 @@
+/*
+ * 表格（移植自 violet @violet/ui table.css）：
+ * 不套卡片，表头一条细线、行间一条细线。Table 原语（.v-table*）与 DataTable（.v-data-table*）共用一份外观。
+ * 行底色走 --v-table-rb（每行重新求值），固定列与表头据此保持不透明；表格放在 --surface 以外的底上时覆盖 --v-table-bg。
+ */
+@layer components {
+	.v-table,
+	.v-data-table {
+		--v-table-bg: var(--surface);
+		--v-table-rule: rgba(15, 27, 45, 0.09);
+		--v-table-rule-soft: rgba(15, 27, 45, 0.06);
+		--v-table-rule2: rgba(15, 27, 45, 0.28);
+		--v-table-sunk: var(--surface-secondary);
+		--v-table-ring: var(--focus);
+		--v-table-deco: var(--accent);
+	}
+
+	.v-table[data-density="compact"],
+	.v-data-table[data-density="compact"] {
+		--v-table-head-h: 2.25rem;
+		--v-table-row-h: 2.5rem;
+	}
+
+	.v-table__container {
+		position: relative;
+		inline-size: 100%;
+		overflow-x: auto;
+	}
+
+	.v-table {
+		box-sizing: border-box;
+		inline-size: 100%;
+		border-collapse: separate;
+		border-spacing: 0;
+		caption-side: bottom;
+		color: var(--foreground);
+		font-size: 0.875rem;
+	}
+
+	.v-table__row {
+		--v-table-rb: var(--v-table-bg, var(--surface));
+	}
+
+	.v-table__footer > .v-table__row {
+		--v-table-rb: var(--v-table-sunk);
+	}
+
+	.v-table__body > .v-table__row:hover:not(.v-table__expanded, .v-table__state-row) {
+		--v-table-rb: color-mix(
+			in oklab,
+			var(--v-table-sunk) 60%,
+			var(--v-table-bg, var(--surface))
+		);
+	}
+
+	.v-table__row[data-state="selected"] {
+		--v-table-rb: color-mix(
+			in oklab,
+			var(--v-table-deco) 5%,
+			var(--v-table-bg, var(--surface))
+		);
+	}
+
+	.v-table__body > .v-table__row[data-state="selected"]:hover:not(.v-table__expanded) {
+		--v-table-rb: color-mix(
+			in oklab,
+			var(--v-table-deco) 8%,
+			var(--v-table-bg, var(--surface))
+		);
+	}
+
+	.v-table__row[data-clickable] {
+		cursor: pointer;
+	}
+
+	.v-table__head,
+	.v-table__cell {
+		box-sizing: border-box;
+		padding: 0 0.75rem;
+		border-block-end: 1px solid var(--v-table-rule-soft);
+		background-color: var(--v-table-rb, var(--v-table-bg, var(--surface)));
+		text-align: start;
+		vertical-align: middle;
+		white-space: nowrap;
+	}
+
+	.v-table__head {
+		block-size: var(--v-table-head-h, 2.375rem);
+		border-block-end-color: var(--v-table-rule);
+		color: var(--muted);
+		font-size: 0.78125rem;
+		font-weight: 400;
+	}
+
+	.v-table__cell {
+		block-size: var(--v-table-row-h, 3.25rem);
+		transition: background-color 120ms ease-out;
+	}
+
+	.v-table__head[scope="row"] {
+		block-size: var(--v-table-row-h, 3.25rem);
+		color: var(--foreground);
+		font-size: inherit;
+	}
+
+	.v-table__footer > .v-table__row > :is(.v-table__cell, .v-table__head) {
+		block-size: 2.75rem;
+		border-block-start: 1px solid var(--v-table-rule);
+		border-block-end: 0;
+		background-color: var(--v-table-sunk);
+		font-weight: 600;
+	}
+
+	.v-table__footer > .v-table__row > :first-child {
+		border-start-start-radius: 10px;
+		border-end-start-radius: 10px;
+	}
+
+	.v-table__footer > .v-table__row > :last-child {
+		border-start-end-radius: 10px;
+		border-end-end-radius: 10px;
+	}
+
+	.v-table__caption {
+		margin-block-start: 1rem;
+		color: var(--muted);
+		font-size: 0.875rem;
+	}
+
+	:is(.v-table__head, .v-table__cell)[data-align="center"] {
+		text-align: center;
+	}
+
+	:is(.v-table__head, .v-table__cell)[data-align="right"] {
+		text-align: end;
+		font-variant-numeric: tabular-nums;
+	}
+
+	:is(.v-table__head, .v-table__cell)[data-gutter] {
+		padding: 0;
+		text-align: center;
+	}
+
+	.v-table__num {
+		font-family: var(--font-num);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.v-table__cell-content {
+		display: flex;
+		align-items: center;
+		justify-content: flex-start;
+		min-inline-size: 0;
+	}
+
+	.v-table__cell[data-align="center"] > .v-table__cell-content {
+		justify-content: center;
+	}
+
+	.v-table__cell[data-align="right"] > .v-table__cell-content {
+		justify-content: flex-end;
+	}
+
+	.v-table__cell-content[data-fit-content] {
+		inline-size: max-content;
+	}
+
+	.v-table__truncate {
+		display: block;
+		min-inline-size: 0;
+		max-inline-size: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.v-table__tip-target {
+		cursor: default;
+	}
+
+	.v-table__sr {
+		position: absolute;
+		inline-size: 1px;
+		block-size: 1px;
+		margin: -1px;
+		padding: 0;
+		border: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	/* ---- 表头：排序与列宽手柄 ---- */
+
+	.v-table__sort {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		block-size: 1.5rem;
+		padding: 0 2px;
+		border: 0;
+		border-radius: 5px;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+		transition: color 160ms ease-out;
+	}
+
+	.v-table__sort:hover {
+		color: var(--foreground);
+	}
+
+	.v-table__sort:focus-visible {
+		outline: none;
+		box-shadow: inset 0 0 0 1.5px var(--v-table-ring);
+	}
+
+	.v-table__head[data-align="right"] .v-table__sort {
+		flex-direction: row-reverse;
+	}
+
+	.v-table__head[data-sorted] {
+		color: var(--v-table-deco);
+		font-weight: 500;
+	}
+
+	.v-table__sort-icon {
+		flex: none;
+	}
+
+	.v-table__sort-icon[data-idle] {
+		opacity: 0;
+		transition: opacity 160ms ease-out;
+	}
+
+	.v-table__sort:is(:hover, :focus-visible) .v-table__sort-icon[data-idle] {
+		opacity: 0.5;
+	}
+
+	.v-table__resizer {
+		position: absolute;
+		inset-block: 0.5rem;
+		inset-inline-end: 0;
+		z-index: 1;
+		inline-size: 0.625rem;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		cursor: col-resize;
+		touch-action: none;
+	}
+
+	.v-table__resizer::after {
+		content: "";
+		position: absolute;
+		inset-block: 0;
+		inset-inline-end: 0;
+		inline-size: 1px;
+		background-color: transparent;
+		transition: background-color 160ms ease-out;
+	}
+
+	.v-table__head:hover .v-table__resizer::after {
+		background-color: var(--v-table-rule);
+	}
+
+	.v-table__head .v-table__resizer:is(:hover, :focus-visible)::after {
+		background-color: var(--v-table-rule2);
+	}
+
+	.v-table__head .v-table__resizer:is([data-dragging], :active)::after {
+		inline-size: 2px;
+		background-color: var(--v-table-deco);
+	}
+
+	.v-table__resizer:focus-visible {
+		outline: none;
+		box-shadow: inset 0 0 0 1.5px var(--v-table-ring);
+	}
+
+	.v-table__icon-button {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		inline-size: 1.625rem;
+		block-size: 1.625rem;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: transparent;
+		color: var(--muted);
+		cursor: pointer;
+		transition:
+			background-color 120ms ease-out,
+			color 120ms ease-out;
+	}
+
+	.v-table__icon-button:is(:hover, [aria-expanded="true"]) {
+		background-color: var(--v-table-sunk);
+		color: var(--foreground);
+	}
+
+	.v-table__icon-button:focus-visible {
+		outline: none;
+		box-shadow: inset 0 0 0 1.5px var(--v-table-ring);
+	}
+
+	.v-table__expand-icon {
+		transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1);
+	}
+
+	.v-table__expand-icon[data-open] {
+		transform: rotate(90deg);
+	}
+
+	/* ---- DataTable ---- */
+
+	.v-data-table {
+		display: flex;
+		flex-direction: column;
+		inline-size: 100%;
+		min-inline-size: 0;
+		max-block-size: 100%;
+		min-block-size: 0;
+	}
+
+	.v-data-table__toolbar {
+		display: flex;
+		flex: none;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+		margin-block-end: 0.875rem;
+	}
+
+	.v-data-table__frame {
+		position: relative;
+		display: flex;
+		flex: 1 1 0%;
+		flex-direction: column;
+		min-block-size: 0;
+	}
+
+	.v-data-table__scroller {
+		display: flex;
+		flex: 1 1 0%;
+		flex-direction: column;
+		min-block-size: 0;
+	}
+
+	.v-data-table .v-table {
+		table-layout: fixed;
+	}
+
+	.v-data-table .v-table__head {
+		position: sticky;
+		inset-block-start: 0;
+		z-index: 3;
+	}
+
+	.v-data-table :is(.v-table__head, .v-table__cell)[data-sticky] {
+		position: sticky;
+		z-index: 2;
+	}
+
+	.v-data-table .v-table__head[data-sticky] {
+		z-index: 4;
+	}
+
+	/* 横向滚动出现时，固定列内侧边缘出细线与渐隐 */
+	.v-data-table [data-sticky-edge]::after {
+		content: "";
+		position: absolute;
+		inset-block: 0;
+		inline-size: 1.5rem;
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 160ms ease-out;
+	}
+
+	.v-data-table [data-sticky="left"][data-sticky-edge]::after {
+		inset-inline-start: 100%;
+		background:
+			linear-gradient(var(--v-table-rule), var(--v-table-rule)) left / 1px 100% no-repeat,
+			linear-gradient(to right, var(--v-table-rb, var(--surface)), transparent);
+	}
+
+	.v-data-table [data-sticky="right"][data-sticky-edge]::after {
+		inset-inline-end: 100%;
+		background:
+			linear-gradient(var(--v-table-rule), var(--v-table-rule)) right / 1px 100% no-repeat,
+			linear-gradient(to left, var(--v-table-rb, var(--surface)), transparent);
+	}
+
+	.v-data-table[data-scrolled-start] [data-sticky="left"][data-sticky-edge]::after,
+	.v-data-table[data-scrolled-end] [data-sticky="right"][data-sticky-edge]::after {
+		opacity: 1;
+	}
+
+	/* 展开面板 */
+	.v-table__expanded > .v-table__cell {
+		block-size: auto;
+		padding: 0;
+		border-block-end: 0;
+		white-space: normal;
+	}
+
+	.v-table__row[data-expanded] > .v-table__cell {
+		border-block-end-color: transparent;
+	}
+
+	.v-table__expanded[data-open] > .v-table__cell {
+		border-block-end: 1px solid var(--v-table-rule-soft);
+	}
+
+	.v-table__collapse {
+		display: grid;
+		grid-template-rows: 0fr;
+		transition: grid-template-rows var(--v-table-expand-duration, 280ms)
+			cubic-bezier(0.32, 0.72, 0, 1);
+	}
+
+	.v-table__collapse[data-open] {
+		grid-template-rows: 1fr;
+	}
+
+	.v-table__collapse-inner {
+		min-block-size: 0;
+		overflow: clip;
+	}
+
+	.v-table__panel-wrap {
+		box-sizing: border-box;
+		padding: 0.5rem 1rem 0.75rem calc(var(--v-table-lead, 0px) + 0.75rem);
+	}
+
+	.v-table__panel-wrap[data-fixed] {
+		position: sticky;
+		inset-inline-start: 0;
+		inline-size: var(--v-table-viewport, 100%);
+		max-inline-size: 100%;
+	}
+
+	.v-table__panel {
+		box-sizing: border-box;
+		max-inline-size: var(--v-table-panel-max, 760px);
+		padding: 0.75rem 1rem;
+		border-radius: 10px;
+		background-color: color-mix(
+			in oklab,
+			var(--v-table-sunk) 60%,
+			var(--v-table-bg, var(--surface))
+		);
+		font-size: 0.875rem;
+		white-space: normal;
+	}
+
+	/* ---- 批量操作：盖在表头原位 ---- */
+
+	.v-data-table__bulk {
+		position: absolute;
+		inset-block-start: 0;
+		inset-inline: var(--v-table-lead, 0px) 0;
+		z-index: 6;
+		box-sizing: border-box;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		block-size: var(--v-table-head-h, 2.375rem);
+		padding: 4px 4px 4px 0.75rem;
+		overflow-x: auto;
+		overflow-y: hidden;
+		scrollbar-width: none;
+		border-block-end: 1px solid var(--v-table-rule);
+		background-color: var(--v-table-bg, var(--surface));
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 160ms ease-out;
+	}
+
+	.v-data-table__bulk[data-open] {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.v-data-table__bulk-count {
+		flex: none;
+		padding-inline-end: 0.5rem;
+		font-size: 0.8125rem;
+		white-space: nowrap;
+	}
+
+	.v-data-table__bulk-count b {
+		font-weight: 600;
+	}
+
+	.v-data-table__bulk-divider {
+		flex: none;
+		inline-size: 1px;
+		block-size: 0.875rem;
+		margin-inline: 0.375rem;
+		background-color: var(--v-table-rule);
+	}
+
+	.v-data-table__bulk-spacer {
+		flex: 1 1 0;
+	}
+
+	/* ---- 状态行：从标题列起左对齐写在表体里 ---- */
+
+	.v-table__cell.v-table__state-cell {
+		block-size: auto;
+		padding: 0;
+		white-space: normal;
+	}
+
+	.v-data-table__state {
+		position: sticky;
+		inset-inline-start: 0;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 4px;
+		inline-size: var(--v-table-viewport, 100%);
+		max-inline-size: 100%;
+		min-block-size: 9.25rem;
+		padding: 1.75rem 1rem 1.75rem calc(var(--v-table-lead, 0px) + 0.75rem);
+	}
+
+	.v-data-table__state-title {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		color: var(--foreground);
+		font-size: 0.9375rem;
+		font-weight: 600;
+	}
+
+	.v-data-table__state-dot {
+		flex: none;
+		inline-size: 6px;
+		block-size: 6px;
+		border-radius: 50%;
+		background-color: var(--danger);
+	}
+
+	.v-data-table__state-text {
+		color: var(--muted);
+		font-size: 0.8125rem;
+	}
+
+	.v-data-table__state-text[data-mono] {
+		font-family: var(--font-mono);
+		font-size: 0.75rem;
+	}
+
+	.v-table__skeleton {
+		block-size: 10px;
+		border-radius: 5px;
+	}
+
+	/* ---- 分页栏（对齐 violet DataTableFooter + Pagination） ---- */
+
+	.v-data-table__footer {
+		display: flex;
+		flex: none;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.625rem;
+		margin-block-start: 0.875rem;
+		color: var(--muted);
+		font-size: 0.8125rem;
+	}
+
+	.v-data-table__total b {
+		color: var(--foreground);
+		font-weight: 500;
+	}
+
+	.v-data-table__page-size {
+		flex: none;
+		inline-size: 7rem;
+	}
+
+	.v-data-table__pager {
+		margin-inline-start: auto;
+	}
+
+	.v-pagination {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+	}
+
+	.v-pagination__page,
+	.v-pagination__step {
+		box-sizing: border-box;
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		block-size: 32px;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		color: var(--muted);
+		cursor: pointer;
+		transition:
+			background-color 160ms ease-out,
+			color 160ms ease-out;
+	}
+
+	.v-pagination__page {
+		min-inline-size: 32px;
+		padding-inline: 8px;
+		border-radius: 9999px;
+		font: 400 13px / 1 var(--font-num);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.v-pagination__step {
+		inline-size: 32px;
+		border-radius: 50%;
+	}
+
+	.v-pagination__step svg {
+		inline-size: 16px;
+		block-size: 16px;
+	}
+
+	.v-pagination__page:hover,
+	.v-pagination__step:hover {
+		background-color: var(--surface-secondary);
+		color: var(--foreground);
+	}
+
+	.v-pagination__page[aria-current="page"] {
+		background-color: var(--foreground);
+		color: var(--surface);
+		font-weight: 500;
+	}
+
+	.v-pagination__step[aria-disabled="true"] {
+		opacity: 0.35;
+		pointer-events: none;
+	}
+
+	.v-pagination__page:focus-visible,
+	.v-pagination__step:focus-visible {
+		outline: none;
+		box-shadow: inset 0 0 0 2px var(--focus);
+	}
+
+	.v-pagination__ellipsis {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-inline-size: 24px;
+		color: var(--muted);
+		font: 400 13px / 1 var(--font-num);
+		user-select: none;
+	}
+
+	/* ---- 横向翻页圆钮 ---- */
+
+	.v-data-table__hpage {
+		position: absolute;
+		top: 50%;
+		z-index: 7;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		inline-size: 32px;
+		block-size: 32px;
+		margin-top: -16px;
+		border-radius: 50%;
+		background: var(--surface);
+		color: var(--color-ink-2);
+		box-shadow: 0 4px 24px rgb(0 0 0 / 0.12);
+		opacity: 0;
+		pointer-events: none;
+		transition:
+			opacity 180ms ease-out,
+			background-color 140ms ease-out;
+	}
+
+	.v-data-table__hpage[data-visible="true"] {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.v-data-table__hpage:hover {
+		background: var(--surface-secondary);
+		color: var(--foreground);
+	}
+}
