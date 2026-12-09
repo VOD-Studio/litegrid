@@ -82,6 +82,8 @@ jobs:
         run: |
           set -euo pipefail
           # release-please 用 autorelease 标签判断上一版是否已发布；不改标签会阻塞下一次发版 PR
+          # skip-github-release 模式下 release-please 不会自建 tagged 标签，首次发版前仓库里没有它
+          gh label create "autorelease: tagged" --color EDEDED --description "release-please：该版本已打 tag" --force
           for pr in $(gh pr list --state merged --label "autorelease: pending" --json number --jq '.[].number'); do
             gh pr edit "$pr" --remove-label "autorelease: pending" --add-label "autorelease: tagged"
           done
