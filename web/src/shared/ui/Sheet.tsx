@@ -9,6 +9,8 @@ export interface SheetProps {
 	ariaLabel: string;
 	/** right：桌面侧滑抽屉；bottom：移动端底部抽屉；center：居中对话框 */
 	side?: "right" | "bottom" | "center";
+	/** 桌面抽屉或居中弹窗的期望宽度（px）；默认 right=760、center=480 */
+	width?: number;
 	className?: string;
 	children: ReactNode;
 }
@@ -22,9 +24,17 @@ export function Sheet({
 	onClose,
 	ariaLabel,
 	side = "right",
+	width,
 	className,
 	children,
 }: SheetProps) {
+	const widthStyle =
+		side === "right"
+			? { width: `min(${width ?? 760}px, calc(100vw - 20px))` }
+			: side === "center"
+				? { width: `min(${width ?? 480}px, calc(100vw - 32px))` }
+				: undefined;
+
 	return (
 		<ModalOverlay
 			isOpen={open}
@@ -35,14 +45,15 @@ export function Sheet({
 			className="lg-overlay fixed inset-0 z-50 bg-[rgba(15,27,45,0.25)]"
 		>
 			<Modal
+				style={widthStyle}
 				className={cn(
 					"lg-sheet fixed bg-paper shadow-[var(--shadow-soft)] outline-none",
 					side === "right" &&
-						"top-2.5 right-2.5 bottom-2.5 flex w-[min(760px,calc(100vw-20px))] flex-col overflow-hidden rounded-[20px]",
+						"top-2.5 right-2.5 bottom-2.5 flex flex-col overflow-hidden rounded-[20px]",
 					side === "bottom" &&
 						"inset-x-0 bottom-0 flex max-h-[94dvh] flex-col overflow-hidden rounded-t-[28px]",
 					side === "center" &&
-						"top-1/2 left-1/2 w-[min(480px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white p-8",
+						"top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white p-8",
 					className,
 				)}
 				data-side={side}

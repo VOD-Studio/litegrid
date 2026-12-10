@@ -8,15 +8,17 @@ import {
 	useGlobalExports,
 } from "@features/admin-forms/api/forms-api";
 import { DailyProgressSection } from "@features/admin-forms/ui/DailyProgressSection";
+import {
+	ExportDrawer,
+	type ExportDrawerAssigneeOption,
+	type ExportSubmitPayload,
+} from "@features/admin-forms/ui/ExportDrawer";
 import { cn } from "@shared/lib/cn";
-import { formatBytes, formatDateTime, offsetLocalISODate } from "@shared/lib/date";
+import { offsetLocalISODate } from "@shared/lib/date";
 import { LIST_HIGHLIGHT_ITEM, useListHighlight } from "@shared/ui/ListHighlight";
-import { LoadingRegion, SkeletonRows } from "@shared/ui/Loading";
 import { ScrollArea } from "@shared/ui/ScrollArea";
-import { Segmented } from "@shared/ui/Segmented";
-import { Sheet } from "@shared/ui/Sheet";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Check, ChevronDown, Download, FileSpreadsheet, FileText, Package, X } from "lucide-react";
+import { Check, ChevronDown, FileSpreadsheet, FileText, Package } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import { toast } from "sonner";
@@ -33,13 +35,6 @@ export const Route = createFileRoute("/admin/reports")({
 	component: AdminReportsPage,
 });
 
-const STATUS_DEFS: Array<{ key: IssueStatus; label: string; dot: string }> = [
-	{ key: "rectified", label: "完全整改", dot: "#23855a" },
-	{ key: "partial", label: "部分整改", dot: "#c48a0a" },
-	{ key: "pending", label: "待整改", dot: "#8a93a3" },
-	{ key: "rejected", label: "已驳回", dot: "#c8372d" },
-];
-
 const STATUS_LABELS: Record<IssueStatus, string> = {
 	rectified: "完全整改",
 	partial: "部分整改",
@@ -47,10 +42,8 @@ const STATUS_LABELS: Record<IssueStatus, string> = {
 	rejected: "已驳回",
 };
 
-function formatShortDate(iso: string) {
-	const parts = iso.split("-");
-	if (parts.length !== 3) return iso;
-	return `${Number(parts[1])}/${Number(parts[2])}`;
+function emptyCounts(): Record<IssueStatus, number> {
+	return { rectified: 0, partial: 0, pending: 0, rejected: 0 };
 }
 
 /**
@@ -121,6 +114,66 @@ function AdminReportsPage() {
 		() => getGlobalDailyExportUrl(selectedFormIds, from, to),
 		[selectedFormIds, from, to],
 	);
+
+	const { assigneeOptions, unassignedCounts, unassignedCount, nameByAssigneeId } = useMemo(() => {
+		const summaries = dailyQuery.data?.assignee_summaries ?? [];
+		const grouped = new Map<string, ExportDrawerAssigneeOption>();
+		const idToName = new Map<string, string>();
+		const unCounts = emptyCounts();
+		let unFromRows = 0;
+
+		for (const row of summaries) {
+			if (row.assignee_id === null) {
+				unCounts.rectified += row.progress.rectified;
+				unCounts.partial += row.progress.partial;
+				unCounts.pending += row.progress.pending;
+				unCounts.rejected += row.progress.rejected;
+				unFromRows += row.progress.total;
+				continue;
+			}
+			const displayName = row.assignee_label
+				? `${row.assignee_name} · ${row.assignee_label}`
+				: row.assignee_name;
+			idToName.set(row.assignee_id, row.assignee_name);
+			const key = `${row.assignee_name}\u0000${row.assignee_label}`;
+			const existing = grouped.get(key);
+			if (existing) {
+				if (!existing.assigneeIds.includes(row.assignee_id)) {
+					existing.assigneeIds.push(row.assignee_id);
+				}
+				existing.counts.rectified += row.progress.rectified;
+				existing.counts.partial += row.progress.partial;
+				existing.counts.pending += row.progress.pending;
+				existing.counts.rejected += row.progress.rejected;
+			} else {
+				grouped.set(key, {
+					key,
+					name: displayName,
+					assigneeIds: [row.assignee_id],
+					counts: {
+						rectified: row.progress.rectified,
+						partial: row.progress.partial,
+						pending: row.progress.pending,
+						rejected: row.progress.rejected,
+					},
+				});
+			}
+		}
+
+		const resolvedUnassigned = dailyQuery.data?.unassigned_count ?? unFromRows;
+		if (unFromRows === 0 && resolvedUnassigned > 0) {
+			unCounts.pending = resolvedUnassigned;
+		}
+
+		return {
+			assigneeOptions: [...grouped.values()],
+			unassignedCounts: unCounts,
+			unassignedCount: resolvedUnassigned,
+			nameByAssigneeId: idToName,
+		};
+	}, [dailyQuery.data]);
+
+	const formTitleById = useMemo(() => new Map(allForms.map((f) => [f.id, f.title])), [allForms]);
 
 	const scopeHighlightRef = useListHighlight<HTMLDivElement>();
 
@@ -196,6 +249,76 @@ function AdminReportsPage() {
 			</DialogTrigger>
 		) : null;
 
+	const startExport = async (payload: ExportSubmitPayload, overrideFormIds?: string[]) => {
+		const formIds =
+			overrideFormIds ?? (selectedFormIds.length > 0 ? selectedFormIds : undefined);
+		try {
+			const job = await createGlobalExport.mutateAsync({
+				form_ids: formIds,
+				...payload,
+			});
+			autoDownloadJobId.current = job.id;
+			toast.info("正在后台打包全部表单 Excel 与高清照片，完成后自动下载…");
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : "创建全量导出任务失败");
+		}
+	};
+
+	const retryJob = async (job: ExportJobDTO) => {
+		await startExport(
+			{
+				assignee_ids: job.filter.assignee_ids?.length ? job.filter.assignee_ids : undefined,
+				include_unassigned: job.filter.include_unassigned || undefined,
+				unassigned_only: job.filter.unassigned_only || undefined,
+				statuses: job.filter.statuses?.length
+					? job.filter.statuses
+					: ["rectified", "partial", "pending", "rejected"],
+				from: job.filter.from || undefined,
+				to: job.filter.to || undefined,
+			},
+			job.filter.form_ids?.length ? job.filter.form_ids : undefined,
+		);
+	};
+
+	const formatJobTitle = (job: ExportJobDTO): string => {
+		const parts: string[] = [];
+		const fids = job.filter.form_ids ?? [];
+		if (fids.length === 1) {
+			parts.push(formTitleById.get(fids[0]) ?? "1 个表单");
+		} else if (fids.length > 1) {
+			parts.push(`${fids.length} 个表单`);
+		} else {
+			parts.push("全部表单");
+		}
+
+		const aids = job.filter.assignee_ids ?? [];
+		if (job.filter.unassigned_only) {
+			parts.push("仅未指派");
+		} else if (aids.length > 0) {
+			const uniqueNames = [
+				...new Set(aids.map((id) => nameByAssigneeId.get(id)).filter(Boolean)),
+			];
+			if (uniqueNames.length === 1 && !job.filter.include_unassigned) {
+				parts.push(uniqueNames[0] as string);
+			} else {
+				const count = uniqueNames.length || aids.length;
+				parts.push(`${count} 位责任人${job.filter.include_unassigned ? " + 未指派" : ""}`);
+			}
+		} else {
+			parts.push("全部责任人");
+		}
+
+		if (job.filter.statuses?.length && job.filter.statuses.length < 4) {
+			parts.push(job.filter.statuses.map((s) => STATUS_LABELS[s] ?? s).join(" / "));
+		} else {
+			parts.push("全部状态");
+		}
+		return parts.join(" · ");
+	};
+
+	const scopeLabel =
+		selectedFormIds.length > 0 ? `已选 ${selectedFormIds.length} 个表单` : undefined;
+
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<header className="shrink-0 px-5 pt-7 pb-0 md:px-9">
@@ -249,296 +372,22 @@ function AdminReportsPage() {
 				/>
 			</ScrollArea>
 
-			<GlobalExportDrawer
+			<ExportDrawer
 				open={exportOpen}
 				onClose={() => setExportOpen(false)}
-				selectedFormIds={selectedFormIds}
+				scopeLabel={scopeLabel}
+				assignees={assigneeOptions}
+				unassignedCount={unassignedCount}
+				unassignedCounts={unassignedCounts}
 				from={from}
 				to={to}
-				overallTotal={dailyQuery.data?.overall.total ?? 0}
 				jobs={exportJobs}
 				jobsLoading={exportsLoading}
 				isSubmitting={createGlobalExport.isPending}
-				onStartExport={async (payload) => {
-					try {
-						const job = await createGlobalExport.mutateAsync(payload);
-						autoDownloadJobId.current = job.id;
-						toast.info("正在后台打包全部表单 Excel 与高清照片，完成后自动下载…");
-					} catch (err) {
-						toast.error(err instanceof Error ? err.message : "创建全量导出任务失败");
-					}
-				}}
+				onStartExport={(payload) => startExport(payload)}
+				onRetryJob={retryJob}
+				formatJobTitle={formatJobTitle}
 			/>
 		</div>
-	);
-}
-
-interface GlobalExportDrawerProps {
-	open: boolean;
-	onClose: () => void;
-	selectedFormIds: string[];
-	from: string;
-	to: string;
-	overallTotal: number;
-	jobs: ExportJobDTO[];
-	jobsLoading: boolean;
-	isSubmitting: boolean;
-	onStartExport: (payload: {
-		form_ids?: string[];
-		statuses: IssueStatus[];
-		from?: string;
-		to?: string;
-	}) => Promise<void>;
-}
-
-/** 右侧打包照片与明细抽屉（对齐 UED Reports.dc.html 导出抽屉）。 */
-function GlobalExportDrawer({
-	open,
-	onClose,
-	selectedFormIds,
-	from,
-	to,
-	overallTotal,
-	jobs,
-	jobsLoading,
-	isSubmitting,
-	onStartExport,
-}: GlobalExportDrawerProps) {
-	const [selectedStatuses, setSelectedStatuses] = useState<IssueStatus[]>([
-		"rectified",
-		"partial",
-		"pending",
-		"rejected",
-	]);
-	const [timeScope, setTimeScope] = useState<"range" | "all">("range");
-
-	const toggleStatus = (key: IssueStatus) => {
-		setSelectedStatuses((prev) =>
-			prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
-		);
-	};
-
-	const rangeShort = `${formatShortDate(from)}–${formatShortDate(to)}`;
-	const scopeLabel =
-		selectedFormIds.length > 0 ? `已选 ${selectedFormIds.length} 个表单` : "全部表单";
-
-	const handleStart = async () => {
-		if (selectedStatuses.length === 0) {
-			toast.error("请至少选择一种问题状态");
-			return;
-		}
-		await onStartExport({
-			form_ids: selectedFormIds.length > 0 ? selectedFormIds : undefined,
-			statuses: selectedStatuses,
-			from: timeScope === "range" ? from : undefined,
-			to: timeScope === "range" ? to : undefined,
-		});
-	};
-
-	return (
-		<Sheet
-			open={open}
-			onClose={onClose}
-			ariaLabel="打包照片与明细"
-			side="right"
-			className="w-[min(460px,calc(100vw-20px))]"
-		>
-			<div className="flex shrink-0 items-start gap-3 px-6 pt-5 pb-2">
-				<div className="min-w-0 flex-1">
-					<h2 className="font-display text-[21px] font-semibold">打包照片与明细</h2>
-					<p className="mt-1 text-[13px] leading-relaxed text-muted">
-						生成 ZIP：Excel 汇总与明细（内嵌缩略图）+ 按人分好的原图、整改照片文件夹
-					</p>
-				</div>
-				<button
-					type="button"
-					onClick={onClose}
-					aria-label="关闭"
-					className="flex size-8 shrink-0 items-center justify-center rounded-full bg-mist text-muted transition-colors hover:bg-mist-2 hover:text-foreground"
-				>
-					<X className="size-4" />
-				</button>
-			</div>
-
-			<ScrollArea
-				className="flex-1"
-				fadeColor="var(--background)"
-				viewportClassName="px-6 pt-2 pb-6"
-				aria-label="导出配置"
-			>
-				<div className="flex items-center justify-between rounded-[14px] bg-white px-4 py-3 text-sm shadow-[0_1px_2px_rgba(15,27,45,0.05)]">
-					<span className="text-muted">表单范围</span>
-					<span className="font-medium text-foreground">{scopeLabel}</span>
-				</div>
-
-				<div className="mt-5 font-medium">问题状态</div>
-				<div className="mt-2.5 flex flex-wrap gap-1.5">
-					{STATUS_DEFS.map((st) => {
-						const on = selectedStatuses.includes(st.key);
-						return (
-							<button
-								key={st.key}
-								type="button"
-								aria-pressed={on}
-								onClick={() => toggleStatus(st.key)}
-								className={cn(
-									"inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-colors",
-									on
-										? "bg-ink text-paper"
-										: "bg-white text-ink-2 shadow-[0_1px_2px_rgba(15,27,45,0.06)] hover:text-foreground",
-								)}
-							>
-								<span
-									className="size-2 rounded-full"
-									style={{ backgroundColor: on ? "#f5f7fa" : st.dot }}
-								/>
-								{st.label}
-							</button>
-						);
-					})}
-				</div>
-
-				<div className="mt-5 font-medium">每日表时间区间</div>
-				<div className="mt-2.5">
-					<Segmented
-						ariaLabel="导出时间区间"
-						size="sm"
-						fill
-						value={timeScope}
-						onChange={setTimeScope}
-						options={[
-							{ value: "range", label: `跟随报表：${rangeShort}` },
-							{ value: "all", label: "全部时间" },
-						]}
-					/>
-				</div>
-
-				<div className="mt-5 rounded-[14px] bg-brand-soft px-4 py-3.5 text-[13.5px] leading-relaxed text-brand-deep">
-					{scopeLabel} · 已选 <b className="num">{selectedStatuses.length}</b> 种状态
-					{overallTotal > 0 && (
-						<>
-							（当前共 <b className="num">{overallTotal}</b> 题）
-						</>
-					)}
-				</div>
-
-				<button
-					type="button"
-					disabled={isSubmitting || selectedStatuses.length === 0}
-					onClick={() => void handleStart()}
-					className="mt-3 flex h-[46px] w-full items-center justify-center rounded-[10px] bg-brand text-[15px] font-medium text-white transition-colors hover:bg-brand-deep disabled:bg-mist-2 disabled:text-[#8792a2]"
-				>
-					{isSubmitting ? "正在提交…" : "开始打包"}
-				</button>
-
-				<div className="mt-7 flex items-center justify-between">
-					<span className="font-medium">最近的导出</span>
-					<span className="text-[12.5px] text-muted">保留 24 小时</span>
-				</div>
-
-				<div className="mt-2.5 flex flex-col gap-2">
-					{jobsLoading ? (
-						<LoadingRegion label="正在加载导出记录">
-							<SkeletonRows count={2} rowClassName="h-14" />
-						</LoadingRegion>
-					) : jobs.length === 0 ? (
-						<div className="rounded-[14px] bg-white px-4 py-6 text-center text-xs text-muted">
-							暂无导出记录，点击上方「开始打包」即可生成
-						</div>
-					) : (
-						jobs.slice(0, 10).map((job) => {
-							const running = job.status === "running" || job.status === "queued";
-							const pct =
-								job.total_items > 0
-									? Math.min(
-											99,
-											Math.round(
-												(job.processed_items * 100) / job.total_items,
-											),
-										)
-									: 0;
-							const scopeTitle = [
-								job.filter.form_ids?.length
-									? `${job.filter.form_ids.length} 个表单`
-									: "全部表单",
-								job.filter.statuses?.length
-									? job.filter.statuses
-											.map((s) => STATUS_LABELS[s] ?? s)
-											.join(" / ")
-									: "全部状态",
-							].join(" · ");
-							const sub =
-								job.status === "running"
-									? `正在打包 · ${job.processed_items}/${job.total_items}`
-									: job.status === "queued"
-										? "排队中…"
-										: job.status === "failed"
-											? job.error_message || "导出失败"
-											: [
-													job.archive_size_bytes > 0
-														? formatBytes(job.archive_size_bytes)
-														: null,
-													formatDateTime(job.created_at),
-												]
-													.filter(Boolean)
-													.join(" · ");
-							return (
-								<div
-									key={job.id}
-									className="rounded-[14px] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,27,45,0.05)]"
-								>
-									<div className="flex items-start gap-2.5">
-										<div className="min-w-0 flex-1">
-											<div className="truncate text-[13.5px] font-medium text-foreground">
-												{scopeTitle}
-											</div>
-											<div
-												className={cn(
-													"num mt-0.5 text-[12.5px]",
-													job.status === "failed"
-														? "text-st-rej-fg"
-														: "text-muted",
-												)}
-											>
-												{sub}
-											</div>
-										</div>
-										{job.downloadable && job.download_url ? (
-											<a
-												href={job.download_url}
-												className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[9px] bg-paper-2 px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-mist hover:text-foreground"
-											>
-												<Download className="size-3.5" />
-												下载
-											</a>
-										) : job.status === "completed" ? (
-											<span className="shrink-0 text-xs text-muted">
-												已过期
-											</span>
-										) : null}
-									</div>
-									{running && (
-										<div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-mist">
-											<div
-												className={cn(
-													"h-full rounded-full bg-brand transition-[width] duration-300",
-													job.status === "queued" &&
-														"lg-indeterminate relative w-[30%]",
-												)}
-												style={
-													job.status === "running"
-														? { width: `${pct}%` }
-														: undefined
-												}
-											/>
-										</div>
-									)}
-								</div>
-							);
-						})
-					)}
-				</div>
-			</ScrollArea>
-		</Sheet>
 	);
 }

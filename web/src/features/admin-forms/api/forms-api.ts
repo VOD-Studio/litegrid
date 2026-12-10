@@ -506,6 +506,9 @@ export function useCreateGlobalExport() {
 	return useMutation({
 		mutationFn: (body: {
 			form_ids?: string[];
+			assignee_ids?: string[];
+			include_unassigned?: boolean;
+			unassigned_only?: boolean;
 			statuses?: IssueStatus[];
 			from?: string;
 			to?: string;

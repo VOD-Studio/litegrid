@@ -9,13 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DailyProgressSection } from "../DailyProgressSection";
 import { ExportDialog } from "../ExportDialog";
-
-function renderWithQuery(ui: React.ReactElement) {
-	const qc = new QueryClient({
-		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-	});
-	return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
-}
+import { ExportDrawer, type ExportSubmitPayload } from "../ExportDrawer";
 
 function jsonResponse(body: unknown, status = 200) {
 	return new Response(JSON.stringify(body), {
@@ -367,7 +361,7 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 		);
 	});
 
-	it("ExportDialog 仅导出未指派时发送 unassigned_only 且重开弹窗自动重置筛选", async () => {
+	it("ExportDialog 对齐 UED 抽屉：支持责任人胶囊、只导出未指派、失败重试且重开自动重置", async () => {
 		const posted: unknown[] = [];
 		vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
 			const url = typeof input === "string" ? input : input.toString();
@@ -375,7 +369,7 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 				posted.push(JSON.parse(String(init.body ?? "{}")));
 				return jsonResponse(
 					{
-						id: "job-un",
+						id: `job-${posted.length}`,
 						status: "queued",
 						filter: {},
 						total_items: 1,
@@ -386,6 +380,31 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 					},
 					202,
 				);
+			}
+			if (url === "/api/v1/admin/forms/f-1/exports") {
+				return jsonResponse({
+					items: [
+						{
+							id: "job-failed",
+							scope: "form",
+							form_id: "f-1",
+							requested_by: "u-1",
+							filter: {
+								assignee_ids: ["a-1"],
+								statuses: ["rejected"],
+							},
+							status: "failed",
+							total_items: 1,
+							processed_items: 0,
+							archive_size_bytes: 0,
+							downloadable: false,
+							error_message: "有 1 张照片读取超时",
+							expires_at: null,
+							created_at: "2026-12-08T00:00:00Z",
+							completed_at: "2026-12-08T00:01:00Z",
+						},
+					],
+				});
 			}
 			return jsonResponse({ items: [] });
 		});
@@ -467,45 +486,58 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 			},
 		];
 
-		const { rerender } = renderWithQuery(
-			<ExportDialog
-				open
-				onClose={vi.fn()}
-				formId="f-1"
-				formTitle="污水排查"
-				assignees={assignees}
-				unassignedCount={1}
-				issues={issues}
-				dailyFrom="2026-12-05"
-				dailyTo="2026-12-08"
-			/>,
+		const qc = new QueryClient({
+			defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+		});
+		const { rerender } = render(
+			<QueryClientProvider client={qc}>
+				<ExportDialog
+					open
+					onClose={vi.fn()}
+					formId="f-1"
+					formTitle="污水排查"
+					assignees={assignees}
+					unassignedCount={1}
+					issues={issues}
+					dailyFrom="2026-12-05"
+					dailyTo="2026-12-08"
+				/>
+			</QueryClientProvider>,
 		);
 
-		expect(screen.getByText(/预计 2 题 · 2 张照片/)).toBeTruthy();
+		const drawer = screen.getByRole("dialog", { name: "打包照片与明细" });
+		expect(drawer.textContent).toContain("预计包含 2 个问题、2 张照片");
 
-		// 切到「指定责任人」但不选任何人，默认勾选了包含未指派 → 应仅导 1 题未指派
-		fireEvent.click(screen.getByRole("tab", { name: /指定责任人/ }));
-		expect(screen.getByText("预计 1 题")).toBeTruthy();
+		// 打开「只导出未指派」后，责任人胶囊置灰禁用，预计数变为 1 题、0 张照片
+		const onlyUnassigned = screen.getByRole("switch", { name: /只导出未指派/ });
+		fireEvent.click(onlyUnassigned);
+		expect(drawer.textContent).toContain("预计包含 1 个问题、0 张照片");
+		expect((screen.getByRole("button", { name: "鲁安" }) as HTMLButtonElement).disabled).toBe(
+			true,
+		);
 
-		fireEvent.click(screen.getByRole("button", { name: /生成导出包/ }));
+		fireEvent.click(screen.getByRole("button", { name: "开始打包" }));
 		await waitFor(() => expect(posted).toHaveLength(1));
 		expect(posted[0]).toEqual({
 			include_unassigned: true,
 			unassigned_only: true,
-			statuses: ["rectified", "partial", "rejected", "pending"],
+			statuses: ["rectified", "partial", "pending", "rejected"],
 			from: "2026-12-05",
 			to: "2026-12-08",
 		});
 
-		// 关闭后重新打开，应自动复位为「全部」（2 题 · 2 张照片）
+		// 失败任务应展示重试按钮，点击后按原筛选重新提交
+		const retryBtn = await screen.findByRole("button", { name: "重试" });
+		fireEvent.click(retryBtn);
+		await waitFor(() => expect(posted).toHaveLength(2));
+		expect(posted[1]).toEqual({
+			assignee_ids: ["a-1"],
+			statuses: ["rejected"],
+		});
+
+		// 关闭后重新打开，应自动复位为全选（2 个问题、2 张照片）
 		rerender(
-			<QueryClientProvider
-				client={
-					new QueryClient({
-						defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-					})
-				}
-			>
+			<QueryClientProvider client={qc}>
 				<ExportDialog
 					open={false}
 					onClose={vi.fn()}
@@ -520,13 +552,7 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 			</QueryClientProvider>,
 		);
 		rerender(
-			<QueryClientProvider
-				client={
-					new QueryClient({
-						defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-					})
-				}
-			>
+			<QueryClientProvider client={qc}>
 				<ExportDialog
 					open
 					onClose={vi.fn()}
@@ -540,6 +566,66 @@ describe("每日进度报表工作台与导出弹窗修复", () => {
 				/>
 			</QueryClientProvider>,
 		);
-		expect(screen.getByText(/预计 2 题 · 2 张照片/)).toBeTruthy();
+		expect(screen.getByRole("dialog", { name: "打包照片与明细" }).textContent).toContain(
+			"预计包含 2 个问题、2 张照片",
+		);
+	});
+
+	it("ExportDrawer 跨表单模式支持责任人胶囊多选、清空/全选、关闭未指派与全部时间切换", async () => {
+		const submitted: ExportSubmitPayload[] = [];
+		render(
+			<ExportDrawer
+				open
+				onClose={vi.fn()}
+				scopeLabel="已选 2 个表单"
+				assignees={[
+					{
+						key: "张建国",
+						name: "张建国",
+						assigneeIds: ["a-1", "a-1b"],
+						counts: { rectified: 3, partial: 1, pending: 0, rejected: 0 },
+					},
+					{
+						key: "赵敏",
+						name: "赵敏",
+						assigneeIds: ["a-2"],
+						counts: { rectified: 2, partial: 0, pending: 2, rejected: 1 },
+					},
+				]}
+				unassignedCount={4}
+				unassignedCounts={{ rectified: 0, partial: 1, pending: 3, rejected: 0 }}
+				from="2026-12-01"
+				to="2026-12-09"
+				jobs={[]}
+				jobsLoading={false}
+				isSubmitting={false}
+				onStartExport={async (payload) => {
+					submitted.push(payload);
+				}}
+				onRetryJob={async () => {}}
+			/>,
+		);
+
+		const drawer = screen.getByRole("dialog", { name: "打包照片与明细" });
+		// 全选 2 人 (4 + 5 = 9) + 未指派 4 = 13 题
+		expect(drawer.textContent).toContain("预计包含 13 个问题");
+
+		// 清空责任人后仅剩未指派 4 题，再单独选张建国 -> 4 + 4 = 8 题
+		fireEvent.click(screen.getByRole("button", { name: "清空" }));
+		expect(drawer.textContent).toContain("预计包含 4 个问题");
+		fireEvent.click(screen.getByRole("button", { name: "张建国" }));
+		expect(drawer.textContent).toContain("预计包含 8 个问题");
+
+		// 关闭「包含未指派的问题」-> 4 题；切换到「全部时间」-> 不带 from/to
+		fireEvent.click(screen.getByRole("switch", { name: /包含未指派的问题/ }));
+		expect(drawer.textContent).toContain("预计包含 4 个问题");
+		fireEvent.click(screen.getByRole("tab", { name: "全部时间" }));
+
+		fireEvent.click(screen.getByRole("button", { name: "开始打包" }));
+		await waitFor(() => expect(submitted).toHaveLength(1));
+		expect(submitted[0]).toEqual({
+			assignee_ids: ["a-1", "a-1b"],
+			statuses: ["rectified", "partial", "pending", "rejected"],
+		});
 	});
 });
