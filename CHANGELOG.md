@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0](https://github.com/VOD-Studio/litegrid/compare/v0.3.0...v0.4.0) (2026-12-10)
+
+
+### 新增
+
+* **api-export:** 跨表单全局导出支持责任人与未指派筛选 ([0cb97ff](https://github.com/VOD-Studio/litegrid/commit/0cb97ff65d01793da0eea6d494de963e70191ddc))
+* **export:** 按 UED 重构统一导出抽屉并补齐跨表单责任人与未指派筛选 ([17595da](https://github.com/VOD-Studio/litegrid/commit/17595da0931895e2911d96df95734d1acea7a0a1))
+* **web-forms:** 按 UED 重构统一导出抽屉并接入工作台与每日进度页 ([22303f2](https://github.com/VOD-Studio/litegrid/commit/22303f28f8295c98673e0c64c203ec6f0981c27b))
+
+
+### 修复
+
+* **web-shared:** Sheet 改用 width 属性控制宽度避免类名覆盖冲突 ([c5fb29f](https://github.com/VOD-Studio/litegrid/commit/c5fb29f330c552a2d2a02f2d1fd4a746113ef9e4))
+
 ## [0.3.0](https://github.com/VOD-Studio/litegrid/compare/v0.2.0...v0.3.0) (2026-12-09)
 
 
