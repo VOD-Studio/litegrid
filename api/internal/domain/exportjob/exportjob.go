@@ -31,7 +31,7 @@ const (
 type Filter struct {
 	// FormIDs 全局导出时可选限定表单 ID 列表（空表示全部表单）
 	FormIDs []uuid.UUID `json:"form_ids,omitempty"`
-	// AssigneeIDs 单表单导出时可选限定责任人列表
+	// AssigneeIDs 单表单或跨表单导出时可选限定责任人 ID 列表
 	AssigneeIDs []uuid.UUID `json:"assignee_ids,omitempty"`
 	// IncludeUnassigned 当指定 AssigneeIDs 时是否同时包含未指派问题
 	IncludeUnassigned bool `json:"include_unassigned,omitempty"`

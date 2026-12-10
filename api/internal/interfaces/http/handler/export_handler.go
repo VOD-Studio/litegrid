@@ -138,10 +138,13 @@ func (h *ExportHandler) DownloadExport(w http.ResponseWriter, r *http.Request) {
 // ============================================================
 
 type createGlobalExportRequest struct {
-	FormIDs  []uuid.UUID `json:"form_ids"`
-	Statuses []string    `json:"statuses"`
-	From     string      `json:"from" validate:"max=10"`
-	To       string      `json:"to" validate:"max=10"`
+	FormIDs           []uuid.UUID `json:"form_ids"`
+	AssigneeIDs       []uuid.UUID `json:"assignee_ids"`
+	IncludeUnassigned bool        `json:"include_unassigned"`
+	UnassignedOnly    bool        `json:"unassigned_only"`
+	Statuses          []string    `json:"statuses"`
+	From              string      `json:"from" validate:"max=10"`
+	To                string      `json:"to" validate:"max=10"`
 }
 
 func (h *ExportHandler) CreateGlobalExport(w http.ResponseWriter, r *http.Request) {
@@ -158,10 +161,13 @@ func (h *ExportHandler) CreateGlobalExport(w http.ResponseWriter, r *http.Reques
 	}
 	actor := middleware.CurrentAdmin(r.Context())
 	job, err := h.exportSvc.CreateGlobalAndDispatch(r.Context(), actor.ID, exportjob.Filter{
-		FormIDs:  req.FormIDs,
-		Statuses: statuses,
-		From:     req.From,
-		To:       req.To,
+		FormIDs:           req.FormIDs,
+		AssigneeIDs:       req.AssigneeIDs,
+		IncludeUnassigned: req.IncludeUnassigned,
+		UnassignedOnly:    req.UnassignedOnly,
+		Statuses:          statuses,
+		From:              req.From,
+		To:                req.To,
 	})
 	if err != nil {
 		response.RespondError(w, r, err)

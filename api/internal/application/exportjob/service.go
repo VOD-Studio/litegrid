@@ -336,6 +336,7 @@ func (s *Service) runGlobalJob(ctx context.Context, job *exportjob.ExportJob) {
 		_ = s.jobs.MarkFailed(ctx, job.ID, "读取全部表单问题失败")
 		return
 	}
+	issues = filterGlobalIssues(issues, job.Filter)
 
 	from, to, err := appform.ParseDateRange(job.Filter.From, job.Filter.To, 30)
 	if err != nil {
@@ -345,6 +346,8 @@ func (s *Service) runGlobalJob(ctx context.Context, job *exportjob.ExportJob) {
 	if err != nil {
 		log.Warn().Err(err).Str("job_id", job.ID.String()).Msg("读取全局每日进度表失败")
 		dailyReport = nil
+	} else {
+		filterDailyReportByAssignees(dailyReport, job.Filter)
 	}
 
 	if err := s.jobs.MarkRunning(ctx, job.ID, len(issues)); err != nil {
@@ -410,21 +413,84 @@ func validateExportStatuses(statuses []form.IssueStatus) error {
 	return nil
 }
 
+func matchesAssigneeFilter(
+	assigneeID *uuid.UUID,
+	assigneeSet map[uuid.UUID]struct{},
+	includeUnassigned bool,
+	unassignedOnly bool,
+) bool {
+	isUnassigned := assigneeID == nil
+	if unassignedOnly {
+		return isUnassigned
+	}
+	if len(assigneeSet) == 0 {
+		return true
+	}
+	if isUnassigned {
+		return includeUnassigned
+	}
+	_, ok := assigneeSet[*assigneeID]
+	return ok
+}
+
+func buildAssigneeFilter(filter exportjob.Filter) (map[uuid.UUID]struct{}, bool) {
+	assigneeSet := make(map[uuid.UUID]struct{}, len(filter.AssigneeIDs))
+	for _, id := range filter.AssigneeIDs {
+		assigneeSet[id] = struct{}{}
+	}
+	unassignedOnly := filter.UnassignedOnly || (len(assigneeSet) == 0 && filter.IncludeUnassigned)
+	return assigneeSet, unassignedOnly
+}
+
+func filterGlobalIssues(allIssues []*form.Issue, filter exportjob.Filter) []*form.Issue {
+	assigneeSet, unassignedOnly := buildAssigneeFilter(filter)
+	if !unassignedOnly && len(assigneeSet) == 0 {
+		return allIssues
+	}
+	issues := make([]*form.Issue, 0, len(allIssues))
+	for _, iss := range allIssues {
+		if matchesAssigneeFilter(iss.AssigneeID, assigneeSet, filter.IncludeUnassigned, unassignedOnly) {
+			issues = append(issues, iss)
+		}
+	}
+	return issues
+}
+
+func filterDailyReportByAssignees(report *form.DailyProgressReport, filter exportjob.Filter) {
+	if report == nil {
+		return
+	}
+	assigneeSet, unassignedOnly := buildAssigneeFilter(filter)
+	if !unassignedOnly && len(assigneeSet) == 0 {
+		return
+	}
+	summaries := make([]form.AssigneeReportRow, 0, len(report.AssigneeSummaries))
+	for _, row := range report.AssigneeSummaries {
+		if matchesAssigneeFilter(row.AssigneeID, assigneeSet, filter.IncludeUnassigned, unassignedOnly) {
+			summaries = append(summaries, row)
+		}
+	}
+	report.AssigneeSummaries = summaries
+
+	byAssignee := make([]form.DailyAssigneeProgressRow, 0, len(report.ByAssignee))
+	for _, row := range report.ByAssignee {
+		if matchesAssigneeFilter(row.AssigneeID, assigneeSet, filter.IncludeUnassigned, unassignedOnly) {
+			byAssignee = append(byAssignee, row)
+		}
+	}
+	report.ByAssignee = byAssignee
+}
+
 func applyExportFilter(
 	allProgress []*form.AssigneeProgress,
 	allIssues []*form.Issue,
 	filter exportjob.Filter,
 ) ([]*form.AssigneeProgress, []*form.Issue) {
-	assigneeSet := make(map[uuid.UUID]struct{}, len(filter.AssigneeIDs))
-	for _, id := range filter.AssigneeIDs {
-		assigneeSet[id] = struct{}{}
-	}
+	assigneeSet, unassignedOnly := buildAssigneeFilter(filter)
 	statusSet := make(map[form.IssueStatus]struct{}, len(filter.Statuses))
 	for _, st := range filter.Statuses {
 		statusSet[st] = struct{}{}
 	}
-
-	unassignedOnly := filter.UnassignedOnly || (len(assigneeSet) == 0 && filter.IncludeUnassigned)
 
 	var progress []*form.AssigneeProgress
 	if !unassignedOnly {
@@ -440,18 +506,8 @@ func applyExportFilter(
 
 	var issues []*form.Issue
 	for _, iss := range allIssues {
-		if unassignedOnly {
-			if !iss.IsUnassigned() {
-				continue
-			}
-		} else if len(assigneeSet) > 0 {
-			if iss.IsUnassigned() {
-				if !filter.IncludeUnassigned {
-					continue
-				}
-			} else if _, ok := assigneeSet[*iss.AssigneeID]; !ok {
-				continue
-			}
+		if !matchesAssigneeFilter(iss.AssigneeID, assigneeSet, filter.IncludeUnassigned, unassignedOnly) {
+			continue
 		}
 		if len(statusSet) > 0 {
 			if _, ok := statusSet[iss.Status]; !ok {
