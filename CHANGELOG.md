@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/VOD-Studio/litegrid/compare/v0.4.0...v0.5.0) (2026-12-17)
+
+
+### 新增
+
+* add project task decomposition, gantt board, deadline alerts, member workspace and docs ([02f3ed2](https://github.com/VOD-Studio/litegrid/commit/02f3ed20831be1400b70548abd4510c9f3f96a5f))
+* add project task decomposition, gantt board, deadline alerts, member workspace and docs ([aa6d025](https://github.com/VOD-Studio/litegrid/commit/aa6d025d151f94c1a9baee5bfcb3927b938e4f0a))
+
 ## [0.4.0](https://github.com/VOD-Studio/litegrid/compare/v0.3.0...v0.4.0) (2026-12-10)
 
 
