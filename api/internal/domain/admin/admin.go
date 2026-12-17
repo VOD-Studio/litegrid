@@ -61,16 +61,29 @@ type Session struct {
 	CreatedAt time.Time
 }
 
+// ProjectBrief 账号关联的项目简要信息（用于管理员负责范围与普通用户参与项目展示）。
+type ProjectBrief struct {
+	// ID 项目唯一标识
+	ID uuid.UUID
+	// Title 项目标题
+	Title string
+}
+
 // Repository 定义管理员与会话的持久化端口。
 type Repository interface {
 	Create(ctx context.Context, a *Admin) error
 	GetByID(ctx context.Context, id uuid.UUID) (*Admin, error)
 	GetByUsername(ctx context.Context, username string) (*Admin, error)
 	List(ctx context.Context) ([]*Admin, error)
+	ListAdminAccounts(ctx context.Context) ([]*Admin, error)
 	ListByRole(ctx context.Context, role Role) ([]*Admin, error)
 	Count(ctx context.Context) (int64, error)
+	CountByRole(ctx context.Context, role Role) (int64, error)
 	Update(ctx context.Context, a *Admin) error
 	Delete(ctx context.Context, id uuid.UUID) error
+	ListManagedProjectsMap(ctx context.Context, adminIDs []uuid.UUID) (map[uuid.UUID][]ProjectBrief, error)
+	SetAdminManagedProjects(ctx context.Context, adminID uuid.UUID, projectIDs []uuid.UUID) error
+	ListMemberProjectsMap(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]ProjectBrief, error)
 	CreateSession(ctx context.Context, s *Session) error
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (*Session, *Admin, error)
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error

@@ -489,3 +489,198 @@ func (s *Service) SubmitMemberTaskProgress(ctx context.Context, user *admin.Admi
 	}
 	return s.forms.RecordTaskProgress(ctx, entry, photoIDs, form.StatusForProgress(progressPct))
 }
+
+// ============================================================
+// 项目权限隔离（RBAC）、任务转派、管理员填报进度、成员同步与登录用户项目整改
+// ============================================================
+
+// EnsureFormAccess 校验管理员对指定项目或表单的访问权限（超级管理员放行全系统）。
+func (s *Service) EnsureFormAccess(ctx context.Context, actor *admin.Admin, formID uuid.UUID) error {
+	if actor == nil {
+		return shared.Unauthorized("请先登录")
+	}
+	if actor.Role == admin.RoleSuperAdmin {
+		return nil
+	}
+	allowed, err := s.forms.CanAdminAccessForm(ctx, actor.ID, formID)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return shared.Forbidden("您没有该项目或表单的管理权限")
+	}
+	return nil
+}
+
+// ListAccessibleFormIDs 返回管理员可访问的全部表单/项目 ID；超级管理员返回 nil 表示无限制。
+func (s *Service) ListAccessibleFormIDs(ctx context.Context, actor *admin.Admin) ([]uuid.UUID, error) {
+	if actor == nil || actor.Role == admin.RoleSuperAdmin {
+		return nil, nil
+	}
+	return s.forms.ListAccessibleFormIDs(ctx, actor.ID)
+}
+
+// ListProjectRiskIssuesScoped 按管理员权限范围返回开放项目的超期/预警与待复核任务。
+func (s *Service) ListProjectRiskIssuesScoped(ctx context.Context, actor *admin.Admin) ([]*form.Issue, error) {
+	if actor == nil || actor.Role == admin.RoleSuperAdmin {
+		return s.forms.ListProjectRiskIssuesScoped(ctx, nil)
+	}
+	id := actor.ID
+	return s.forms.ListProjectRiskIssuesScoped(ctx, &id)
+}
+
+// ListReviewQueueScoped 按管理员权限范围返回整改待复核队列。
+func (s *Service) ListReviewQueueScoped(ctx context.Context, actor *admin.Admin) ([]*form.Issue, error) {
+	if actor == nil || actor.Role == admin.RoleSuperAdmin {
+		return s.forms.ListReviewQueueScoped(ctx, nil)
+	}
+	id := actor.ID
+	return s.forms.ListReviewQueueScoped(ctx, &id)
+}
+
+// BatchReassignIssues 管理员单个或批量转派任务，自动写入转派审计日志。
+func (s *Service) BatchReassignIssues(ctx context.Context, actor *admin.Admin, formID uuid.UUID, issueIDs []uuid.UUID, targetAssigneeID *uuid.UUID) (int, error) {
+	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
+		return 0, err
+	}
+	if len(issueIDs) == 0 {
+		return 0, shared.Validation("请至少选择 1 条任务")
+	}
+	actorName := "管理员"
+	var actorUID *uuid.UUID
+	if actor != nil {
+		uid := actor.ID
+		actorUID = &uid
+		actorName = strings.TrimSpace(actor.DisplayName) + "（管理员）"
+	}
+	return s.forms.BatchReassignIssues(ctx, formID, issueIDs, targetAssigneeID, actorUID, actorName, time.Now().UTC())
+}
+
+// SubmitAdminTaskProgress 管理员代填或直接填报任务进度百分比、说明与现场照片。
+func (s *Service) SubmitAdminTaskProgress(ctx context.Context, actor *admin.Admin, formID, issueID uuid.UUID, progressPct int, note string, photoIDs []uuid.UUID) (*form.Issue, error) {
+	f, err := s.forms.GetFormByID(ctx, formID)
+	if err != nil {
+		return nil, err
+	}
+	if err := form.ValidateProgressPct(progressPct); err != nil {
+		return nil, err
+	}
+	if len(photoIDs) > f.EffectiveMaxPhotos() {
+		return nil, shared.Validation("单次上传照片数量超出项目上限")
+	}
+	if err := s.media.VerifyBelongsToForm(ctx, formID, photoIDs); err != nil {
+		return nil, err
+	}
+	iss, err := s.forms.GetIssueByID(ctx, formID, issueID)
+	if err != nil {
+		return nil, err
+	}
+	actorName := "管理员"
+	var actorUID *uuid.UUID
+	if actor != nil {
+		uid := actor.ID
+		actorUID = &uid
+		actorName = strings.TrimSpace(actor.DisplayName) + "（管理员）"
+	}
+	entry := &form.TaskProgressLog{
+		ID:                uuid.New(),
+		FormID:            formID,
+		IssueID:           issueID,
+		AssigneeID:        iss.AssigneeID,
+		SubmittedByUserID: actorUID,
+		ActorName:         actorName,
+		ProgressPct:       progressPct,
+		Note:              strings.TrimSpace(note),
+		CreatedAt:         time.Now().UTC(),
+	}
+	return s.forms.RecordTaskProgress(ctx, entry, photoIDs, form.StatusForProgress(progressPct))
+}
+
+// SyncProjectMembersToForm 将整改表单所属项目的最新成员同步到该整改表单。
+func (s *Service) SyncProjectMembersToForm(ctx context.Context, rectFormID uuid.UUID) ([]*form.Assignee, int, error) {
+	f, err := s.forms.GetFormByID(ctx, rectFormID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if f.ParentProjectID == nil {
+		return nil, 0, shared.Validation("该整改表单尚未关联所属项目")
+	}
+	return s.forms.SyncProjectMembersToForm(ctx, *f.ParentProjectID, f.ID)
+}
+
+// AddUsersToProject 从系统普通用户库批量拉人进入指定项目。
+func (s *Service) AddUsersToProject(ctx context.Context, projectID uuid.UUID, userIDs []uuid.UUID) ([]*form.Assignee, int, error) {
+	if _, err := s.forms.GetFormByID(ctx, projectID); err != nil {
+		return nil, 0, err
+	}
+	if len(userIDs) == 0 {
+		return nil, 0, shared.Validation("请至少选择 1 位用户")
+	}
+	return s.forms.AddUsersToProject(ctx, projectID, userIDs)
+}
+
+// SetUserProjects 在当前管理员有权管理的项目范围内更新指定普通用户的参与项目列表。
+func (s *Service) SetUserProjects(ctx context.Context, actor *admin.Admin, userID uuid.UUID, desiredProjectIDs []uuid.UUID) error {
+	var allowed []uuid.UUID
+	if actor != nil && actor.Role != admin.RoleSuperAdmin {
+		projects, err := s.forms.ListFormSummaries(ctx, form.FormListFilter{
+			Kind:          form.FormKindProject,
+			ScopedAdminID: &actor.ID,
+		})
+		if err != nil {
+			return err
+		}
+		allowed = make([]uuid.UUID, 0, len(projects))
+		for _, p := range projects {
+			allowed = append(allowed, p.Form.ID)
+		}
+	}
+	return s.forms.SetUserProjects(ctx, userID, desiredProjectIDs, allowed)
+}
+
+// ListMemberProjectRectifications 返回登录用户在某项目下需要参与的整改表单与个人名下问题。
+func (s *Service) ListMemberProjectRectifications(ctx context.Context, userID, projectID uuid.UUID) ([]*form.MemberRectificationForm, error) {
+	return s.forms.ListMemberProjectRectifications(ctx, userID, projectID)
+}
+
+// SubmitMemberRectification 登录普通用户在个人工作台直接提交指定项目整改问题的整改反馈（无需分享口令）。
+func (s *Service) SubmitMemberRectification(
+	ctx context.Context,
+	user *admin.Admin,
+	rectFormID, issueID uuid.UUID,
+	targetStatus form.IssueStatus,
+	note string,
+	photoIDs []uuid.UUID,
+) (*form.Issue, error) {
+	f, err := s.forms.GetFormByID(ctx, rectFormID)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.CanAcceptPublicSubmission(); err != nil {
+		return nil, err
+	}
+	if targetStatus == "" {
+		targetStatus = form.IssueStatusRectified
+	}
+	if err := form.ValidateRectification(targetStatus, note, len(photoIDs), f.RequireRectificationNote); err != nil {
+		return nil, err
+	}
+	if len(photoIDs) > f.EffectiveMaxPhotos() {
+		return nil, shared.Validation("上传照片数量超出表单上限")
+	}
+	if err := s.media.VerifyBelongsToForm(ctx, rectFormID, photoIDs); err != nil {
+		return nil, err
+	}
+	iss, err := s.forms.GetIssueByID(ctx, rectFormID, issueID)
+	if err != nil {
+		return nil, err
+	}
+	a, err := s.forms.FindAssigneeByUserID(ctx, rectFormID, user.ID)
+	if err != nil {
+		return nil, shared.Forbidden("您不是该整改问题的责任人")
+	}
+	if iss.AssigneeID == nil || *iss.AssigneeID != a.ID {
+		return nil, shared.Forbidden("只能提交本人名下的整改问题")
+	}
+	return s.forms.UpsertRectification(ctx, rectFormID, issueID, targetStatus, strings.TrimSpace(note), photoIDs, time.Now().UTC())
+}

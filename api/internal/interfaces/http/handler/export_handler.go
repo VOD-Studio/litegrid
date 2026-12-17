@@ -11,6 +11,8 @@ import (
 	"github.com/google/uuid"
 
 	appexport "litegrid-api/internal/application/exportjob"
+	appform "litegrid-api/internal/application/form"
+	"litegrid-api/internal/domain/admin"
 	"litegrid-api/internal/domain/exportjob"
 	"litegrid-api/internal/domain/form"
 	"litegrid-api/internal/domain/shared"
@@ -21,6 +23,7 @@ import (
 // ExportHandler 处理单表单与跨表单异步 Export Package 及每日工作进度表 Excel 下载。
 type ExportHandler struct {
 	exportSvc *appexport.Service
+	formSvc   *appform.Service
 	validate  *validator.Validate
 }
 
@@ -29,6 +32,12 @@ func NewExportHandler(exportSvc *appexport.Service) *ExportHandler {
 		exportSvc: exportSvc,
 		validate:  validator.New(),
 	}
+}
+
+// WithFormService 注入表单服务以在跨表单全局导出时校验普通管理员的项目范围权限。
+func (h *ExportHandler) WithFormService(formSvc *appform.Service) *ExportHandler {
+	h.formSvc = formSvc
+	return h
 }
 
 type createExportRequest struct {
@@ -147,6 +156,37 @@ type createGlobalExportRequest struct {
 	To                string      `json:"to" validate:"max=10"`
 }
 
+func (h *ExportHandler) scopeFormIDs(r *http.Request, requested []uuid.UUID) ([]uuid.UUID, error) {
+	actor := middleware.CurrentAdmin(r.Context())
+	if h.formSvc == nil || actor == nil || actor.Role == admin.RoleSuperAdmin {
+		return requested, nil
+	}
+	allowed, err := h.formSvc.ListAccessibleFormIDs(r.Context(), actor)
+	if err != nil {
+		return nil, err
+	}
+	if len(allowed) == 0 {
+		return []uuid.UUID{uuid.Nil}, nil
+	}
+	if len(requested) == 0 {
+		return allowed, nil
+	}
+	allowedSet := make(map[uuid.UUID]struct{}, len(allowed))
+	for _, id := range allowed {
+		allowedSet[id] = struct{}{}
+	}
+	out := make([]uuid.UUID, 0, len(requested))
+	for _, id := range requested {
+		if _, ok := allowedSet[id]; ok {
+			out = append(out, id)
+		}
+	}
+	if len(out) == 0 {
+		return []uuid.UUID{uuid.Nil}, nil
+	}
+	return out, nil
+}
+
 func (h *ExportHandler) CreateGlobalExport(w http.ResponseWriter, r *http.Request) {
 	var req createGlobalExportRequest
 	if r.Body != nil && r.ContentLength != 0 {
@@ -155,13 +195,18 @@ func (h *ExportHandler) CreateGlobalExport(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
+	scopedIDs, err := h.scopeFormIDs(r, req.FormIDs)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
 	statuses := make([]form.IssueStatus, 0, len(req.Statuses))
 	for _, s := range req.Statuses {
 		statuses = append(statuses, form.IssueStatus(s))
 	}
 	actor := middleware.CurrentAdmin(r.Context())
 	job, err := h.exportSvc.CreateGlobalAndDispatch(r.Context(), actor.ID, exportjob.Filter{
-		FormIDs:           req.FormIDs,
+		FormIDs:           scopedIDs,
 		AssigneeIDs:       req.AssigneeIDs,
 		IncludeUnassigned: req.IncludeUnassigned,
 		UnassignedOnly:    req.UnassignedOnly,
@@ -247,9 +292,14 @@ func (h *ExportHandler) DownloadGlobalDailyProgress(w http.ResponseWriter, r *ht
 		response.RespondError(w, r, err)
 		return
 	}
+	scopedIDs, err := h.scopeFormIDs(r, formIDs)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
 	data, report, err := h.exportSvc.BuildDailyReportXLSX(
 		r.Context(),
-		formIDs,
+		scopedIDs,
 		r.URL.Query().Get("from"),
 		r.URL.Query().Get("to"),
 		true,

@@ -87,23 +87,35 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandler) ListAccounts(w http.ResponseWriter, r *http.Request) {
-	list, err := h.authSvc.ListAdmins(r.Context())
+	list, err := h.authSvc.ListAdminAccounts(r.Context())
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(list))
+	for _, a := range list {
+		ids = append(ids, a.ID)
+	}
+	projMap, err := h.authSvc.ListManagedProjectsMap(r.Context(), ids)
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
 	}
 	items := make([]AdminDTO, 0, len(list))
 	for _, a := range list {
-		items = append(items, ToAdminDTO(a))
+		items = append(items, ToAdminDTOWithProjects(a, projMap[a.ID]))
 	}
 	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 type createAccountRequest struct {
-	Username    string `json:"username" validate:"required,min=2,max=64"`
-	DisplayName string `json:"display_name" validate:"max=64"`
-	Password    string `json:"password" validate:"required,min=6,max=128"`
-	Role        string `json:"role" validate:"omitempty,oneof=admin super_admin"`
+	Username    string      `json:"username" validate:"required,min=2,max=64"`
+	DisplayName string      `json:"display_name" validate:"max=64"`
+	Department  string      `json:"department" validate:"max=64"`
+	Phone       string      `json:"phone" validate:"max=32"`
+	Password    string      `json:"password" validate:"required,min=6,max=128"`
+	Role        string      `json:"role" validate:"omitempty,oneof=admin super_admin"`
+	ProjectIDs  []uuid.UUID `json:"project_ids"`
 }
 
 func (h *AuthHandler) CreateAccount(w http.ResponseWriter, r *http.Request) {
@@ -115,6 +127,8 @@ func (h *AuthHandler) CreateAccount(w http.ResponseWriter, r *http.Request) {
 	a, err := h.authSvc.CreateAdmin(r.Context(), appauth.CreateAdminInput{
 		Username:    req.Username,
 		DisplayName: req.DisplayName,
+		Department:  req.Department,
+		Phone:       req.Phone,
 		Password:    req.Password,
 		Role:        admin.Role(req.Role),
 	})
@@ -122,13 +136,25 @@ func (h *AuthHandler) CreateAccount(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
-	response.WriteJSON(w, http.StatusCreated, ToAdminDTO(a))
+	if len(req.ProjectIDs) > 0 && a.Role == admin.RoleAdmin {
+		if err := h.authSvc.SetAdminManagedProjects(r.Context(), a.ID, req.ProjectIDs); err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
+	}
+	projMap, _ := h.authSvc.ListManagedProjectsMap(r.Context(), []uuid.UUID{a.ID})
+	response.WriteJSON(w, http.StatusCreated, ToAdminDTOWithProjects(a, projMap[a.ID]))
 }
 
 type updateAccountRequest struct {
-	DisplayName *string `json:"display_name" validate:"omitempty,min=1,max=64"`
-	Disabled    *bool   `json:"disabled"`
-	NewPassword *string `json:"new_password" validate:"omitempty,min=6,max=128"`
+	DisplayName *string     `json:"display_name" validate:"omitempty,min=1,max=64"`
+	Department  *string     `json:"department" validate:"omitempty,max=64"`
+	Phone       *string     `json:"phone" validate:"omitempty,max=32"`
+	Role        *string     `json:"role" validate:"omitempty,oneof=admin super_admin"`
+	Disabled    *bool       `json:"disabled"`
+	NewPassword *string     `json:"new_password" validate:"omitempty,min=6,max=128"`
+	ProjectIDs  []uuid.UUID `json:"project_ids"`
+	SetProjects bool        `json:"set_projects"`
 }
 
 func (h *AuthHandler) UpdateAccount(w http.ResponseWriter, r *http.Request) {
@@ -142,9 +168,17 @@ func (h *AuthHandler) UpdateAccount(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
+	var rolePtr *admin.Role
+	if req.Role != nil {
+		rVal := admin.Role(*req.Role)
+		rolePtr = &rVal
+	}
 	actor := middleware.CurrentAdmin(r.Context())
 	updated, err := h.authSvc.UpdateAdmin(r.Context(), actor.ID, targetID, appauth.UpdateAdminInput{
 		DisplayName: req.DisplayName,
+		Department:  req.Department,
+		Phone:       req.Phone,
+		Role:        rolePtr,
 		Disabled:    req.Disabled,
 		NewPassword: req.NewPassword,
 	})
@@ -152,11 +186,55 @@ func (h *AuthHandler) UpdateAccount(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
-	response.WriteJSON(w, http.StatusOK, ToAdminDTO(updated))
+	if req.SetProjects {
+		if err := h.authSvc.SetAdminManagedProjects(r.Context(), targetID, req.ProjectIDs); err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
+	}
+	projMap, _ := h.authSvc.ListManagedProjectsMap(r.Context(), []uuid.UUID{updated.ID})
+	response.WriteJSON(w, http.StatusOK, ToAdminDTOWithProjects(updated, projMap[updated.ID]))
+}
+
+type setProjectsRequest struct {
+	ProjectIDs []uuid.UUID `json:"project_ids"`
+}
+
+func (h *AuthHandler) SetAccountProjects(w http.ResponseWriter, r *http.Request) {
+	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.RespondError(w, r, shared.BadRequest("无效的管理员 ID"))
+		return
+	}
+	var req setProjectsRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	if err := h.authSvc.SetAdminManagedProjects(r.Context(), targetID, req.ProjectIDs); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	projMap, _ := h.authSvc.ListManagedProjectsMap(r.Context(), []uuid.UUID{targetID})
+	response.WriteJSON(w, http.StatusOK, map[string]any{"projects": ToProjectBriefDTOs(projMap[targetID])})
+}
+
+func (h *AuthHandler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
+	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.RespondError(w, r, shared.BadRequest("无效的管理员 ID"))
+		return
+	}
+	actor := middleware.CurrentAdmin(r.Context())
+	if err := h.authSvc.DeleteAdminAccount(r.Context(), actor.ID, targetID); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ============================================================
-// 系统普通用户管理（管理员与超级管理员均可管理所有普通用户）
+// 系统普通用户管理（管理员可查看/新增/编辑/配置项目；禁用或删除全局账号仅限超级管理员）
 // ============================================================
 
 func (h *AuthHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
@@ -165,9 +243,18 @@ func (h *AuthHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
+	ids := make([]uuid.UUID, 0, len(list))
+	for _, a := range list {
+		ids = append(ids, a.ID)
+	}
+	projMap, err := h.authSvc.ListMemberProjectsMap(r.Context(), ids)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
 	items := make([]AdminDTO, 0, len(list))
 	for _, a := range list {
-		items = append(items, ToAdminDTO(a))
+		items = append(items, ToAdminDTOWithProjects(a, projMap[a.ID]))
 	}
 	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -200,7 +287,7 @@ func (h *AuthHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
-	response.WriteJSON(w, http.StatusCreated, ToAdminDTO(a))
+	response.WriteJSON(w, http.StatusCreated, ToAdminDTOWithProjects(a, nil))
 }
 
 type updateUserRequest struct {
@@ -224,6 +311,10 @@ func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := middleware.CurrentAdmin(r.Context())
+	if req.Disabled != nil && actor.Role != admin.RoleSuperAdmin {
+		response.RespondError(w, r, shared.Forbidden("仅超级管理员可启用或禁用全局用户账号"))
+		return
+	}
 	updated, err := h.authSvc.UpdateMember(r.Context(), actor.ID, targetID, appauth.UpdateAdminInput{
 		DisplayName: req.DisplayName,
 		Department:  req.Department,
@@ -236,10 +327,16 @@ func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
-	response.WriteJSON(w, http.StatusOK, ToAdminDTO(updated))
+	projMap, _ := h.authSvc.ListMemberProjectsMap(r.Context(), []uuid.UUID{updated.ID})
+	response.WriteJSON(w, http.StatusOK, ToAdminDTOWithProjects(updated, projMap[updated.ID]))
 }
 
 func (h *AuthHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
+	actor := middleware.CurrentAdmin(r.Context())
+	if actor == nil || actor.Role != admin.RoleSuperAdmin {
+		response.RespondError(w, r, shared.Forbidden("仅超级管理员可删除全局用户账号"))
+		return
+	}
 	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		response.RespondError(w, r, shared.BadRequest("无效的用户 ID"))

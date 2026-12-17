@@ -10,6 +10,7 @@ import (
 
 	appform "litegrid-api/internal/application/form"
 	appmedia "litegrid-api/internal/application/media"
+	"litegrid-api/internal/domain/form"
 	"litegrid-api/internal/domain/shared"
 	"litegrid-api/internal/interfaces/http/response"
 	"litegrid-api/internal/middleware"
@@ -246,4 +247,115 @@ func (h *MemberHandler) ServeMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	serveFormMedia(w, r, h.mediaSvc, formID, mediaID)
+}
+
+func memberRectMediaPrefix(rectFormID uuid.UUID) string {
+	return fmt.Sprintf("/api/v1/me/rectifications/%s/media", rectFormID.String())
+}
+
+// MemberRectificationFormDTO 登录用户在某项目下需处理的整改表单及个人问题项。
+type MemberRectificationFormDTO struct {
+	Form     FormDTO      `json:"form"`
+	Assignee *AssigneeDTO `json:"assignee"`
+	Issues   []IssueDTO   `json:"issues"`
+}
+
+func (h *MemberHandler) ListMyProjectRectifications(w http.ResponseWriter, r *http.Request) {
+	projectID, err := parseUUIDParam(r, "formId", "项目 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	user := middleware.CurrentAdmin(r.Context())
+	list, err := h.formSvc.ListMemberProjectRectifications(r.Context(), user.ID, projectID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	items := make([]MemberRectificationFormDTO, 0, len(list))
+	for _, entry := range list {
+		prefix := memberRectMediaPrefix(entry.Form.ID)
+		issues := make([]IssueDTO, 0, len(entry.Issues))
+		for _, iss := range entry.Issues {
+			issues = append(issues, ToIssueDTO(iss, prefix))
+		}
+		var aDTO *AssigneeDTO
+		if entry.Assignee != nil {
+			v := ToAssigneeDTO(entry.Assignee)
+			aDTO = &v
+		}
+		items = append(items, MemberRectificationFormDTO{
+			Form:     ToFormDTO(entry.Form),
+			Assignee: aDTO,
+			Issues:   issues,
+		})
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type submitMemberRectificationRequest struct {
+	Status   string      `json:"status" validate:"omitempty,oneof=partial rectified"`
+	Note     string      `json:"note" validate:"max=2000"`
+	PhotoIDs []uuid.UUID `json:"photo_ids" validate:"max=9"`
+}
+
+func (h *MemberHandler) SubmitMyRectification(w http.ResponseWriter, r *http.Request) {
+	rectFormID, err := parseUUIDParam(r, "rectFormId", "整改表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	issueID, err := parseUUIDParam(r, "issueId", "问题 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req submitMemberRectificationRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	user := middleware.CurrentAdmin(r.Context())
+	iss, err := h.formSvc.SubmitMemberRectification(
+		r.Context(),
+		user,
+		rectFormID,
+		issueID,
+		form.IssueStatus(req.Status),
+		req.Note,
+		req.PhotoIDs,
+	)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToIssueDTO(iss, memberRectMediaPrefix(rectFormID)))
+}
+
+func (h *MemberHandler) UploadRectificationMedia(w http.ResponseWriter, r *http.Request) {
+	rectFormID, err := parseUUIDParam(r, "rectFormId", "整改表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	mf, err := handleMultipartUpload(r, h.mediaSvc, rectFormID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusCreated, ToMediaDTO(mf, memberRectMediaPrefix(rectFormID)))
+}
+
+func (h *MemberHandler) ServeRectificationMedia(w http.ResponseWriter, r *http.Request) {
+	rectFormID, err := parseUUIDParam(r, "rectFormId", "整改表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	mediaID, err := parseUUIDParam(r, "mediaId", "图片 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	serveFormMedia(w, r, h.mediaSvc, rectFormID, mediaID)
 }

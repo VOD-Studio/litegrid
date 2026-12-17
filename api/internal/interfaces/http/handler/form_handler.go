@@ -14,6 +14,7 @@ import (
 
 	appform "litegrid-api/internal/application/form"
 	appmedia "litegrid-api/internal/application/media"
+	"litegrid-api/internal/domain/admin"
 	"litegrid-api/internal/domain/form"
 	"litegrid-api/internal/domain/media"
 	"litegrid-api/internal/domain/shared"
@@ -40,6 +41,27 @@ func adminMediaPrefix(formID uuid.UUID) string {
 	return fmt.Sprintf("/api/v1/admin/forms/%s/media", formID.String())
 }
 
+// RequireFormAccess 路由级权限中间件：拦截无权访问指定项目或表单的普通管理员。
+func (h *FormHandler) RequireFormAccess(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		actor := middleware.CurrentAdmin(r.Context())
+		if actor != nil && actor.Role == admin.RoleSuperAdmin {
+			next.ServeHTTP(w, r)
+			return
+		}
+		formID, err := parseUUIDParam(r, "formId", "表单 ID")
+		if err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
+		if err := h.formSvc.EnsureFormAccess(r.Context(), actor, formID); err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // ============================================================
 // Form CRUD
 // ============================================================
@@ -55,10 +77,30 @@ func (h *FormHandler) ListForms(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, shared.Validation("无效的类型筛选值"))
 		return
 	}
+	var parentProjectID *uuid.UUID
+	if rawParent := strings.TrimSpace(r.URL.Query().Get("parent_project_id")); rawParent != "" {
+		id, err := uuid.Parse(rawParent)
+		if err != nil {
+			response.RespondError(w, r, shared.BadRequest("无效的所属项目 ID"))
+			return
+		}
+		parentProjectID = &id
+	}
+	unassignedProjectOnly := r.URL.Query().Get("unassigned_project") == "true"
+
+	actor := middleware.CurrentAdmin(r.Context())
+	var scopedAdminID *uuid.UUID
+	if actor != nil && actor.Role != admin.RoleSuperAdmin {
+		id := actor.ID
+		scopedAdminID = &id
+	}
 	summaries, err := h.formSvc.ListForms(r.Context(), form.FormListFilter{
-		Kind:   kindParam,
-		Query:  r.URL.Query().Get("q"),
-		Status: statusParam,
+		Kind:                  kindParam,
+		Query:                 r.URL.Query().Get("q"),
+		Status:                statusParam,
+		ParentProjectID:       parentProjectID,
+		UnassignedProjectOnly: unassignedProjectOnly,
+		ScopedAdminID:         scopedAdminID,
 	})
 	if err != nil {
 		response.RespondError(w, r, err)
@@ -88,6 +130,8 @@ type createFormRequest struct {
 	AllowSelfJoin            *bool      `json:"allow_self_join"`
 	RequireMemberPin         *bool      `json:"require_member_pin"`
 	Passcode                 string     `json:"passcode" validate:"max=16"`
+	ParentProjectID          *uuid.UUID `json:"parent_project_id"`
+	SyncProjectMembers       *bool      `json:"sync_project_members"`
 }
 
 func (h *FormHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +141,12 @@ func (h *FormHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := middleware.CurrentAdmin(r.Context())
+	if req.ParentProjectID != nil {
+		if err := h.formSvc.EnsureFormAccess(r.Context(), actor, *req.ParentProjectID); err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
+	}
 	f, err := h.formSvc.CreateForm(r.Context(), appform.CreateFormInput{
 		Kind:                     form.FormKind(req.Kind),
 		CollectionMode:           form.CollectionMode(req.CollectionMode),
@@ -114,6 +164,8 @@ func (h *FormHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		AllowSelfJoin:            req.AllowSelfJoin,
 		RequireMemberPin:         req.RequireMemberPin,
 		Passcode:                 req.Passcode,
+		ParentProjectID:          req.ParentProjectID,
+		SyncProjectMembers:       req.SyncProjectMembers,
 		CreatedBy:                actor.ID,
 	})
 	if err != nil {
@@ -156,6 +208,8 @@ type updateFormRequest struct {
 	UrgentDaysBefore         *int       `json:"urgent_days_before" validate:"omitempty,min=0,max=180"`
 	AllowSelfJoin            *bool      `json:"allow_self_join"`
 	RequireMemberPin         *bool      `json:"require_member_pin"`
+	ParentProjectID          *uuid.UUID `json:"parent_project_id"`
+	ClearParentProject       bool       `json:"clear_parent_project"`
 	Passcode                 *string    `json:"passcode" validate:"omitempty,max=16"`
 }
 
@@ -169,6 +223,13 @@ func (h *FormHandler) UpdateForm(w http.ResponseWriter, r *http.Request) {
 	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
 		response.RespondError(w, r, err)
 		return
+	}
+	actor := middleware.CurrentAdmin(r.Context())
+	if req.ParentProjectID != nil {
+		if err := h.formSvc.EnsureFormAccess(r.Context(), actor, *req.ParentProjectID); err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
 	}
 	var mode *form.CollectionMode
 	if req.CollectionMode != nil {
@@ -196,6 +257,8 @@ func (h *FormHandler) UpdateForm(w http.ResponseWriter, r *http.Request) {
 		UrgentDaysBefore:         req.UrgentDaysBefore,
 		AllowSelfJoin:            req.AllowSelfJoin,
 		RequireMemberPin:         req.RequireMemberPin,
+		ParentProjectID:          req.ParentProjectID,
+		ClearParentProject:       req.ClearParentProject,
 		Passcode:                 req.Passcode,
 	})
 	if err != nil {
@@ -474,6 +537,35 @@ func (h *FormHandler) GetGlobalDailyProgress(w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
+	}
+	actor := middleware.CurrentAdmin(r.Context())
+	if actor != nil && actor.Role != admin.RoleSuperAdmin {
+		allowed, err := h.formSvc.ListAccessibleFormIDs(r.Context(), actor)
+		if err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
+		if len(allowed) == 0 {
+			// 无授权项目时传入一个不存在的占位 ID 返回空报表
+			formIDs = []uuid.UUID{uuid.Nil}
+		} else if len(formIDs) == 0 {
+			formIDs = allowed
+		} else {
+			allowedSet := make(map[uuid.UUID]struct{}, len(allowed))
+			for _, id := range allowed {
+				allowedSet[id] = struct{}{}
+			}
+			filtered := make([]uuid.UUID, 0, len(formIDs))
+			for _, id := range formIDs {
+				if _, ok := allowedSet[id]; ok {
+					filtered = append(filtered, id)
+				}
+			}
+			if len(filtered) == 0 {
+				filtered = []uuid.UUID{uuid.Nil}
+			}
+			formIDs = filtered
+		}
 	}
 	report, err := h.formSvc.GetDailyProgress(
 		r.Context(),
@@ -830,9 +922,10 @@ func (h *FormHandler) SetIssueDue(w http.ResponseWriter, r *http.Request) {
 	response.WriteJSON(w, http.StatusOK, ToIssueDTO(iss, adminMediaPrefix(formID)))
 }
 
-// ListReviewQueue 跨表单待复核队列；每项的图片地址按所属表单生成。
+// ListReviewQueue 跨表单待复核队列；按当前管理员管理范围过滤，每项的图片地址按所属表单生成。
 func (h *FormHandler) ListReviewQueue(w http.ResponseWriter, r *http.Request) {
-	issues, err := h.formSvc.ListReviewQueue(r.Context())
+	actor := middleware.CurrentAdmin(r.Context())
+	issues, err := h.formSvc.ListReviewQueueScoped(r.Context(), actor)
 	if err != nil {
 		response.RespondError(w, r, err)
 		return

@@ -120,9 +120,36 @@ func (s *Service) ListAdmins(ctx context.Context) ([]*admin.Admin, error) {
 	return s.repo.List(ctx)
 }
 
+// ListAdminAccounts 仅返回管理员及超级管理员账号（不含普通用户）。
+func (s *Service) ListAdminAccounts(ctx context.Context) ([]*admin.Admin, error) {
+	return s.repo.ListAdminAccounts(ctx)
+}
+
 // ListMembers 返回系统内全部普通用户（管理员与超管均可查看与维护）。
 func (s *Service) ListMembers(ctx context.Context) ([]*admin.Admin, error) {
 	return s.repo.ListByRole(ctx, admin.RoleMember)
+}
+
+// ListManagedProjectsMap 批量查询各管理员负责的项目列表。
+func (s *Service) ListManagedProjectsMap(ctx context.Context, adminIDs []uuid.UUID) (map[uuid.UUID][]admin.ProjectBrief, error) {
+	return s.repo.ListManagedProjectsMap(ctx, adminIDs)
+}
+
+// SetAdminManagedProjects 为指定管理员设置其负责的项目列表（仅超级管理员调用）。
+func (s *Service) SetAdminManagedProjects(ctx context.Context, targetID uuid.UUID, projectIDs []uuid.UUID) error {
+	target, err := s.repo.GetByID(ctx, targetID)
+	if err != nil {
+		return err
+	}
+	if !target.Role.IsAdminRole() {
+		return shared.Validation("只能为管理员账号分配项目管理范围")
+	}
+	return s.repo.SetAdminManagedProjects(ctx, targetID, projectIDs)
+}
+
+// ListMemberProjectsMap 批量查询各普通用户参与的项目列表。
+func (s *Service) ListMemberProjectsMap(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]admin.ProjectBrief, error) {
+	return s.repo.ListMemberProjectsMap(ctx, userIDs)
 }
 
 // CreateAdminInput 创建系统账号输入。
@@ -191,11 +218,12 @@ type UpdateAdminInput struct {
 	Department  *string
 	Phone       *string
 	PinCode     *string
+	Role        *admin.Role
 	Disabled    *bool
 	NewPassword *string
 }
 
-// UpdateAdmin 更新账号展示名、部门、电话、启停状态或重置密码（禁用后立即踢出会话）。
+// UpdateAdmin 更新账号展示名、部门、电话、角色、启停状态或重置密码（禁用/降权/改密立即踢出会话）。
 func (s *Service) UpdateAdmin(ctx context.Context, actorID, targetID uuid.UUID, in UpdateAdminInput) (*admin.Admin, error) {
 	a, err := s.repo.GetByID(ctx, targetID)
 	if err != nil {
@@ -218,9 +246,37 @@ func (s *Service) UpdateAdmin(ctx context.Context, actorID, targetID uuid.UUID, 
 		a.PinCode = strings.TrimSpace(*in.PinCode)
 	}
 	revokeSessions := false
+	if in.Role != nil && *in.Role != a.Role {
+		if *in.Role != admin.RoleAdmin && *in.Role != admin.RoleSuperAdmin {
+			return nil, shared.Validation("无效的管理员角色")
+		}
+		if actorID == targetID {
+			return nil, shared.Validation("不能修改当前登录账号的角色")
+		}
+		if a.Role == admin.RoleSuperAdmin && *in.Role != admin.RoleSuperAdmin {
+			cnt, err := s.repo.CountByRole(ctx, admin.RoleSuperAdmin)
+			if err != nil {
+				return nil, err
+			}
+			if cnt <= 1 {
+				return nil, shared.Validation("系统至少需保留一位启用的超级管理员")
+			}
+		}
+		a.Role = *in.Role
+		revokeSessions = true
+	}
 	if in.Disabled != nil {
 		if *in.Disabled && actorID == targetID {
 			return nil, shared.Validation("不能禁用当前登录的账号")
+		}
+		if *in.Disabled && a.Role == admin.RoleSuperAdmin && !a.Disabled {
+			cnt, err := s.repo.CountByRole(ctx, admin.RoleSuperAdmin)
+			if err != nil {
+				return nil, err
+			}
+			if cnt <= 1 {
+				return nil, shared.Validation("不能禁用最后一位超级管理员")
+			}
 		}
 		a.Disabled = *in.Disabled
 		if a.Disabled {
@@ -248,6 +304,31 @@ func (s *Service) UpdateAdmin(ctx context.Context, actorID, targetID uuid.UUID, 
 	return a, nil
 }
 
+// DeleteAdminAccount 超级管理员删除其他管理员账号（保留最后一位超级管理员）。
+func (s *Service) DeleteAdminAccount(ctx context.Context, actorID, targetID uuid.UUID) error {
+	if actorID == targetID {
+		return shared.Validation("不能删除当前登录的账号")
+	}
+	target, err := s.repo.GetByID(ctx, targetID)
+	if err != nil {
+		return err
+	}
+	if !target.Role.IsAdminRole() {
+		return shared.Forbidden("只能在此处删除管理员账号")
+	}
+	if target.Role == admin.RoleSuperAdmin {
+		cnt, err := s.repo.CountByRole(ctx, admin.RoleSuperAdmin)
+		if err != nil {
+			return err
+		}
+		if cnt <= 1 {
+			return shared.Validation("不能删除最后一位超级管理员")
+		}
+	}
+	_ = s.repo.DeleteSessionsByAdminID(ctx, targetID)
+	return s.repo.Delete(ctx, targetID)
+}
+
 // UpdateMember 管理员修改普通用户信息（限制目标必须为 member 角色，避免越权修改其他管理员）。
 func (s *Service) UpdateMember(ctx context.Context, actorID, targetID uuid.UUID, in UpdateAdminInput) (*admin.Admin, error) {
 	target, err := s.repo.GetByID(ctx, targetID)
@@ -257,6 +338,7 @@ func (s *Service) UpdateMember(ctx context.Context, actorID, targetID uuid.UUID,
 	if target.Role != admin.RoleMember {
 		return nil, shared.Forbidden("只能在此处修改普通用户账号")
 	}
+	in.Role = nil
 	return s.UpdateAdmin(ctx, actorID, targetID, in)
 }
 

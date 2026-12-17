@@ -94,6 +94,31 @@ func (r *AdminRepository) List(ctx context.Context) ([]*admin.Admin, error) {
 	return result, rows.Err()
 }
 
+func (r *AdminRepository) ListAdminAccounts(ctx context.Context) ([]*admin.Admin, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, created_at, updated_at
+		FROM admins
+		WHERE role IN ('super_admin', 'admin')
+		ORDER BY (role = 'super_admin') DESC, created_at ASC
+	`)
+	if err != nil {
+		return nil, shared.Internal("查询管理员列表失败", err)
+	}
+	defer rows.Close()
+
+	var result []*admin.Admin
+	for rows.Next() {
+		var a admin.Admin
+		var role string
+		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt); err != nil {
+			return nil, shared.Internal("读取管理员列表失败", err)
+		}
+		a.Role = admin.Role(role)
+		result = append(result, &a)
+	}
+	return result, rows.Err()
+}
+
 func (r *AdminRepository) ListByRole(ctx context.Context, targetRole admin.Role) ([]*admin.Admin, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, created_at, updated_at
@@ -123,6 +148,98 @@ func (r *AdminRepository) Count(ctx context.Context) (int64, error) {
 		return 0, shared.Internal("统计管理员数量失败", err)
 	}
 	return count, nil
+}
+
+func (r *AdminRepository) CountByRole(ctx context.Context, role admin.Role) (int64, error) {
+	var count int64
+	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM admins WHERE role = $1 AND disabled = FALSE`, string(role)).Scan(&count); err != nil {
+		return 0, shared.Internal("统计角色数量失败", err)
+	}
+	return count, nil
+}
+
+func (r *AdminRepository) ListManagedProjectsMap(ctx context.Context, adminIDs []uuid.UUID) (map[uuid.UUID][]admin.ProjectBrief, error) {
+	out := make(map[uuid.UUID][]admin.ProjectBrief)
+	if len(adminIDs) == 0 {
+		return out, nil
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT pa.admin_id, f.id, f.title
+		FROM project_admins pa
+		JOIN forms f ON f.id = pa.project_id
+		WHERE pa.admin_id = ANY($1) AND f.kind = 'project'
+		ORDER BY f.updated_at DESC, f.title ASC
+	`, adminIDs)
+	if err != nil {
+		return nil, shared.Internal("查询管理员项目范围失败", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var aid uuid.UUID
+		var p admin.ProjectBrief
+		if err := rows.Scan(&aid, &p.ID, &p.Title); err != nil {
+			return nil, shared.Internal("读取管理员项目范围失败", err)
+		}
+		out[aid] = append(out[aid], p)
+	}
+	return out, rows.Err()
+}
+
+func (r *AdminRepository) SetAdminManagedProjects(ctx context.Context, adminID uuid.UUID, projectIDs []uuid.UUID) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return shared.Internal("开启更新管理员项目范围事务失败", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `DELETE FROM project_admins WHERE admin_id = $1`, adminID); err != nil {
+		return shared.Internal("清空管理员旧项目范围失败", err)
+	}
+	seen := make(map[uuid.UUID]struct{}, len(projectIDs))
+	for _, pid := range projectIDs {
+		if _, dup := seen[pid]; dup {
+			continue
+		}
+		seen[pid] = struct{}{}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO project_admins (project_id, admin_id)
+			SELECT id, $2 FROM forms WHERE id = $1 AND kind = 'project'
+			ON CONFLICT (project_id, admin_id) DO NOTHING
+		`, pid, adminID); err != nil {
+			return shared.Internal("写入管理员项目授权失败", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return shared.Internal("提交管理员项目授权失败", err)
+	}
+	return nil
+}
+
+func (r *AdminRepository) ListMemberProjectsMap(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]admin.ProjectBrief, error) {
+	out := make(map[uuid.UUID][]admin.ProjectBrief)
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT DISTINCT a.user_id, f.id, f.title
+		FROM assignees a
+		JOIN forms f ON f.id = a.form_id
+		WHERE a.user_id = ANY($1) AND f.kind = 'project'
+		ORDER BY f.title ASC
+	`, userIDs)
+	if err != nil {
+		return nil, shared.Internal("查询用户参与项目失败", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var uid uuid.UUID
+		var p admin.ProjectBrief
+		if err := rows.Scan(&uid, &p.ID, &p.Title); err != nil {
+			return nil, shared.Internal("读取用户参与项目失败", err)
+		}
+		out[uid] = append(out[uid], p)
+	}
+	return out, rows.Err()
 }
 
 func (r *AdminRepository) Update(ctx context.Context, a *admin.Admin) error {

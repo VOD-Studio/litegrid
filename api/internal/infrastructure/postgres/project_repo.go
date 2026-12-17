@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -34,6 +35,15 @@ func (r *FormRepository) DuplicateProject(ctx context.Context, sourceFormID uuid
 		newForm.StartDate, newForm.EndDate, newForm.WarnDaysBefore, newForm.UrgentDaysBefore, newForm.AllowSelfJoin, newForm.RequireMemberPin,
 		newForm.ShareToken, newForm.PasscodeHash, newForm.CreatedBy, newForm.CreatedAt, newForm.UpdatedAt); err != nil {
 		return shared.Internal("创建项目副本失败", err)
+	}
+	if newForm.Kind == form.FormKindProject {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO project_admins (project_id, admin_id, created_at)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (project_id, admin_id) DO NOTHING
+		`, newForm.ID, newForm.CreatedBy, newForm.CreatedAt); err != nil {
+			return shared.Internal("授权项目副本创建者失败", err)
+		}
 	}
 
 	assigneeMap := make(map[uuid.UUID]uuid.UUID)
@@ -522,4 +532,444 @@ func (r *FormRepository) RejectTaskProgress(ctx context.Context, formID, issueID
 		return nil, shared.Internal("提交驳回失败", err)
 	}
 	return r.GetIssueByID(ctx, formID, issueID)
+}
+
+// CanAdminAccessForm 检查普通管理员是否有权访问指定项目或整改表单。
+func (r *FormRepository) CanAdminAccessForm(ctx context.Context, adminID, formID uuid.UUID) (bool, error) {
+	var allowed bool
+	err := r.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM forms f
+			WHERE f.id = $2
+			  AND (
+			      (f.kind = 'project' AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $1) OR f.created_by = $1))
+			      OR (f.kind = 'rectification' AND f.parent_project_id IS NOT NULL AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $1) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $1)))
+			      OR (f.kind = 'rectification' AND f.parent_project_id IS NULL AND f.created_by = $1)
+			  )
+		)
+	`, adminID, formID).Scan(&allowed)
+	if err != nil {
+		return false, shared.Internal("校验项目权限失败", err)
+	}
+	return allowed, nil
+}
+
+// ListAccessibleFormIDs 返回普通管理员管理范围内的全部表单与项目 ID 列表。
+func (r *FormRepository) ListAccessibleFormIDs(ctx context.Context, adminID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT f.id
+		FROM forms f
+		WHERE (f.kind = 'project' AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $1) OR f.created_by = $1))
+		   OR (f.kind = 'rectification' AND f.parent_project_id IS NOT NULL AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $1) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $1)))
+		   OR (f.kind = 'rectification' AND f.parent_project_id IS NULL AND f.created_by = $1)
+	`, adminID)
+	if err != nil {
+		return nil, shared.Internal("查询可访问表单范围失败", err)
+	}
+	defer rows.Close()
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, shared.Internal("读取可访问表单范围失败", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// AddProjectAdmin 为项目添加管理员授权（幂等）。
+func (r *FormRepository) AddProjectAdmin(ctx context.Context, projectID, adminID uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO project_admins (project_id, admin_id)
+		VALUES ($1, $2)
+		ON CONFLICT (project_id, admin_id) DO NOTHING
+	`, projectID, adminID)
+	if err != nil {
+		return shared.Internal("授权项目管理员失败", err)
+	}
+	return nil
+}
+
+// ListProjectRiskIssuesScoped 返回指定管理员范围内的开放项目超期/预警与待复核任务（scopedAdminID 为 nil 返回全系统）。
+func (r *FormRepository) ListProjectRiskIssuesScoped(ctx context.Context, scopedAdminID *uuid.UUID) ([]*form.Issue, error) {
+	if scopedAdminID == nil {
+		return r.ListProjectRiskIssues(ctx)
+	}
+	return r.queryIssues(ctx, `
+		WHERE f.kind = 'project'
+		  AND f.status = 'open'
+		  AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $1) OR f.created_by = $1)
+		  AND (
+		      ((i.progress_pct < 100 OR i.status = 'rejected')
+		       AND i.due_at IS NOT NULL
+		       AND ((i.due_at AT TIME ZONE 'Asia/Shanghai')::date - (NOW() AT TIME ZONE 'Asia/Shanghai')::date) <= COALESCE(i.warn_days_before, f.warn_days_before))
+		      OR (i.status IN ('partial', 'rectified') AND rec.submitted_at IS NOT NULL AND rec.reviewed_at IS NULL)
+		  )
+	`, []any{*scopedAdminID}, `ORDER BY i.due_at ASC NULLS LAST, i.updated_at DESC`)
+}
+
+// FindAssigneeByUserID 查找用户在指定表单/项目中的成员记录。
+func (r *FormRepository) FindAssigneeByUserID(ctx context.Context, formID, userID uuid.UUID) (*form.Assignee, error) {
+	var a form.Assignee
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, form_id, user_id, name, label, phone, pin_code, sort_order, created_at
+		FROM assignees
+		WHERE form_id = $1 AND user_id = $2
+		LIMIT 1
+	`, formID, userID).Scan(&a.ID, &a.FormID, &a.UserID, &a.Name, &a.Label, &a.Phone, &a.PinCode, &a.SortOrder, &a.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("项目成员")
+	}
+	if err != nil {
+		return nil, shared.Internal("查询成员记录失败", err)
+	}
+	return &a, nil
+}
+
+// AddUsersToProject 将一批系统用户直接加入项目成员列表（幂等绑定已有同名成员或新增）。
+func (r *FormRepository) AddUsersToProject(ctx context.Context, projectID uuid.UUID, userIDs []uuid.UUID) ([]*form.Assignee, int, error) {
+	if len(userIDs) == 0 {
+		return []*form.Assignee{}, 0, nil
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, display_name, department, phone, pin_code
+		FROM admins
+		WHERE id = ANY($1) AND role = 'member'
+		ORDER BY display_name ASC
+	`, userIDs)
+	if err != nil {
+		return nil, 0, shared.Internal("查询待添加用户失败", err)
+	}
+	type userRow struct {
+		id         uuid.UUID
+		name       string
+		department string
+		phone      string
+		pinCode    string
+	}
+	var users []userRow
+	for rows.Next() {
+		var u userRow
+		if err := rows.Scan(&u.id, &u.name, &u.department, &u.phone, &u.pinCode); err != nil {
+			rows.Close()
+			return nil, 0, shared.Internal("读取待添加用户失败", err)
+		}
+		users = append(users, u)
+	}
+	rows.Close()
+
+	var created []*form.Assignee
+	skipped := 0
+	for _, u := range users {
+		// 若已关联该 user_id 则跳过
+		if _, err := r.FindAssigneeByUserID(ctx, projectID, u.id); err == nil {
+			skipped++
+			continue
+		}
+		a, err := r.FindOrCreateProjectMemberForUser(ctx, projectID, u.id, u.name, u.department, u.phone, u.pinCode)
+		if err != nil {
+			return nil, 0, err
+		}
+		created = append(created, a)
+	}
+	return created, skipped, nil
+}
+
+// SetUserProjects 在允许操作的项目集合内同步某普通用户的多项目参与关系。
+// allowedProjectIDs 为 nil 表示超级管理员，可同步全部项目。
+func (r *FormRepository) SetUserProjects(ctx context.Context, userID uuid.UUID, desiredProjectIDs []uuid.UUID, allowedProjectIDs []uuid.UUID) error {
+	var name, dept, phone, pin string
+	err := r.pool.QueryRow(ctx, `
+		SELECT display_name, department, phone, pin_code
+		FROM admins WHERE id = $1 AND role = 'member'
+	`, userID).Scan(&name, &dept, &phone, &pin)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return shared.NotFound("普通用户")
+	}
+	if err != nil {
+		return shared.Internal("查询普通用户失败", err)
+	}
+
+	allowedSet := make(map[uuid.UUID]struct{})
+	if allowedProjectIDs != nil {
+		for _, pid := range allowedProjectIDs {
+			allowedSet[pid] = struct{}{}
+		}
+	}
+	desiredSet := make(map[uuid.UUID]struct{}, len(desiredProjectIDs))
+	for _, pid := range desiredProjectIDs {
+		if allowedProjectIDs != nil {
+			if _, ok := allowedSet[pid]; !ok {
+				continue
+			}
+		}
+		desiredSet[pid] = struct{}{}
+	}
+
+	// 查询用户当前参与的所有项目
+	rows, err := r.pool.Query(ctx, `
+		SELECT a.id, a.form_id
+		FROM assignees a
+		JOIN forms f ON f.id = a.form_id
+		WHERE a.user_id = $1 AND f.kind = 'project'
+	`, userID)
+	if err != nil {
+		return shared.Internal("查询用户当前项目失败", err)
+	}
+	type curEntry struct {
+		assigneeID uuid.UUID
+		projectID  uuid.UUID
+	}
+	var current []curEntry
+	currentSet := make(map[uuid.UUID]struct{})
+	for rows.Next() {
+		var c curEntry
+		if err := rows.Scan(&c.assigneeID, &c.projectID); err != nil {
+			rows.Close()
+			return shared.Internal("读取用户当前项目失败", err)
+		}
+		current = append(current, c)
+		currentSet[c.projectID] = struct{}{}
+	}
+	rows.Close()
+
+	// 移除在允许范围内但不在目标集合中的项目成员关联（若该成员名下仍有任务，将其任务改为未指派再移除成员）
+	for _, c := range current {
+		if _, want := desiredSet[c.projectID]; want {
+			continue
+		}
+		if allowedProjectIDs != nil {
+			if _, ok := allowedSet[c.projectID]; !ok {
+				continue
+			}
+		}
+		_, _ = r.pool.Exec(ctx, `UPDATE issues SET assignee_id = NULL WHERE form_id = $1 AND assignee_id = $2`, c.projectID, c.assigneeID)
+		_, _ = r.pool.Exec(ctx, `DELETE FROM assignees WHERE id = $1`, c.assigneeID)
+	}
+
+	// 添加新勾选的项目
+	for pid := range desiredSet {
+		if _, exists := currentSet[pid]; exists {
+			continue
+		}
+		if _, err := r.FindOrCreateProjectMemberForUser(ctx, pid, userID, name, dept, phone, pin); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SyncProjectMembersToForm 将所属项目的全部成员名单（含 user_id）同步到指定整改表单。
+func (r *FormRepository) SyncProjectMembersToForm(ctx context.Context, projectID, rectFormID uuid.UUID) ([]*form.Assignee, int, error) {
+	srcList, err := r.ListAssignees(ctx, projectID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(srcList) == 0 {
+		return []*form.Assignee{}, 0, nil
+	}
+	items := make([]form.Assignee, 0, len(srcList))
+	for _, s := range srcList {
+		items = append(items, form.Assignee{
+			ID:        uuid.New(),
+			FormID:    rectFormID,
+			UserID:    s.UserID,
+			Name:      s.Name,
+			Label:     s.Label,
+			Phone:     s.Phone,
+			PinCode:   s.PinCode,
+			CreatedAt: time.Now().UTC(),
+		})
+	}
+	return r.CreateAssigneesBatch(ctx, rectFormID, items)
+}
+
+// BatchReassignIssues 在单事务内将一批任务转派给指定项目成员（或设为未指派），并自动写入转派审计日志。
+func (r *FormRepository) BatchReassignIssues(
+	ctx context.Context,
+	formID uuid.UUID,
+	issueIDs []uuid.UUID,
+	targetAssigneeID *uuid.UUID,
+	actorUserID *uuid.UUID,
+	actorName string,
+	now time.Time,
+) (int, error) {
+	if len(issueIDs) == 0 {
+		return 0, nil
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return 0, shared.Internal("开启批量转派事务失败", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	targetName := "未指派"
+	if targetAssigneeID != nil {
+		var name, label string
+		err := tx.QueryRow(ctx, `SELECT name, label FROM assignees WHERE form_id = $1 AND id = $2`, formID, *targetAssigneeID).Scan(&name, &label)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, shared.NotFound("目标成员")
+		}
+		if err != nil {
+			return 0, shared.Internal("校验目标成员失败", err)
+		}
+		targetName = name
+		if strings.TrimSpace(label) != "" {
+			targetName = name + "（" + label + "）"
+		}
+	}
+
+	type issueRow struct {
+		id            uuid.UUID
+		assigneeID    *uuid.UUID
+		assigneeName  string
+		assigneeLabel string
+		progressPct   int
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT i.id, i.assignee_id, COALESCE(a.name, ''), COALESCE(a.label, ''), i.progress_pct
+		FROM issues i
+		LEFT JOIN assignees a ON a.id = i.assignee_id
+		WHERE i.form_id = $1 AND i.id = ANY($2)
+		FOR UPDATE OF i
+	`, formID, issueIDs)
+	if err != nil {
+		return 0, shared.Internal("锁定待转派任务失败", err)
+	}
+	var list []issueRow
+	for rows.Next() {
+		var it issueRow
+		if err := rows.Scan(&it.id, &it.assigneeID, &it.assigneeName, &it.assigneeLabel, &it.progressPct); err != nil {
+			rows.Close()
+			return 0, shared.Internal("读取待转派任务失败", err)
+		}
+		list = append(list, it)
+	}
+	rows.Close()
+
+	updated := 0
+	for _, it := range list {
+		same := (it.assigneeID == nil && targetAssigneeID == nil) ||
+			(it.assigneeID != nil && targetAssigneeID != nil && *it.assigneeID == *targetAssigneeID)
+		if same {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE issues SET assignee_id = $3, updated_at = $4
+			WHERE form_id = $1 AND id = $2
+		`, formID, it.id, targetAssigneeID, now); err != nil {
+			return 0, shared.Internal("更新任务负责人失败", err)
+		}
+
+		oldName := "未指派"
+		if strings.TrimSpace(it.assigneeName) != "" {
+			oldName = it.assigneeName
+			if strings.TrimSpace(it.assigneeLabel) != "" {
+				oldName = it.assigneeName + "（" + it.assigneeLabel + "）"
+			}
+		}
+		auditNote := fmt.Sprintf("【任务转派】将负责人从「%s」转派给「%s」", oldName, targetName)
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO task_progress_logs (
+				id, form_id, issue_id, assignee_id, submitted_by_user_id, actor_name,
+				prev_progress_pct, progress_pct, note, created_at
+			)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		`, uuid.New(), formID, it.id, targetAssigneeID, actorUserID, actorName,
+			it.progressPct, it.progressPct, auditNote, now); err != nil {
+			return 0, shared.Internal("写入任务转派审计日志失败", err)
+		}
+		updated++
+	}
+
+	if updated > 0 {
+		_, _ = tx.Exec(ctx, `UPDATE forms SET updated_at = $2 WHERE id = $1`, formID, now)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, shared.Internal("提交批量转派事务失败", err)
+	}
+	return updated, nil
+}
+
+// ListMemberProjectRectifications 返回登录用户在某项目下需要参与的整改表单及其个人名下整改问题。
+func (r *FormRepository) ListMemberProjectRectifications(ctx context.Context, userID, projectID uuid.UUID) ([]*form.MemberRectificationForm, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT f.id, f.kind, f.collection_mode, f.title, f.description, f.status,
+		       f.require_rectification_note, f.max_items_per_assignee, f.max_photos_per_field, f.due_days,
+		       f.start_date, f.end_date, f.warn_days_before, f.urgent_days_before, f.allow_self_join, f.require_member_pin,
+		       f.share_token, f.passcode_hash, f.parent_project_id, COALESCE(pp.title, ''),
+		       f.created_by, f.created_at, f.updated_at
+		FROM forms f
+		LEFT JOIN forms pp ON pp.id = f.parent_project_id
+		WHERE f.kind = 'rectification'
+		  AND f.parent_project_id = $1
+		  AND f.status != 'draft'
+		ORDER BY f.updated_at DESC, f.created_at DESC
+	`, projectID)
+	if err != nil {
+		return nil, shared.Internal("查询项目整改表单失败", err)
+	}
+	defer rows.Close()
+
+	var formsList []*form.Form
+	for rows.Next() {
+		var f form.Form
+		var kind, collectionMode, status string
+		if err := rows.Scan(
+			&f.ID, &kind, &collectionMode, &f.Title, &f.Description, &status,
+			&f.RequireRectificationNote, &f.MaxItemsPerAssignee, &f.MaxPhotosPerField, &f.DueDays,
+			&f.StartDate, &f.EndDate, &f.WarnDaysBefore, &f.UrgentDaysBefore, &f.AllowSelfJoin, &f.RequireMemberPin,
+			&f.ShareToken, &f.PasscodeHash, &f.ParentProjectID, &f.ParentProjectTitle,
+			&f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
+		); err != nil {
+			return nil, shared.Internal("读取项目整改表单失败", err)
+		}
+		f.Kind = form.FormKind(kind)
+		f.CollectionMode = form.CollectionMode(collectionMode)
+		f.Status = form.FormStatus(status)
+		formsList = append(formsList, &f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	result := make([]*form.MemberRectificationForm, 0, len(formsList))
+	for _, f := range formsList {
+		a, err := r.FindAssigneeByUserID(ctx, f.ID, userID)
+		if err != nil {
+			// 尝试按同表单下相同姓名回退匹配尚未绑定 user_id 的记录
+			var fallback form.Assignee
+			fbErr := r.pool.QueryRow(ctx, `
+				SELECT a.id, a.form_id, a.user_id, a.name, a.label, a.phone, a.pin_code, a.sort_order, a.created_at
+				FROM assignees a
+				JOIN admins u ON u.id = $2
+				WHERE a.form_id = $1 AND a.user_id IS NULL AND a.name = u.display_name
+				LIMIT 1
+			`, f.ID, userID).Scan(&fallback.ID, &fallback.FormID, &fallback.UserID, &fallback.Name, &fallback.Label, &fallback.Phone, &fallback.PinCode, &fallback.SortOrder, &fallback.CreatedAt)
+			if fbErr == nil {
+				_, _ = r.pool.Exec(ctx, `UPDATE assignees SET user_id = $2 WHERE id = $1`, fallback.ID, userID)
+				uidCopy := userID
+				fallback.UserID = &uidCopy
+				a = &fallback
+			} else {
+				a = nil
+			}
+		}
+		var issues []*form.Issue
+		if a != nil {
+			issues, err = r.ListIssues(ctx, f.ID, form.IssueListFilter{AssigneeID: &a.ID})
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			issues = []*form.Issue{}
+		}
+		result = append(result, &form.MemberRectificationForm{
+			Form:     f,
+			Assignee: a,
+			Issues:   issues,
+		})
+	}
+	return result, nil
 }

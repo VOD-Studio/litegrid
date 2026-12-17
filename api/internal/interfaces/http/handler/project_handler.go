@@ -14,9 +14,10 @@ import (
 	"litegrid-api/internal/middleware"
 )
 
-// ListProjectRiskOverview 返回全系统开放项目的超期/预警及待复核任务列表。
+// ListProjectRiskOverview 返回当前管理员管理范围内开放项目的超期/预警及待复核任务列表。
 func (h *FormHandler) ListProjectRiskOverview(w http.ResponseWriter, r *http.Request) {
-	issues, err := h.formSvc.ListProjectRiskIssues(r.Context())
+	actor := middleware.CurrentAdmin(r.Context())
+	issues, err := h.formSvc.ListProjectRiskIssuesScoped(r.Context(), actor)
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -280,4 +281,123 @@ func (h *FormHandler) DuplicateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.WriteJSON(w, http.StatusCreated, ToFormDTO(duplicated))
+}
+
+type batchReassignRequest struct {
+	IssueIDs   []uuid.UUID `json:"issue_ids" validate:"required,min=1,max=200"`
+	AssigneeID *uuid.UUID  `json:"assignee_id"`
+}
+
+// BatchReassignIssues 管理员单个或批量转派任务，自动写入转派历史审计记录。
+func (h *FormHandler) BatchReassignIssues(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req batchReassignRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	actor := middleware.CurrentAdmin(r.Context())
+	updated, err := h.formSvc.BatchReassignIssues(r.Context(), actor, formID, req.IssueIDs, req.AssigneeID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"updated_count": updated})
+}
+
+// SubmitAdminTaskProgress 管理员直接或代为填报任务进度百分比、说明与现场照片。
+func (h *FormHandler) SubmitAdminTaskProgress(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	issueID, err := parseUUIDParam(r, "issueId", "任务 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req submitTaskProgressRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	actor := middleware.CurrentAdmin(r.Context())
+	iss, err := h.formSvc.SubmitAdminTaskProgress(r.Context(), actor, formID, issueID, req.ProgressPct, req.Note, req.PhotoIDs)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToIssueDTO(iss, adminMediaPrefix(formID)))
+}
+
+// SyncProjectMembers 将整改表单所属项目的最新成员名单同步到该整改表单。
+func (h *FormHandler) SyncProjectMembers(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "表单 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	created, skipped, err := h.formSvc.SyncProjectMembersToForm(r.Context(), formID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	dtos := make([]AssigneeDTO, 0, len(created))
+	for _, a := range created {
+		dtos = append(dtos, ToAssigneeDTO(a))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"created": dtos, "skipped": skipped})
+}
+
+type addUsersToProjectRequest struct {
+	UserIDs []uuid.UUID `json:"user_ids" validate:"required,min=1,max=200"`
+}
+
+// AddProjectMembersFromUsers 从系统普通用户库批量拉入项目成员。
+func (h *FormHandler) AddProjectMembersFromUsers(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req addUsersToProjectRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	created, skipped, err := h.formSvc.AddUsersToProject(r.Context(), formID, req.UserIDs)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	dtos := make([]AssigneeDTO, 0, len(created))
+	for _, a := range created {
+		dtos = append(dtos, ToAssigneeDTO(a))
+	}
+	response.WriteJSON(w, http.StatusCreated, map[string]any{"created": dtos, "skipped": skipped})
+}
+
+// SetUserProjects 在当前管理员管理范围内更新某普通用户参与的项目列表。
+func (h *FormHandler) SetUserProjects(w http.ResponseWriter, r *http.Request) {
+	userID, err := parseUUIDParam(r, "id", "用户 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req setProjectsRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	actor := middleware.CurrentAdmin(r.Context())
+	if err := h.formSvc.SetUserProjects(r.Context(), actor, userID, req.ProjectIDs); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
