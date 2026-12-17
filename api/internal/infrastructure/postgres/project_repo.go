@@ -691,11 +691,9 @@ func (r *FormRepository) SetUserProjects(ctx context.Context, userID uuid.UUID, 
 		return shared.Internal("查询普通用户失败", err)
 	}
 
-	allowedSet := make(map[uuid.UUID]struct{})
-	if allowedProjectIDs != nil {
-		for _, pid := range allowedProjectIDs {
-			allowedSet[pid] = struct{}{}
-		}
+	allowedSet := make(map[uuid.UUID]struct{}, len(allowedProjectIDs))
+	for _, pid := range allowedProjectIDs {
+		allowedSet[pid] = struct{}{}
 	}
 	desiredSet := make(map[uuid.UUID]struct{}, len(desiredProjectIDs))
 	for _, pid := range desiredProjectIDs {
