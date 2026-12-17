@@ -17,12 +17,16 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/admin")({
 	beforeLoad: async ({ context }) => {
 		try {
-			await context.queryClient.ensureQueryData({
+			const me = await context.queryClient.ensureQueryData({
 				queryKey: authKeys.me(),
 				queryFn: fetchMe,
 				staleTime: 60_000,
 			});
-		} catch {
+			if (me.role === "member") {
+				throw redirect({ to: "/my", replace: true });
+			}
+		} catch (err) {
+			if (err && typeof err === "object" && "to" in err) throw err;
 			throw redirect({ to: "/login", replace: true });
 		}
 	},

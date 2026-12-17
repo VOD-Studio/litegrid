@@ -1,0 +1,249 @@
+package handler
+
+import (
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/go-playground/validator/v10"
+	"github.com/google/uuid"
+
+	appform "litegrid-api/internal/application/form"
+	appmedia "litegrid-api/internal/application/media"
+	"litegrid-api/internal/domain/shared"
+	"litegrid-api/internal/interfaces/http/response"
+	"litegrid-api/internal/middleware"
+)
+
+// MemberHandler 处理统一账号登录后的普通用户个人工作台 HTTP 请求（/api/v1/me/*）。
+type MemberHandler struct {
+	formSvc  *appform.Service
+	mediaSvc *appmedia.Service
+	validate *validator.Validate
+}
+
+func NewMemberHandler(formSvc *appform.Service, mediaSvc *appmedia.Service) *MemberHandler {
+	return &MemberHandler{
+		formSvc:  formSvc,
+		mediaSvc: mediaSvc,
+		validate: validator.New(),
+	}
+}
+
+func memberMediaPrefix(formID uuid.UUID) string {
+	return fmt.Sprintf("/api/v1/me/projects/%s/media", formID.String())
+}
+
+func (h *MemberHandler) ListMyProjects(w http.ResponseWriter, r *http.Request) {
+	user := middleware.CurrentAdmin(r.Context())
+	list, err := h.formSvc.ListMemberProjects(r.Context(), user.ID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	items := make([]FormSummaryDTO, 0, len(list))
+	for _, s := range list {
+		items = append(items, ToFormSummaryDTO(s))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *MemberHandler) ListMyTasks(w http.ResponseWriter, r *http.Request) {
+	user := middleware.CurrentAdmin(r.Context())
+	var formID *uuid.UUID
+	if raw := r.URL.Query().Get("form_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			response.RespondError(w, r, shared.BadRequest("无效的项目 ID"))
+			return
+		}
+		formID = &id
+	}
+	tasks, err := h.formSvc.ListMemberTasks(r.Context(), user.ID, formID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	items := make([]IssueDTO, 0, len(tasks))
+	for _, iss := range tasks {
+		items = append(items, ToIssueDTO(iss, memberMediaPrefix(iss.FormID)))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type memberTaskItemRequest struct {
+	Title       string      `json:"title" validate:"required,max=120"`
+	Description string      `json:"description" validate:"max=2000"`
+	PhotoIDs    []uuid.UUID `json:"photo_ids" validate:"max=9"`
+	StartAt     *time.Time  `json:"start_at"`
+	DueAt       *time.Time  `json:"due_at"`
+}
+
+type memberCreateTasksBatchRequest struct {
+	Tasks []memberTaskItemRequest `json:"tasks" validate:"required,min=1,max=50,dive"`
+}
+
+func (h *MemberHandler) CreateMyTasksBatch(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req memberCreateTasksBatchRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	user := middleware.CurrentAdmin(r.Context())
+	items := make([]appform.BatchIssueItemInput, 0, len(req.Tasks))
+	for _, t := range req.Tasks {
+		items = append(items, appform.BatchIssueItemInput{
+			Title:       t.Title,
+			Description: t.Description,
+			PhotoIDs:    t.PhotoIDs,
+			StartAt:     t.StartAt,
+			DueAt:       t.DueAt,
+		})
+	}
+	res, err := h.formSvc.CreateMemberTasksBatch(r.Context(), user, formID, items)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusCreated, map[string]any{"created_count": res.CreatedCount})
+}
+
+func (h *MemberHandler) UpdateMySelfTask(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	issueID, err := parseUUIDParam(r, "issueId", "任务 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req memberTaskItemRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	user := middleware.CurrentAdmin(r.Context())
+	title := req.Title
+	updated, err := h.formSvc.UpdateMemberSelfTask(r.Context(), user, formID, issueID, appform.UpdateIssueInput{
+		Title:             &title,
+		Description:       req.Description,
+		PhotoIDs:          req.PhotoIDs,
+		HasScheduleUpdate: true,
+		StartAt:           req.StartAt,
+		DueAt:             req.DueAt,
+	})
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToIssueDTO(updated, memberMediaPrefix(formID)))
+}
+
+func (h *MemberHandler) DeleteMySelfTask(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	issueID, err := parseUUIDParam(r, "issueId", "任务 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	user := middleware.CurrentAdmin(r.Context())
+	if err := h.formSvc.DeleteMemberSelfTask(r.Context(), user, formID, issueID); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type submitTaskProgressRequest struct {
+	ProgressPct int         `json:"progress_pct" validate:"min=0,max=100"`
+	Note        string      `json:"note" validate:"max=2000"`
+	PhotoIDs    []uuid.UUID `json:"photo_ids" validate:"max=9"`
+}
+
+func (h *MemberHandler) SubmitTaskProgress(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	issueID, err := parseUUIDParam(r, "issueId", "任务 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req submitTaskProgressRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	user := middleware.CurrentAdmin(r.Context())
+	iss, err := h.formSvc.SubmitMemberTaskProgress(r.Context(), user, formID, issueID, req.ProgressPct, req.Note, req.PhotoIDs)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToIssueDTO(iss, memberMediaPrefix(formID)))
+}
+
+func (h *MemberHandler) ListTaskProgressLogs(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	issueID, err := parseUUIDParam(r, "issueId", "任务 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	logs, err := h.formSvc.ListTaskProgressLogs(r.Context(), formID, issueID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	prefix := memberMediaPrefix(formID)
+	items := make([]TaskProgressLogDTO, 0, len(logs))
+	for _, l := range logs {
+		items = append(items, ToTaskProgressLogDTO(l, prefix))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *MemberHandler) UploadMedia(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	mf, err := handleMultipartUpload(r, h.mediaSvc, formID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusCreated, ToMediaDTO(mf, memberMediaPrefix(formID)))
+}
+
+func (h *MemberHandler) ServeMedia(w http.ResponseWriter, r *http.Request) {
+	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	mediaID, err := parseUUIDParam(r, "mediaId", "图片 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	serveFormMedia(w, r, h.mediaSvc, formID, mediaID)
+}

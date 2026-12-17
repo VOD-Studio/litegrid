@@ -14,9 +14,10 @@ import (
 	"litegrid-api/internal/domain/shared"
 )
 
-// PublicFormMeta 分享链接对外公开的表单基础信息（不含口令哈希与内部创建人）。
+// PublicFormMeta 分享链接对外公开的表单/项目基础信息（不含口令哈希与内部创建人）。
 type PublicFormMeta struct {
 	ID                       uuid.UUID
+	Kind                     form.FormKind
 	CollectionMode           form.CollectionMode
 	Title                    string
 	Description              string
@@ -24,6 +25,12 @@ type PublicFormMeta struct {
 	RequireRectificationNote bool
 	MaxItemsPerAssignee      int
 	MaxPhotosPerField        int
+	StartDate                *time.Time
+	EndDate                  *time.Time
+	WarnDaysBefore           int
+	UrgentDaysBefore         int
+	AllowSelfJoin            bool
+	RequireMemberPin         bool
 	RequiresPasscode         bool
 	Unlocked                 bool
 	Overall                  *form.Progress
@@ -50,6 +57,7 @@ func (s *Service) GetFormMeta(ctx context.Context, shareToken, scopeCookie strin
 	unlocked := !f.HasPasscode() || shared.VerifyScopeMAC(s.sessionSecret, f.ID.String(), f.PasscodeHash, scopeCookie)
 	meta := &PublicFormMeta{
 		ID:                       f.ID,
+		Kind:                     f.Kind,
 		CollectionMode:           f.CollectionMode,
 		Title:                    f.Title,
 		Description:              f.Description,
@@ -57,6 +65,12 @@ func (s *Service) GetFormMeta(ctx context.Context, shareToken, scopeCookie strin
 		RequireRectificationNote: f.RequireRectificationNote,
 		MaxItemsPerAssignee:      f.MaxItemsPerAssignee,
 		MaxPhotosPerField:        f.EffectiveMaxPhotos(),
+		StartDate:                f.StartDate,
+		EndDate:                  f.EndDate,
+		WarnDaysBefore:           f.WarnDaysBefore,
+		UrgentDaysBefore:         f.UrgentDaysBefore,
+		AllowSelfJoin:            f.AllowSelfJoin,
+		RequireMemberPin:         f.RequireMemberPin,
 		RequiresPasscode:         f.HasPasscode(),
 		Unlocked:                 unlocked,
 	}

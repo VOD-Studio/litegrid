@@ -12,11 +12,14 @@ import (
 	"litegrid-api/internal/domain/media"
 )
 
-// AdminDTO 对外暴露的管理员信息（不含密码哈希）。
+// AdminDTO 对外暴露的系统账号信息（不含密码哈希与明文 PIN）。
 type AdminDTO struct {
 	ID          uuid.UUID `json:"id"`
 	Username    string    `json:"username"`
 	DisplayName string    `json:"display_name"`
+	Department  string    `json:"department"`
+	Phone       string    `json:"phone"`
+	HasPin      bool      `json:"has_pin"`
 	Role        string    `json:"role"`
 	Disabled    bool      `json:"disabled"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -28,6 +31,9 @@ func ToAdminDTO(a *admin.Admin) AdminDTO {
 		ID:          a.ID,
 		Username:    a.Username,
 		DisplayName: a.DisplayName,
+		Department:  a.Department,
+		Phone:       a.Phone,
+		HasPin:      a.PinCode != "",
 		Role:        string(a.Role),
 		Disabled:    a.Disabled,
 		CreatedAt:   a.CreatedAt,
@@ -69,12 +75,18 @@ type FormDTO struct {
 	MaxItemsPerAssignee      int       `json:"max_items_per_assignee"`
 	MaxPhotosPerField        int       `json:"max_photos_per_field"`
 	// DueDays 整改期限天数：问题下发后多少天内完成，0 表示不设期限
-	DueDays     int       `json:"due_days"`
-	ShareToken  string    `json:"share_token"`
-	HasPasscode bool      `json:"has_passcode"`
-	CreatedBy   uuid.UUID `json:"created_by"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	DueDays          int        `json:"due_days"`
+	StartDate        *time.Time `json:"start_date"`
+	EndDate          *time.Time `json:"end_date"`
+	WarnDaysBefore   int        `json:"warn_days_before"`
+	UrgentDaysBefore int        `json:"urgent_days_before"`
+	AllowSelfJoin    bool       `json:"allow_self_join"`
+	RequireMemberPin bool       `json:"require_member_pin"`
+	ShareToken       string     `json:"share_token"`
+	HasPasscode      bool       `json:"has_passcode"`
+	CreatedBy        uuid.UUID  `json:"created_by"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 func ToFormDTO(f *form.Form) FormDTO {
@@ -89,6 +101,12 @@ func ToFormDTO(f *form.Form) FormDTO {
 		MaxItemsPerAssignee:      f.MaxItemsPerAssignee,
 		MaxPhotosPerField:        f.EffectiveMaxPhotos(),
 		DueDays:                  f.DueDays,
+		StartDate:                f.StartDate,
+		EndDate:                  f.EndDate,
+		WarnDaysBefore:           f.WarnDaysBefore,
+		UrgentDaysBefore:         f.UrgentDaysBefore,
+		AllowSelfJoin:            f.AllowSelfJoin,
+		RequireMemberPin:         f.RequireMemberPin,
 		ShareToken:               f.ShareToken,
 		HasPasscode:              f.HasPasscode(),
 		CreatedBy:                f.CreatedBy,
@@ -106,6 +124,11 @@ type FormSummaryDTO struct {
 	LatestSubmittedAt      *time.Time  `json:"latest_submitted_at"`
 	// ReviewCount 已提交但管理员尚未确认的问题数
 	ReviewCount int `json:"review_count"`
+	// AverageProgress 项目子任务进度百分比算术平均（0-100）
+	AverageProgress  int `json:"average_progress"`
+	OverdueCount     int `json:"overdue_count"`
+	RedAlertCount    int `json:"red_alert_count"`
+	YellowAlertCount int `json:"yellow_alert_count"`
 }
 
 func ToFormSummaryDTO(s *form.FormSummary) FormSummaryDTO {
@@ -117,6 +140,10 @@ func ToFormSummaryDTO(s *form.FormSummary) FormSummaryDTO {
 		Progress:               ToProgressDTO(s.Progress),
 		LatestSubmittedAt:      s.LatestSubmittedAt,
 		ReviewCount:            s.ReviewCount,
+		AverageProgress:        s.AverageProgress,
+		OverdueCount:           s.OverdueCount,
+		RedAlertCount:          s.RedAlertCount,
+		YellowAlertCount:       s.YellowAlertCount,
 	}
 }
 
@@ -335,21 +362,27 @@ func ToDailyProgressReportDTO(r *form.DailyProgressReport) DailyProgressReportDT
 }
 
 type AssigneeDTO struct {
-	ID          uuid.UUID `json:"id"`
-	FormID      uuid.UUID `json:"form_id"`
-	Name        string    `json:"name"`
-	Label       string    `json:"label"`
-	DisplayName string    `json:"display_name"`
-	SortOrder   int       `json:"sort_order"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID          uuid.UUID  `json:"id"`
+	FormID      uuid.UUID  `json:"form_id"`
+	UserID      *uuid.UUID `json:"user_id,omitempty"`
+	Name        string     `json:"name"`
+	Label       string     `json:"label"`
+	Phone       string     `json:"phone,omitempty"`
+	HasPin      bool       `json:"has_pin"`
+	DisplayName string     `json:"display_name"`
+	SortOrder   int        `json:"sort_order"`
+	CreatedAt   time.Time  `json:"created_at"`
 }
 
 func ToAssigneeDTO(a *form.Assignee) AssigneeDTO {
 	return AssigneeDTO{
 		ID:          a.ID,
 		FormID:      a.FormID,
+		UserID:      a.UserID,
 		Name:        a.Name,
 		Label:       a.Label,
+		Phone:       a.Phone,
+		HasPin:      a.PinCode != "" || len(a.Phone) >= 4,
 		DisplayName: a.DisplayName(),
 		SortOrder:   a.SortOrder,
 		CreatedAt:   a.CreatedAt,
@@ -418,12 +451,26 @@ type IssueDTO struct {
 	SortOrder      int               `json:"sort_order"`
 	OriginalPhotos []PhotoRefDTO     `json:"original_photos"`
 	Rectification  *RectificationDTO `json:"rectification"`
-	// DueAt 生效的整改期限（单独设置优先，否则下发时间 + 表单期限天数）；null 表示不设期限
+	// DueAt 生效的整改/任务截止期限；null 表示不设期限
 	DueAt *time.Time `json:"due_at"`
 	// DueOverridden 期限是否单独设置过（延期）
-	DueOverridden bool      `json:"due_overridden"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	DueOverridden bool `json:"due_overridden"`
+	// StartAt 任务计划开始时间
+	StartAt *time.Time `json:"start_at"`
+	// CreatedByRole 任务创建者角色：admin / member
+	CreatedByRole string `json:"created_by_role"`
+	// WarnDaysBefore 单任务独立黄色预警天数；null 表示继承项目默认
+	WarnDaysBefore *int `json:"warn_days_before"`
+	// UrgentDaysBefore 单任务独立红色预警天数；null 表示继承项目默认
+	UrgentDaysBefore *int `json:"urgent_days_before"`
+	// EffectiveWarnDays 生效的黄色预警天数
+	EffectiveWarnDays int `json:"effective_warn_days"`
+	// EffectiveUrgentDays 生效的红色预警天数
+	EffectiveUrgentDays int `json:"effective_urgent_days"`
+	// ProgressPct 任务完成进度百分比（0-100）
+	ProgressPct int       `json:"progress_pct"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 func ToIssueDTO(iss *form.Issue, mediaURLPrefix string) IssueDTO {
@@ -439,23 +486,63 @@ func ToIssueDTO(iss *form.Issue, mediaURLPrefix string) IssueDTO {
 			Photos:         ToPhotoRefDTOs(iss.Rectification.Photos, mediaURLPrefix),
 		}
 	}
+	createdRole := iss.CreatedByRole
+	if createdRole == "" {
+		createdRole = "admin"
+	}
 	return IssueDTO{
-		ID:             iss.ID,
-		FormID:         iss.FormID,
-		FormTitle:      iss.FormTitle,
-		AssigneeID:     iss.AssigneeID,
-		AssigneeName:   iss.AssigneeName,
-		AssigneeLabel:  iss.AssigneeLabel,
-		Title:          iss.Title,
-		Description:    iss.Description,
-		Status:         string(iss.Status),
-		SortOrder:      iss.SortOrder,
-		OriginalPhotos: ToPhotoRefDTOs(iss.OriginalPhotos, mediaURLPrefix),
-		Rectification:  recDTO,
-		DueAt:          iss.DueAt,
-		DueOverridden:  iss.DueOverridden,
-		CreatedAt:      iss.CreatedAt,
-		UpdatedAt:      iss.UpdatedAt,
+		ID:                  iss.ID,
+		FormID:              iss.FormID,
+		FormTitle:           iss.FormTitle,
+		AssigneeID:          iss.AssigneeID,
+		AssigneeName:        iss.AssigneeName,
+		AssigneeLabel:       iss.AssigneeLabel,
+		Title:               iss.Title,
+		Description:         iss.Description,
+		Status:              string(iss.Status),
+		SortOrder:           iss.SortOrder,
+		OriginalPhotos:      ToPhotoRefDTOs(iss.OriginalPhotos, mediaURLPrefix),
+		Rectification:       recDTO,
+		DueAt:               iss.DueAt,
+		DueOverridden:       iss.DueOverridden,
+		StartAt:             iss.StartAt,
+		CreatedByRole:       createdRole,
+		WarnDaysBefore:      iss.WarnDaysBefore,
+		UrgentDaysBefore:    iss.UrgentDaysBefore,
+		EffectiveWarnDays:   iss.EffectiveWarnDays,
+		EffectiveUrgentDays: iss.EffectiveUrgentDays,
+		ProgressPct:         iss.ProgressPct,
+		CreatedAt:           iss.CreatedAt,
+		UpdatedAt:           iss.UpdatedAt,
+	}
+}
+
+// TaskProgressLogDTO 任务历史进度填报时间线条目。
+type TaskProgressLogDTO struct {
+	ID              uuid.UUID     `json:"id"`
+	FormID          uuid.UUID     `json:"form_id"`
+	IssueID         uuid.UUID     `json:"issue_id"`
+	AssigneeID      *uuid.UUID    `json:"assignee_id"`
+	ActorName       string        `json:"actor_name"`
+	PrevProgressPct int           `json:"prev_progress_pct"`
+	ProgressPct     int           `json:"progress_pct"`
+	Note            string        `json:"note"`
+	Photos          []PhotoRefDTO `json:"photos"`
+	CreatedAt       time.Time     `json:"created_at"`
+}
+
+func ToTaskProgressLogDTO(l *form.TaskProgressLog, mediaURLPrefix string) TaskProgressLogDTO {
+	return TaskProgressLogDTO{
+		ID:              l.ID,
+		FormID:          l.FormID,
+		IssueID:         l.IssueID,
+		AssigneeID:      l.AssigneeID,
+		ActorName:       l.ActorName,
+		PrevProgressPct: l.PrevProgressPct,
+		ProgressPct:     l.ProgressPct,
+		Note:            l.Note,
+		Photos:          ToPhotoRefDTOs(l.Photos, mediaURLPrefix),
+		CreatedAt:       l.CreatedAt,
 	}
 }
 

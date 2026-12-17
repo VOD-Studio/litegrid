@@ -11,12 +11,18 @@ import (
 	"litegrid-api/internal/domain/shared"
 )
 
-// FormKind 表单类型，v1 固定为 rectification，保留多类型演进边界（ADR-0001）。
+// FormKind 表单/项目类型：rectification（问题整改）或 project（项目任务看板）。
 type FormKind string
 
 const (
 	FormKindRectification FormKind = "rectification"
+	FormKindProject       FormKind = "project"
 )
+
+// ValidFormKind 检查顶层聚合类型是否合法。
+func ValidFormKind(k FormKind) bool {
+	return k == FormKindRectification || k == FormKindProject
+}
 
 // CollectionMode 收集模式：self_report（所有人填同一份表单）或 assigned（先指派问题）。
 type CollectionMode string
@@ -99,6 +105,18 @@ type Form struct {
 	MaxPhotosPerField int
 	// DueDays 整改期限：问题下发后多少天内完成；0 表示不设期限
 	DueDays int
+	// StartDate 项目计划开始日期（kind=project 时使用）
+	StartDate *time.Time
+	// EndDate 项目计划结束日期（kind=project 时使用）
+	EndDate *time.Time
+	// WarnDaysBefore 黄色截止预警天数（默认 5 天）
+	WarnDaysBefore int
+	// UrgentDaysBefore 红色截止预警天数（默认 2 天）
+	UrgentDaysBefore int
+	// AllowSelfJoin 是否允许普通用户扫码/点链接自主加入任务组
+	AllowSelfJoin bool
+	// RequireMemberPin 是否要求免登录成员校验 4 位 PIN / 手机尾号
+	RequireMemberPin bool
 	// ShareToken 高熵随机分享令牌，可重置
 	ShareToken string
 	// PasscodeHash 可选访问口令 bcrypt 哈希；为空表示免口令
@@ -151,12 +169,18 @@ func (f *Form) CanAcceptPublicSubmission() error {
 type Assignee struct {
 	// ID 责任人唯一标识
 	ID uuid.UUID
-	// FormID 所属表单 ID
+	// FormID 所属表单/项目 ID
 	FormID uuid.UUID
+	// UserID 可选关联的系统普通用户 ID
+	UserID *uuid.UUID
 	// Name 责任人姓名
 	Name string
 	// Label 可选区分标签（部门/班组/工号）
 	Label string
+	// Phone 可选联系电话
+	Phone string
+	// PinCode 可选轻校验 PIN
+	PinCode string
 	// SortOrder 列表展示顺序
 	SortOrder int
 	// CreatedAt 创建时间
@@ -207,10 +231,24 @@ type Issue struct {
 	SortOrder int
 	// OriginalPhotos 问题原图列表（0-9 张）
 	OriginalPhotos []PhotoRef
-	// DueAt 生效的整改期限：单独设置的期限优先，否则为下发时间 + 表单期限天数；nil 表示不设期限
+	// DueAt 生效的整改/任务截止期限：单独设置的期限优先，否则为下发时间 + 表单期限天数；nil 表示不设期限
 	DueAt *time.Time
 	// DueOverridden 期限是否为单独设置（例如延期）
 	DueOverridden bool
+	// StartAt 任务计划开始时间（project 子任务排期）
+	StartAt *time.Time
+	// CreatedByRole 任务创建者角色：admin（管理员指派）或 member（普通用户自建）
+	CreatedByRole string
+	// WarnDaysBefore 单任务独立黄色预警天数；nil 表示继承项目默认
+	WarnDaysBefore *int
+	// UrgentDaysBefore 单任务独立红色预警天数；nil 表示继承项目默认
+	UrgentDaysBefore *int
+	// EffectiveWarnDays 生效的黄色预警天数（回填自单任务覆写或项目默认）
+	EffectiveWarnDays int
+	// EffectiveUrgentDays 生效的红色预警天数（回填自单任务覆写或项目默认）
+	EffectiveUrgentDays int
+	// ProgressPct 任务完成进度百分比（0-100）
+	ProgressPct int
 	// Rectification 当前整改反馈（尚未提交时为 nil）
 	Rectification *Rectification
 	// CreatedAt 创建时间
@@ -406,6 +444,14 @@ type FormSummary struct {
 	LatestSubmittedAt *time.Time
 	// ReviewCount 已提交整改但管理员尚未确认的问题数（待复核）
 	ReviewCount int
+	// AverageProgress 项目所有子任务进度百分比的算术平均（0-100）
+	AverageProgress int
+	// OverdueCount 已超期且未完成 100% 的任务数
+	OverdueCount int
+	// RedAlertCount 处于红色预警的任务数
+	RedAlertCount int
+	// YellowAlertCount 处于黄色预警的任务数
+	YellowAlertCount int
 }
 
 // ActivityEvent 表单最近动态条目（新增、认领、部分整改、完全整改或驳回事件）。
@@ -614,8 +660,10 @@ type AssigneeProgress struct {
 	LatestSubmittedAt *time.Time
 }
 
-// FormListFilter 后台表单列表筛选条件。
+// FormListFilter 后台表单/项目列表筛选条件。
 type FormListFilter struct {
+	// Kind 可选按类型筛选（rectification / project）；空表示全部
+	Kind FormKind
 	// Query 按标题模糊搜索
 	Query string
 	// Status 按表单状态筛选
@@ -651,6 +699,16 @@ type Repository interface {
 	UpdateForm(ctx context.Context, f *Form) error
 	DeleteForm(ctx context.Context, id uuid.UUID) error
 	DuplicateForm(ctx context.Context, sourceFormID uuid.UUID, newForm *Form, copyAssignees, copyIssues bool) error
+	DuplicateProject(ctx context.Context, sourceFormID uuid.UUID, newForm *Form, copyAssignees, copyIssues bool, shiftDays int) error
+	ListFormSummariesByUserID(ctx context.Context, userID uuid.UUID) ([]*FormSummary, error)
+	ListIssuesByUserID(ctx context.Context, userID uuid.UUID, formID *uuid.UUID) ([]*Issue, error)
+	ListProjectRiskIssues(ctx context.Context) ([]*Issue, error)
+	FindOrCreateProjectMemberForUser(ctx context.Context, formID, userID uuid.UUID, name, label, phone, pinCode string) (*Assignee, error)
+	BatchUpdateIssueSchedule(ctx context.Context, formID uuid.UUID, issueIDs []uuid.UUID, startAt, dueAt *time.Time, updatedAt time.Time) (int, error)
+	DeleteIssuesBatch(ctx context.Context, formID uuid.UUID, issueIDs []uuid.UUID) (int, error)
+	RecordTaskProgress(ctx context.Context, logEntry *TaskProgressLog, photoIDs []uuid.UUID, newStatus IssueStatus) (*Issue, error)
+	ListTaskProgressLogs(ctx context.Context, formID, issueID uuid.UUID) ([]*TaskProgressLog, error)
+	RejectTaskProgress(ctx context.Context, formID, issueID uuid.UUID, reason string, rollbackPct *int, rejectedAt time.Time) (*Issue, error)
 
 	CreateAssignee(ctx context.Context, a *Assignee) error
 	CreateAssigneesBatch(ctx context.Context, formID uuid.UUID, items []Assignee) ([]*Assignee, int, error)

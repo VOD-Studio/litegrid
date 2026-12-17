@@ -3,7 +3,16 @@ import { cn } from "@shared/lib/cn";
 import { ProgressRing } from "@shared/ui/ProgressRing";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { useNavigate } from "@tanstack/react-router";
-import { BarChart3, Inbox, Plus, Search, ShieldCheck } from "lucide-react";
+import {
+	AlertTriangle,
+	BarChart3,
+	FolderKanban,
+	Inbox,
+	Plus,
+	Search,
+	ShieldCheck,
+	Users,
+} from "lucide-react";
 import {
 	createContext,
 	type ReactNode,
@@ -27,7 +36,7 @@ const STATUS_LABEL = { open: "收集中", draft: "草稿", closed: "已关闭" }
 
 interface PaletteItem {
 	key: string;
-	group: "操作" | "表单";
+	group: "操作" | "项目" | "表单";
 	label: string;
 	hint?: string;
 	icon: ReactNode;
@@ -79,9 +88,23 @@ export function CommandPaletteProvider({
 		};
 		const actions: PaletteItem[] = [
 			{
+				key: "risk",
+				group: "操作",
+				label: "项目风险与待复核总览",
+				icon: <AlertTriangle className="size-4" />,
+				run: go(() => void navigate({ to: "/admin/projects/risk" })),
+			},
+			{
+				key: "users",
+				group: "操作",
+				label: "用户管理（普通成员账号）",
+				icon: <Users className="size-4" />,
+				run: go(() => void navigate({ to: "/admin/users" })),
+			},
+			{
 				key: "new",
 				group: "操作",
-				label: "新建表单",
+				label: "新建整改表单",
 				icon: <Plus className="size-4" />,
 				run: go(() => void navigate({ to: "/admin/forms/new" })),
 			},
@@ -109,29 +132,51 @@ export function CommandPaletteProvider({
 				run: go(() => void navigate({ to: "/admin/accounts" })),
 			});
 		}
-		const formItems: PaletteItem[] = forms.map((f) => ({
-			key: f.id,
-			group: "表单",
-			label: f.title,
-			hint: `${STATUS_LABEL[f.status]} · ${f.progress.rectified}/${f.progress.total}`,
-			icon: (
-				<ProgressRing
-					value={f.progress.total ? f.progress.rectified / f.progress.total : 0}
-					size={16}
-					stroke={2.4}
-					dashedTrack={f.status === "draft"}
-				/>
-			),
-			run: go(() =>
-				f.status === "draft"
-					? void navigate({ to: "/admin/forms/$formId/setup", params: { formId: f.id } })
-					: void navigate({ to: "/admin/forms/$formId", params: { formId: f.id } }),
-			),
-		}));
+		const projectItems: PaletteItem[] = forms
+			.filter((f) => f.kind === "project")
+			.map((f) => ({
+				key: f.id,
+				group: "项目",
+				label: f.title,
+				hint: `${STATUS_LABEL[f.status]} · ${f.average_progress ?? 0}%`,
+				icon: <FolderKanban className="size-4 text-brand" />,
+				run: go(
+					() =>
+						void navigate({
+							to: "/admin/projects/$projectId",
+							params: { projectId: f.id },
+						}),
+				),
+			}));
+		const formItems: PaletteItem[] = forms
+			.filter((f) => f.kind !== "project")
+			.map((f) => ({
+				key: f.id,
+				group: "表单",
+				label: f.title,
+				hint: `${STATUS_LABEL[f.status]} · ${f.progress.rectified}/${f.progress.total}`,
+				icon: (
+					<ProgressRing
+						value={f.progress.total ? f.progress.rectified / f.progress.total : 0}
+						size={16}
+						stroke={2.4}
+						dashedTrack={f.status === "draft"}
+					/>
+				),
+				run: go(() =>
+					f.status === "draft"
+						? void navigate({
+								to: "/admin/forms/$formId/setup",
+								params: { formId: f.id },
+							})
+						: void navigate({ to: "/admin/forms/$formId", params: { formId: f.id } }),
+				),
+			}));
 		const kw = q.trim().toLowerCase();
 		const match = (s: string) => !kw || s.toLowerCase().includes(kw);
 		return [
 			...actions.filter((a) => match(a.label)),
+			...projectItems.filter((p) => match(p.label)).slice(0, 8),
 			...formItems.filter((f) => match(f.label)).slice(0, 8),
 		];
 	}, [forms, isSuperAdmin, navigate, q]);

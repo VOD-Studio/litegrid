@@ -120,7 +120,10 @@ function AdminFormsListPage() {
 		}
 	}, [globalJobs]);
 
-	const forms = useMemo(() => allForms.filter((f) => !hidden[f.id]), [allForms, hidden]);
+	const forms = useMemo(
+		() => allForms.filter((f) => f.kind !== "project" && !hidden[f.id]),
+		[allForms, hidden],
+	);
 	const counts = useMemo(
 		() => ({
 			all: forms.length,

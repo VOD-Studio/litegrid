@@ -50,7 +50,13 @@ func (h *FormHandler) ListForms(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, shared.Validation("无效的状态筛选值"))
 		return
 	}
+	kindParam := form.FormKind(r.URL.Query().Get("kind"))
+	if kindParam != "" && !form.ValidFormKind(kindParam) {
+		response.RespondError(w, r, shared.Validation("无效的类型筛选值"))
+		return
+	}
 	summaries, err := h.formSvc.ListForms(r.Context(), form.FormListFilter{
+		Kind:   kindParam,
 		Query:  r.URL.Query().Get("q"),
 		Status: statusParam,
 	})
@@ -66,15 +72,22 @@ func (h *FormHandler) ListForms(w http.ResponseWriter, r *http.Request) {
 }
 
 type createFormRequest struct {
-	CollectionMode           string `json:"collection_mode" validate:"omitempty,oneof=self_report assigned"`
-	Title                    string `json:"title" validate:"required,max=120"`
-	Description              string `json:"description" validate:"max=2000"`
-	Status                   string `json:"status" validate:"omitempty,oneof=draft open closed"`
-	RequireRectificationNote bool   `json:"require_rectification_note"`
-	MaxItemsPerAssignee      int    `json:"max_items_per_assignee" validate:"min=0,max=100"`
-	MaxPhotosPerField        int    `json:"max_photos_per_field" validate:"min=0,max=9"`
-	DueDays                  int    `json:"due_days" validate:"min=0,max=365"`
-	Passcode                 string `json:"passcode" validate:"max=16"`
+	Kind                     string     `json:"kind" validate:"omitempty,oneof=rectification project"`
+	CollectionMode           string     `json:"collection_mode" validate:"omitempty,oneof=self_report assigned"`
+	Title                    string     `json:"title" validate:"required,max=120"`
+	Description              string     `json:"description" validate:"max=2000"`
+	Status                   string     `json:"status" validate:"omitempty,oneof=draft open closed"`
+	RequireRectificationNote bool       `json:"require_rectification_note"`
+	MaxItemsPerAssignee      int        `json:"max_items_per_assignee" validate:"min=0,max=100"`
+	MaxPhotosPerField        int        `json:"max_photos_per_field" validate:"min=0,max=9"`
+	DueDays                  int        `json:"due_days" validate:"min=0,max=365"`
+	StartDate                *time.Time `json:"start_date"`
+	EndDate                  *time.Time `json:"end_date"`
+	WarnDaysBefore           *int       `json:"warn_days_before" validate:"omitempty,min=0,max=180"`
+	UrgentDaysBefore         *int       `json:"urgent_days_before" validate:"omitempty,min=0,max=180"`
+	AllowSelfJoin            *bool      `json:"allow_self_join"`
+	RequireMemberPin         *bool      `json:"require_member_pin"`
+	Passcode                 string     `json:"passcode" validate:"max=16"`
 }
 
 func (h *FormHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +98,7 @@ func (h *FormHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := middleware.CurrentAdmin(r.Context())
 	f, err := h.formSvc.CreateForm(r.Context(), appform.CreateFormInput{
+		Kind:                     form.FormKind(req.Kind),
 		CollectionMode:           form.CollectionMode(req.CollectionMode),
 		Title:                    req.Title,
 		Description:              req.Description,
@@ -93,6 +107,12 @@ func (h *FormHandler) CreateForm(w http.ResponseWriter, r *http.Request) {
 		MaxItemsPerAssignee:      req.MaxItemsPerAssignee,
 		MaxPhotosPerField:        req.MaxPhotosPerField,
 		DueDays:                  req.DueDays,
+		StartDate:                req.StartDate,
+		EndDate:                  req.EndDate,
+		WarnDaysBefore:           req.WarnDaysBefore,
+		UrgentDaysBefore:         req.UrgentDaysBefore,
+		AllowSelfJoin:            req.AllowSelfJoin,
+		RequireMemberPin:         req.RequireMemberPin,
 		Passcode:                 req.Passcode,
 		CreatedBy:                actor.ID,
 	})
@@ -121,15 +141,22 @@ func (h *FormHandler) GetForm(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateFormRequest struct {
-	CollectionMode           *string `json:"collection_mode" validate:"omitempty,oneof=self_report assigned"`
-	Title                    *string `json:"title" validate:"omitempty,max=120"`
-	Description              *string `json:"description" validate:"omitempty,max=2000"`
-	Status                   *string `json:"status" validate:"omitempty,oneof=draft open closed"`
-	RequireRectificationNote *bool   `json:"require_rectification_note"`
-	MaxItemsPerAssignee      *int    `json:"max_items_per_assignee" validate:"omitempty,min=0,max=100"`
-	MaxPhotosPerField        *int    `json:"max_photos_per_field" validate:"omitempty,min=1,max=9"`
-	DueDays                  *int    `json:"due_days" validate:"omitempty,min=0,max=365"`
-	Passcode                 *string `json:"passcode" validate:"omitempty,max=16"`
+	CollectionMode           *string    `json:"collection_mode" validate:"omitempty,oneof=self_report assigned"`
+	Title                    *string    `json:"title" validate:"omitempty,max=120"`
+	Description              *string    `json:"description" validate:"omitempty,max=2000"`
+	Status                   *string    `json:"status" validate:"omitempty,oneof=draft open closed"`
+	RequireRectificationNote *bool      `json:"require_rectification_note"`
+	MaxItemsPerAssignee      *int       `json:"max_items_per_assignee" validate:"omitempty,min=0,max=100"`
+	MaxPhotosPerField        *int       `json:"max_photos_per_field" validate:"omitempty,min=1,max=9"`
+	DueDays                  *int       `json:"due_days" validate:"omitempty,min=0,max=365"`
+	StartDate                *time.Time `json:"start_date"`
+	EndDate                  *time.Time `json:"end_date"`
+	ClearDates               bool       `json:"clear_dates"`
+	WarnDaysBefore           *int       `json:"warn_days_before" validate:"omitempty,min=0,max=180"`
+	UrgentDaysBefore         *int       `json:"urgent_days_before" validate:"omitempty,min=0,max=180"`
+	AllowSelfJoin            *bool      `json:"allow_self_join"`
+	RequireMemberPin         *bool      `json:"require_member_pin"`
+	Passcode                 *string    `json:"passcode" validate:"omitempty,max=16"`
 }
 
 func (h *FormHandler) UpdateForm(w http.ResponseWriter, r *http.Request) {
@@ -162,6 +189,13 @@ func (h *FormHandler) UpdateForm(w http.ResponseWriter, r *http.Request) {
 		MaxItemsPerAssignee:      req.MaxItemsPerAssignee,
 		MaxPhotosPerField:        req.MaxPhotosPerField,
 		DueDays:                  req.DueDays,
+		StartDate:                req.StartDate,
+		EndDate:                  req.EndDate,
+		ClearDates:               req.ClearDates,
+		WarnDaysBefore:           req.WarnDaysBefore,
+		UrgentDaysBefore:         req.UrgentDaysBefore,
+		AllowSelfJoin:            req.AllowSelfJoin,
+		RequireMemberPin:         req.RequireMemberPin,
 		Passcode:                 req.Passcode,
 	})
 	if err != nil {
@@ -529,6 +563,10 @@ type createIssueRequest struct {
 	Title            string      `json:"title" validate:"max=120"`
 	Description      string      `json:"description" validate:"max=2000"`
 	PhotoIDs         []uuid.UUID `json:"photo_ids" validate:"max=9"`
+	StartAt          *time.Time  `json:"start_at"`
+	DueAt            *time.Time  `json:"due_at"`
+	WarnDaysBefore   *int        `json:"warn_days_before" validate:"omitempty,min=0,max=180"`
+	UrgentDaysBefore *int        `json:"urgent_days_before" validate:"omitempty,min=0,max=180"`
 }
 
 func (h *FormHandler) CreateIssue(w http.ResponseWriter, r *http.Request) {
@@ -549,6 +587,11 @@ func (h *FormHandler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 		Title:            req.Title,
 		Description:      req.Description,
 		PhotoIDs:         req.PhotoIDs,
+		StartAt:          req.StartAt,
+		DueAt:            req.DueAt,
+		WarnDaysBefore:   req.WarnDaysBefore,
+		UrgentDaysBefore: req.UrgentDaysBefore,
+		CreatedByRole:    "admin",
 	})
 	if err != nil {
 		response.RespondError(w, r, err)
@@ -558,11 +601,15 @@ func (h *FormHandler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 }
 
 type batchIssueItemRequest struct {
-	Title       string      `json:"title" validate:"max=120"`
-	Description string      `json:"description" validate:"max=2000"`
-	PhotoIDs    []uuid.UUID `json:"photo_ids" validate:"max=9"`
-	TargetScope string      `json:"target_scope" validate:"omitempty,oneof=all selected unassigned"`
-	AssigneeIDs []uuid.UUID `json:"assignee_ids"`
+	Title            string      `json:"title" validate:"max=120"`
+	Description      string      `json:"description" validate:"max=2000"`
+	PhotoIDs         []uuid.UUID `json:"photo_ids" validate:"max=9"`
+	TargetScope      string      `json:"target_scope" validate:"omitempty,oneof=all selected unassigned"`
+	AssigneeIDs      []uuid.UUID `json:"assignee_ids"`
+	StartAt          *time.Time  `json:"start_at"`
+	DueAt            *time.Time  `json:"due_at"`
+	WarnDaysBefore   *int        `json:"warn_days_before" validate:"omitempty,min=0,max=180"`
+	UrgentDaysBefore *int        `json:"urgent_days_before" validate:"omitempty,min=0,max=180"`
 }
 
 type createIssuesBatchRequest struct {
@@ -570,7 +617,7 @@ type createIssuesBatchRequest struct {
 	AssigneeIDs      []uuid.UUID             `json:"assignee_ids"`
 	NewAssigneeName  string                  `json:"new_assignee_name" validate:"max=64"`
 	NewAssigneeLabel string                  `json:"new_assignee_label" validate:"max=64"`
-	Issues           []batchIssueItemRequest `json:"issues" validate:"required,min=1,max=50,dive"`
+	Issues           []batchIssueItemRequest `json:"issues" validate:"required,min=1,max=200,dive"`
 }
 
 func (h *FormHandler) CreateIssuesBatch(w http.ResponseWriter, r *http.Request) {
@@ -587,11 +634,16 @@ func (h *FormHandler) CreateIssuesBatch(w http.ResponseWriter, r *http.Request) 
 	items := make([]appform.BatchIssueItemInput, 0, len(req.Issues))
 	for _, it := range req.Issues {
 		items = append(items, appform.BatchIssueItemInput{
-			Title:       it.Title,
-			Description: it.Description,
-			PhotoIDs:    it.PhotoIDs,
-			TargetScope: it.TargetScope,
-			AssigneeIDs: it.AssigneeIDs,
+			Title:            it.Title,
+			Description:      it.Description,
+			PhotoIDs:         it.PhotoIDs,
+			TargetScope:      it.TargetScope,
+			AssigneeIDs:      it.AssigneeIDs,
+			StartAt:          it.StartAt,
+			DueAt:            it.DueAt,
+			WarnDaysBefore:   it.WarnDaysBefore,
+			UrgentDaysBefore: it.UrgentDaysBefore,
+			CreatedByRole:    "admin",
 		})
 	}
 	scope := req.TargetScope
@@ -618,11 +670,17 @@ func (h *FormHandler) CreateIssuesBatch(w http.ResponseWriter, r *http.Request) 
 }
 
 type updateIssueRequest struct {
-	AssigneeID    *uuid.UUID  `json:"assignee_id"`
-	ClearAssignee bool        `json:"clear_assignee"`
-	Title         *string     `json:"title" validate:"omitempty,max=120"`
-	Description   string      `json:"description" validate:"max=2000"`
-	PhotoIDs      []uuid.UUID `json:"photo_ids" validate:"max=9"`
+	AssigneeID        *uuid.UUID  `json:"assignee_id"`
+	ClearAssignee     bool        `json:"clear_assignee"`
+	Title             *string     `json:"title" validate:"omitempty,max=120"`
+	Description       string      `json:"description" validate:"max=2000"`
+	PhotoIDs          []uuid.UUID `json:"photo_ids" validate:"max=9"`
+	HasScheduleUpdate bool        `json:"has_schedule_update"`
+	StartAt           *time.Time  `json:"start_at"`
+	DueAt             *time.Time  `json:"due_at"`
+	HasAlertUpdate    bool        `json:"has_alert_update"`
+	WarnDaysBefore    *int        `json:"warn_days_before" validate:"omitempty,min=0,max=180"`
+	UrgentDaysBefore  *int        `json:"urgent_days_before" validate:"omitempty,min=0,max=180"`
 }
 
 func (h *FormHandler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
@@ -641,12 +699,20 @@ func (h *FormHandler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
+	hasSched := req.HasScheduleUpdate || req.StartAt != nil || req.DueAt != nil
+	hasAlert := req.HasAlertUpdate || req.WarnDaysBefore != nil || req.UrgentDaysBefore != nil
 	iss, err := h.formSvc.UpdateIssue(r.Context(), formID, issueID, appform.UpdateIssueInput{
-		AssigneeID:    req.AssigneeID,
-		ClearAssignee: req.ClearAssignee,
-		Title:         req.Title,
-		Description:   req.Description,
-		PhotoIDs:      req.PhotoIDs,
+		AssigneeID:        req.AssigneeID,
+		ClearAssignee:     req.ClearAssignee,
+		Title:             req.Title,
+		Description:       req.Description,
+		PhotoIDs:          req.PhotoIDs,
+		HasScheduleUpdate: hasSched,
+		StartAt:           req.StartAt,
+		DueAt:             req.DueAt,
+		HasAlertUpdate:    hasAlert,
+		WarnDaysBefore:    req.WarnDaysBefore,
+		UrgentDaysBefore:  req.UrgentDaysBefore,
 	})
 	if err != nil {
 		response.RespondError(w, r, err)

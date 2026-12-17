@@ -21,10 +21,13 @@ export interface ProgressDTO {
 	state: ProgressState;
 }
 
-/** 表单实体 */
+/** 表单/项目类型 */
+export type FormKind = "rectification" | "project";
+
+/** 表单/项目实体 */
 export interface FormDTO {
 	id: string;
-	kind: "rectification";
+	kind: FormKind;
 	collection_mode: CollectionMode;
 	title: string;
 	description: string;
@@ -34,6 +37,18 @@ export interface FormDTO {
 	max_photos_per_field: number;
 	/** 整改期限：问题下发后多少天内完成，0 表示不设期限 */
 	due_days: number;
+	/** 项目计划开始日期（kind=project） */
+	start_date?: string | null;
+	/** 项目计划结束日期（kind=project） */
+	end_date?: string | null;
+	/** 项目默认黄色预警天数 */
+	warn_days_before?: number;
+	/** 项目默认红色预警天数 */
+	urgent_days_before?: number;
+	/** 是否允许普通用户扫码自助加入任务组 */
+	allow_self_join?: boolean;
+	/** 是否开启成员轻校验 PIN */
+	require_member_pin?: boolean;
 	share_token: string;
 	has_passcode: boolean;
 	created_by: string;
@@ -41,7 +56,7 @@ export interface FormDTO {
 	updated_at: string;
 }
 
-/** 后台表单列表项（含进度、未指派数与人数汇总） */
+/** 后台表单/项目列表项（含进度、未指派数与预警汇总） */
 export interface FormSummaryDTO extends FormDTO {
 	assignee_count: number;
 	submitted_assignee_count: number;
@@ -50,6 +65,11 @@ export interface FormSummaryDTO extends FormDTO {
 	latest_submitted_at: string | null;
 	/** 已提交整改、管理员尚未确认的问题数（待复核） */
 	review_count: number;
+	/** 项目所有子任务进度百分比算术平均（0-100） */
+	average_progress?: number;
+	overdue_count?: number;
+	red_alert_count?: number;
+	yellow_alert_count?: number;
 }
 
 /** 表单最近动态条目 */
@@ -176,12 +196,15 @@ export interface DailyProgressReportDTO {
 	due_stats: DueStatsDTO;
 }
 
-/** 责任人实体 */
+/** 责任人/项目成员实体 */
 export interface AssigneeDTO {
 	id: string;
 	form_id: string;
+	user_id?: string | null;
 	name: string;
 	label: string;
+	phone?: string;
+	has_pin?: boolean;
 	display_name: string;
 	sort_order: number;
 	created_at: string;
@@ -230,12 +253,40 @@ export interface IssueDTO {
 	sort_order: number;
 	original_photos: PhotoRefDTO[];
 	rectification: RectificationDTO | null;
-	/** 生效的整改期限（单独设置优先，否则下发时间 + 表单期限天数）；null 表示不设期限 */
+	/** 生效的整改/任务截止期限；null 表示不设期限 */
 	due_at: string | null;
 	/** 期限是否单独设置过（延期） */
 	due_overridden: boolean;
+	/** 任务计划开始时间 */
+	start_at?: string | null;
+	/** 创建来源角色：admin（管理员指派）或 member（成员自建） */
+	created_by_role?: "admin" | "member";
+	/** 单任务独立黄色预警天数；null 表示继承项目默认 */
+	warn_days_before?: number | null;
+	/** 单任务独立红色预警天数；null 表示继承项目默认 */
+	urgent_days_before?: number | null;
+	/** 生效的黄色预警天数 */
+	effective_warn_days?: number;
+	/** 生效的红色预警天数 */
+	effective_urgent_days?: number;
+	/** 任务完成进度百分比（0-100） */
+	progress_pct?: number;
 	created_at: string;
 	updated_at: string;
+}
+
+/** 任务历史进度填报时间线条目 */
+export interface TaskProgressLogDTO {
+	id: string;
+	form_id: string;
+	issue_id: string;
+	assignee_id: string | null;
+	actor_name: string;
+	prev_progress_pct: number;
+	progress_pct: number;
+	note: string;
+	photos: PhotoRefDTO[];
+	created_at: string;
 }
 
 /** 格式化问题展示标题（优先取 title，其次取 description） */
@@ -287,9 +338,10 @@ export interface ExportJobDTO {
 	completed_at: string | null;
 }
 
-/** 公开分享链接表单元信息 */
+/** 公开分享链接表单/项目元信息 */
 export interface PublicFormMetaDTO {
 	id: string;
+	kind?: FormKind;
 	collection_mode: CollectionMode;
 	title: string;
 	description: string;
@@ -297,6 +349,12 @@ export interface PublicFormMetaDTO {
 	require_rectification_note: boolean;
 	max_items_per_assignee: number;
 	max_photos_per_field: number;
+	start_date?: string | null;
+	end_date?: string | null;
+	warn_days_before?: number;
+	urgent_days_before?: number;
+	allow_self_join?: boolean;
+	require_member_pin?: boolean;
 	requires_passcode: boolean;
 	unlocked: boolean;
 	overall?: ProgressDTO;

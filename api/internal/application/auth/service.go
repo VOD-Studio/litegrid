@@ -115,20 +115,28 @@ func (s *Service) Logout(ctx context.Context, rawToken string) error {
 	return s.repo.DeleteSessionByTokenHash(ctx, shared.HashToken(rawToken))
 }
 
-// ListAdmins 返回全部管理员账号（仅超管可调用）。
+// ListAdmins 返回全部账号（仅超管可调用）。
 func (s *Service) ListAdmins(ctx context.Context) ([]*admin.Admin, error) {
 	return s.repo.List(ctx)
 }
 
-// CreateAdminInput 创建管理员输入。
+// ListMembers 返回系统内全部普通用户（管理员与超管均可查看与维护）。
+func (s *Service) ListMembers(ctx context.Context) ([]*admin.Admin, error) {
+	return s.repo.ListByRole(ctx, admin.RoleMember)
+}
+
+// CreateAdminInput 创建系统账号输入。
 type CreateAdminInput struct {
 	Username    string
 	DisplayName string
+	Department  string
+	Phone       string
+	PinCode     string
 	Password    string
 	Role        admin.Role
 }
 
-// CreateAdmin 创建新的管理员账号。
+// CreateAdmin 创建新的管理员或普通用户账号。
 func (s *Service) CreateAdmin(ctx context.Context, in CreateAdminInput) (*admin.Admin, error) {
 	username := strings.TrimSpace(in.Username)
 	displayName := strings.TrimSpace(in.DisplayName)
@@ -138,18 +146,22 @@ func (s *Service) CreateAdmin(ctx context.Context, in CreateAdminInput) (*admin.
 	if displayName == "" {
 		displayName = username
 	}
-	if len(in.Password) < 6 {
+	password := in.Password
+	if password == "" && in.Role == admin.RoleMember {
+		password = "123456"
+	}
+	if len(password) < 6 {
 		return nil, shared.Validation("密码长度至少为 6 位")
 	}
 	role := in.Role
 	if role == "" {
 		role = admin.RoleAdmin
 	}
-	if role != admin.RoleAdmin && role != admin.RoleSuperAdmin {
-		return nil, shared.Validation("无效的管理员角色")
+	if role != admin.RoleAdmin && role != admin.RoleSuperAdmin && role != admin.RoleMember {
+		return nil, shared.Validation("无效的账号角色")
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, shared.Internal("加密密码失败", err)
 	}
@@ -158,6 +170,9 @@ func (s *Service) CreateAdmin(ctx context.Context, in CreateAdminInput) (*admin.
 		ID:           uuid.New(),
 		Username:     username,
 		DisplayName:  displayName,
+		Department:   strings.TrimSpace(in.Department),
+		Phone:        strings.TrimSpace(in.Phone),
+		PinCode:      strings.TrimSpace(in.PinCode),
 		PasswordHash: string(hash),
 		Role:         role,
 		Disabled:     false,
@@ -170,14 +185,17 @@ func (s *Service) CreateAdmin(ctx context.Context, in CreateAdminInput) (*admin.
 	return a, nil
 }
 
-// UpdateAdminInput 更新管理员输入。
+// UpdateAdminInput 更新系统账号输入。
 type UpdateAdminInput struct {
 	DisplayName *string
+	Department  *string
+	Phone       *string
+	PinCode     *string
 	Disabled    *bool
 	NewPassword *string
 }
 
-// UpdateAdmin 更新管理员展示名、启停状态或重置密码（禁用后立即踢出会话）。
+// UpdateAdmin 更新账号展示名、部门、电话、启停状态或重置密码（禁用后立即踢出会话）。
 func (s *Service) UpdateAdmin(ctx context.Context, actorID, targetID uuid.UUID, in UpdateAdminInput) (*admin.Admin, error) {
 	a, err := s.repo.GetByID(ctx, targetID)
 	if err != nil {
@@ -190,10 +208,19 @@ func (s *Service) UpdateAdmin(ctx context.Context, actorID, targetID uuid.UUID, 
 		}
 		a.DisplayName = trimmed
 	}
+	if in.Department != nil {
+		a.Department = strings.TrimSpace(*in.Department)
+	}
+	if in.Phone != nil {
+		a.Phone = strings.TrimSpace(*in.Phone)
+	}
+	if in.PinCode != nil {
+		a.PinCode = strings.TrimSpace(*in.PinCode)
+	}
 	revokeSessions := false
 	if in.Disabled != nil {
 		if *in.Disabled && actorID == targetID {
-			return nil, shared.Validation("不能禁用当前登录的管理员账号")
+			return nil, shared.Validation("不能禁用当前登录的账号")
 		}
 		a.Disabled = *in.Disabled
 		if a.Disabled {
@@ -219,6 +246,56 @@ func (s *Service) UpdateAdmin(ctx context.Context, actorID, targetID uuid.UUID, 
 		_ = s.repo.DeleteSessionsByAdminID(ctx, a.ID)
 	}
 	return a, nil
+}
+
+// UpdateMember 管理员修改普通用户信息（限制目标必须为 member 角色，避免越权修改其他管理员）。
+func (s *Service) UpdateMember(ctx context.Context, actorID, targetID uuid.UUID, in UpdateAdminInput) (*admin.Admin, error) {
+	target, err := s.repo.GetByID(ctx, targetID)
+	if err != nil {
+		return nil, err
+	}
+	if target.Role != admin.RoleMember {
+		return nil, shared.Forbidden("只能在此处修改普通用户账号")
+	}
+	return s.UpdateAdmin(ctx, actorID, targetID, in)
+}
+
+// DeleteMember 删除普通用户账号并清理其会话。
+func (s *Service) DeleteMember(ctx context.Context, targetID uuid.UUID) error {
+	target, err := s.repo.GetByID(ctx, targetID)
+	if err != nil {
+		return err
+	}
+	if target.Role != admin.RoleMember {
+		return shared.Forbidden("只能删除普通用户账号")
+	}
+	_ = s.repo.DeleteSessionsByAdminID(ctx, targetID)
+	return s.repo.Delete(ctx, targetID)
+}
+
+// BatchCreateMembers 批量创建普通用户（已存在的用户名自动跳过）。
+func (s *Service) BatchCreateMembers(ctx context.Context, inputs []CreateAdminInput) ([]*admin.Admin, int, error) {
+	if len(inputs) == 0 {
+		return nil, 0, shared.Validation("请至少提供一条有效的用户信息")
+	}
+	created := make([]*admin.Admin, 0, len(inputs))
+	skipped := 0
+	for _, in := range inputs {
+		in.Role = admin.RoleMember
+		if strings.TrimSpace(in.Username) == "" && strings.TrimSpace(in.DisplayName) != "" {
+			in.Username = strings.TrimSpace(in.DisplayName)
+		}
+		a, err := s.CreateAdmin(ctx, in)
+		if err != nil {
+			if shared.IsCode(err, shared.CodeConflict) {
+				skipped++
+				continue
+			}
+			return nil, 0, err
+		}
+		created = append(created, a)
+	}
+	return created, skipped, nil
 }
 
 // CleanupExpiredSessions 清理已过期的管理员会话。

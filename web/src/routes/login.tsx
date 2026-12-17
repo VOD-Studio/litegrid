@@ -31,8 +31,12 @@ function LoginPage() {
 		onSubmit: async ({ value }) => {
 			setError("");
 			try {
-				await login.mutateAsync(value);
-				await navigate({ to: "/admin", replace: true });
+				const user = await login.mutateAsync(value);
+				if (user.role === "member") {
+					await navigate({ to: "/my", replace: true });
+				} else {
+					await navigate({ to: "/admin", replace: true });
+				}
 			} catch (err) {
 				setError(err instanceof Error ? err.message : "用户名或密码不正确");
 				setShake((n) => n + 1);
@@ -63,7 +67,7 @@ function LoginPage() {
 			>
 				<LogoMark size={40} />
 				<h1 className="mt-5 font-display text-[26px] font-semibold">登录 Litegrid</h1>
-				<p className="mt-1.5 text-muted">管理整改表单、复核与导出</p>
+				<p className="mt-1.5 text-muted">项目管理、甘特图看板与整改填报</p>
 
 				<div className="lg-collapse" data-open={Boolean(error)}>
 					<div>
