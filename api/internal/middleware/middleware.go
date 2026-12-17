@@ -48,7 +48,27 @@ func Recover(next http.Handler) http.Handler {
 	})
 }
 
-// AdminAuth 校验 HttpOnly 会话 Cookie 并将当前管理员写入上下文。
+// SessionAuth 校验 HttpOnly 会话 Cookie 并将当前登录用户（管理员或普通用户）写入上下文。
+func SessionAuth(authSvc *appauth.Service) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cookie, err := r.Cookie(AdminSessionCookie)
+			if err != nil || cookie.Value == "" {
+				response.RespondError(w, r, shared.Unauthorized("请先登录"))
+				return
+			}
+			a, err := authSvc.Authenticate(r.Context(), cookie.Value)
+			if err != nil {
+				response.RespondError(w, r, err)
+				return
+			}
+			ctx := context.WithValue(r.Context(), adminCtxKey, a)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// AdminAuth 校验 HttpOnly 会话 Cookie 并要求角色为管理员（admin / super_admin）。
 func AdminAuth(authSvc *appauth.Service) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -60,6 +80,10 @@ func AdminAuth(authSvc *appauth.Service) func(http.Handler) http.Handler {
 			a, err := authSvc.Authenticate(r.Context(), cookie.Value)
 			if err != nil {
 				response.RespondError(w, r, err)
+				return
+			}
+			if !a.Role.IsAdminRole() {
+				response.RespondError(w, r, shared.Forbidden("仅管理员可访问后台"))
 				return
 			}
 			ctx := context.WithValue(r.Context(), adminCtxKey, a)

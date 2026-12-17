@@ -25,15 +25,23 @@ func NewFormRepository(pool *pgxpool.Pool) *FormRepository {
 }
 
 func (r *FormRepository) CreateForm(ctx context.Context, f *form.Form) error {
+	warnDays := f.WarnDaysBefore
+	urgentDays := f.UrgentDaysBefore
+	if f.Kind == form.FormKindProject && warnDays == 0 && urgentDays == 0 {
+		warnDays = form.DefaultWarnDaysBefore
+		urgentDays = form.DefaultUrgentDaysBefore
+	}
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO forms (
 			id, kind, collection_mode, title, description, status,
 			require_rectification_note, max_items_per_assignee, max_photos_per_field, due_days,
+			start_date, end_date, warn_days_before, urgent_days_before, allow_self_join, require_member_pin,
 			share_token, passcode_hash, created_by, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 	`, f.ID, string(f.Kind), string(f.CollectionMode), f.Title, f.Description, string(f.Status),
 		f.RequireRectificationNote, f.MaxItemsPerAssignee, f.EffectiveMaxPhotos(), f.DueDays,
+		f.StartDate, f.EndDate, warnDays, urgentDays, f.AllowSelfJoin, f.RequireMemberPin,
 		f.ShareToken, f.PasscodeHash, f.CreatedBy, f.CreatedAt, f.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -58,10 +66,12 @@ func (r *FormRepository) getForm(ctx context.Context, where string, arg any) (*f
 	err := r.pool.QueryRow(ctx, `
 		SELECT id, kind, collection_mode, title, description, status,
 		       require_rectification_note, max_items_per_assignee, max_photos_per_field, due_days,
+		       start_date, end_date, warn_days_before, urgent_days_before, allow_self_join, require_member_pin,
 		       share_token, passcode_hash, created_by, created_at, updated_at
 		FROM forms `+where, arg).Scan(
 		&f.ID, &kind, &collectionMode, &f.Title, &f.Description, &status,
 		&f.RequireRectificationNote, &f.MaxItemsPerAssignee, &f.MaxPhotosPerField, &f.DueDays,
+		&f.StartDate, &f.EndDate, &f.WarnDaysBefore, &f.UrgentDaysBefore, &f.AllowSelfJoin, &f.RequireMemberPin,
 		&f.ShareToken, &f.PasscodeHash,
 		&f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
 	)
@@ -80,6 +90,10 @@ func (r *FormRepository) getForm(ctx context.Context, where string, arg any) (*f
 func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.FormListFilter) ([]*form.FormSummary, error) {
 	var conds []string
 	var args []any
+	if filter.Kind != "" {
+		args = append(args, string(filter.Kind))
+		conds = append(conds, fmt.Sprintf("f.kind = $%d", len(args)))
+	}
 	if filter.Status != "" {
 		args = append(args, string(filter.Status))
 		conds = append(conds, fmt.Sprintf("f.status = $%d", len(args)))
@@ -96,6 +110,7 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 	rows, err := r.pool.Query(ctx, `
 		SELECT f.id, f.kind, f.collection_mode, f.title, f.description, f.status,
 		       f.require_rectification_note, f.max_items_per_assignee, f.max_photos_per_field, f.due_days,
+		       f.start_date, f.end_date, f.warn_days_before, f.urgent_days_before, f.allow_self_join, f.require_member_pin,
 		       f.share_token, f.passcode_hash, f.created_by, f.created_at, f.updated_at,
 		       COALESCE(a.cnt, 0) AS assignee_count,
 		       COALESCE(i.submitted_assignee_cnt, 0) AS submitted_assignee_cnt,
@@ -105,7 +120,11 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 		       COALESCE(i.rectified_cnt, 0) AS rectified_cnt,
 		       COALESCE(i.rejected_cnt, 0) AS rejected_cnt,
 		       i.latest_submitted_at,
-		       COALESCE(i.review_cnt, 0) AS review_cnt
+		       COALESCE(i.review_cnt, 0) AS review_cnt,
+		       COALESCE(i.avg_progress, 0) AS avg_progress,
+		       COALESCE(i.overdue_cnt, 0) AS overdue_cnt,
+		       COALESCE(i.red_cnt, 0) AS red_cnt,
+		       COALESCE(i.yellow_cnt, 0) AS yellow_cnt
 		FROM forms f
 		LEFT JOIN (
 			SELECT form_id, COUNT(*) AS cnt FROM assignees GROUP BY form_id
@@ -119,8 +138,27 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 			       COUNT(*) FILTER (WHERE iss.status = 'rectified') AS rectified_cnt,
 			       COUNT(*) FILTER (WHERE iss.status = 'rejected') AS rejected_cnt,
 			       MAX(rec.submitted_at) AS latest_submitted_at,
-			       COUNT(*) FILTER (WHERE iss.status IN ('partial', 'rectified') AND rec.submitted_at IS NOT NULL AND rec.reviewed_at IS NULL) AS review_cnt
+			       COUNT(*) FILTER (WHERE iss.status IN ('partial', 'rectified') AND rec.submitted_at IS NOT NULL AND rec.reviewed_at IS NULL) AS review_cnt,
+			       ROUND(COALESCE(AVG(iss.progress_pct), 0))::int AS avg_progress,
+			       COUNT(*) FILTER (
+			           WHERE (iss.progress_pct < 100 OR iss.status = 'rejected')
+			             AND iss.due_at IS NOT NULL
+			             AND (iss.due_at AT TIME ZONE 'Asia/Shanghai')::date < (NOW() AT TIME ZONE 'Asia/Shanghai')::date
+			       ) AS overdue_cnt,
+			       COUNT(*) FILTER (
+			           WHERE (iss.progress_pct < 100 OR iss.status = 'rejected')
+			             AND iss.due_at IS NOT NULL
+			             AND (iss.due_at AT TIME ZONE 'Asia/Shanghai')::date >= (NOW() AT TIME ZONE 'Asia/Shanghai')::date
+			             AND ((iss.due_at AT TIME ZONE 'Asia/Shanghai')::date - (NOW() AT TIME ZONE 'Asia/Shanghai')::date) <= COALESCE(iss.urgent_days_before, fm.urgent_days_before)
+			       ) AS red_cnt,
+			       COUNT(*) FILTER (
+			           WHERE (iss.progress_pct < 100 OR iss.status = 'rejected')
+			             AND iss.due_at IS NOT NULL
+			             AND ((iss.due_at AT TIME ZONE 'Asia/Shanghai')::date - (NOW() AT TIME ZONE 'Asia/Shanghai')::date) > COALESCE(iss.urgent_days_before, fm.urgent_days_before)
+			             AND ((iss.due_at AT TIME ZONE 'Asia/Shanghai')::date - (NOW() AT TIME ZONE 'Asia/Shanghai')::date) <= COALESCE(iss.warn_days_before, fm.warn_days_before)
+			       ) AS yellow_cnt
 			FROM issues iss
+			JOIN forms fm ON fm.id = iss.form_id
 			LEFT JOIN rectifications rec ON rec.issue_id = iss.id
 			GROUP BY iss.form_id
 		) i ON i.form_id = f.id
@@ -137,13 +175,16 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 		var f form.Form
 		var kind, collectionMode, status string
 		var assigneeCount, submittedAssigneeCount, unassignedCount, pending, partial, rectified, rejected, reviewCount int
+		var avgProgress, overdueCnt, redCnt, yellowCnt int
 		var latestSubmitted *time.Time
 		if err := rows.Scan(
 			&f.ID, &kind, &collectionMode, &f.Title, &f.Description, &status,
 			&f.RequireRectificationNote, &f.MaxItemsPerAssignee, &f.MaxPhotosPerField, &f.DueDays,
+			&f.StartDate, &f.EndDate, &f.WarnDaysBefore, &f.UrgentDaysBefore, &f.AllowSelfJoin, &f.RequireMemberPin,
 			&f.ShareToken, &f.PasscodeHash, &f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
 			&assigneeCount, &submittedAssigneeCount, &unassignedCount,
 			&pending, &partial, &rectified, &rejected, &latestSubmitted, &reviewCount,
+			&avgProgress, &overdueCnt, &redCnt, &yellowCnt,
 		); err != nil {
 			return nil, shared.Internal("读取表单列表失败", err)
 		}
@@ -158,6 +199,10 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 			Progress:               form.ComputeProgress(pending, partial, rectified, rejected),
 			LatestSubmittedAt:      latestSubmitted,
 			ReviewCount:            reviewCount,
+			AverageProgress:        avgProgress,
+			OverdueCount:           overdueCnt,
+			RedAlertCount:          redCnt,
+			YellowAlertCount:       yellowCnt,
 		})
 	}
 	return result, rows.Err()
@@ -168,11 +213,15 @@ func (r *FormRepository) UpdateForm(ctx context.Context, f *form.Form) error {
 		UPDATE forms
 		SET collection_mode = $2, title = $3, description = $4, status = $5,
 		    require_rectification_note = $6, max_items_per_assignee = $7, max_photos_per_field = $8,
-		    share_token = $9, passcode_hash = $10, updated_at = $11, due_days = $12
+		    share_token = $9, passcode_hash = $10, updated_at = $11, due_days = $12,
+		    start_date = $13, end_date = $14, warn_days_before = $15, urgent_days_before = $16,
+		    allow_self_join = $17, require_member_pin = $18
 		WHERE id = $1
 	`, f.ID, string(f.CollectionMode), f.Title, f.Description, string(f.Status),
 		f.RequireRectificationNote, f.MaxItemsPerAssignee, f.EffectiveMaxPhotos(),
-		f.ShareToken, f.PasscodeHash, f.UpdatedAt, f.DueDays)
+		f.ShareToken, f.PasscodeHash, f.UpdatedAt, f.DueDays,
+		f.StartDate, f.EndDate, f.WarnDaysBefore, f.UrgentDaysBefore,
+		f.AllowSelfJoin, f.RequireMemberPin)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return shared.Conflict("分享令牌冲突，请重试")
@@ -310,9 +359,9 @@ func (r *FormRepository) DuplicateForm(ctx context.Context, sourceFormID uuid.UU
 
 func (r *FormRepository) CreateAssignee(ctx context.Context, a *form.Assignee) error {
 	_, err := r.pool.Exec(ctx, `
-		INSERT INTO assignees (id, form_id, name, label, sort_order, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
-	`, a.ID, a.FormID, a.Name, a.Label, a.SortOrder, a.CreatedAt)
+		INSERT INTO assignees (id, form_id, user_id, name, label, phone, pin_code, sort_order, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	`, a.ID, a.FormID, a.UserID, a.Name, a.Label, a.Phone, a.PinCode, a.SortOrder, a.CreatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return shared.Conflict("该表单内已存在相同姓名与标签的责任人，请添加区分标签")
@@ -347,10 +396,10 @@ func (r *FormRepository) CreateAssigneesBatch(ctx context.Context, formID uuid.U
 			now = time.Now().UTC()
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO assignees (id, form_id, name, label, sort_order, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO assignees (id, form_id, user_id, name, label, phone, pin_code, sort_order, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			ON CONFLICT (form_id, name, label) DO NOTHING
-		`, id, formID, item.Name, item.Label, maxOrder, now)
+		`, id, formID, item.UserID, item.Name, item.Label, item.Phone, item.PinCode, maxOrder, now)
 		if err != nil {
 			return nil, 0, shared.Internal("批量添加责任人失败", err)
 		}
@@ -361,8 +410,11 @@ func (r *FormRepository) CreateAssigneesBatch(ctx context.Context, formID uuid.U
 		cp := &form.Assignee{
 			ID:        id,
 			FormID:    formID,
+			UserID:    item.UserID,
 			Name:      item.Name,
 			Label:     item.Label,
+			Phone:     item.Phone,
+			PinCode:   item.PinCode,
 			SortOrder: maxOrder,
 			CreatedAt: now,
 		}
@@ -378,9 +430,9 @@ func (r *FormRepository) CreateAssigneesBatch(ctx context.Context, formID uuid.U
 func (r *FormRepository) GetAssigneeByID(ctx context.Context, formID, assigneeID uuid.UUID) (*form.Assignee, error) {
 	var a form.Assignee
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, form_id, name, label, sort_order, created_at
+		SELECT id, form_id, user_id, name, label, phone, pin_code, sort_order, created_at
 		FROM assignees WHERE form_id = $1 AND id = $2
-	`, formID, assigneeID).Scan(&a.ID, &a.FormID, &a.Name, &a.Label, &a.SortOrder, &a.CreatedAt)
+	`, formID, assigneeID).Scan(&a.ID, &a.FormID, &a.UserID, &a.Name, &a.Label, &a.Phone, &a.PinCode, &a.SortOrder, &a.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("责任人")
 	}
@@ -392,7 +444,7 @@ func (r *FormRepository) GetAssigneeByID(ctx context.Context, formID, assigneeID
 
 func (r *FormRepository) ListAssignees(ctx context.Context, formID uuid.UUID) ([]*form.Assignee, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, form_id, name, label, sort_order, created_at
+		SELECT id, form_id, user_id, name, label, phone, pin_code, sort_order, created_at
 		FROM assignees
 		WHERE form_id = $1
 		ORDER BY sort_order ASC, created_at ASC
@@ -405,7 +457,7 @@ func (r *FormRepository) ListAssignees(ctx context.Context, formID uuid.UUID) ([
 	var result []*form.Assignee
 	for rows.Next() {
 		var a form.Assignee
-		if err := rows.Scan(&a.ID, &a.FormID, &a.Name, &a.Label, &a.SortOrder, &a.CreatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.FormID, &a.UserID, &a.Name, &a.Label, &a.Phone, &a.PinCode, &a.SortOrder, &a.CreatedAt); err != nil {
 			return nil, shared.Internal("读取责任人失败", err)
 		}
 		result = append(result, &a)
@@ -415,9 +467,9 @@ func (r *FormRepository) ListAssignees(ctx context.Context, formID uuid.UUID) ([
 
 func (r *FormRepository) UpdateAssignee(ctx context.Context, a *form.Assignee) error {
 	tag, err := r.pool.Exec(ctx, `
-		UPDATE assignees SET name = $3, label = $4, sort_order = $5
+		UPDATE assignees SET name = $3, label = $4, phone = $5, pin_code = $6, sort_order = $7
 		WHERE form_id = $1 AND id = $2
-	`, a.FormID, a.ID, a.Name, a.Label, a.SortOrder)
+	`, a.FormID, a.ID, a.Name, a.Label, a.Phone, a.PinCode, a.SortOrder)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return shared.Conflict("该表单内已存在相同姓名与标签的责任人")
@@ -541,10 +593,20 @@ func (r *FormRepository) CreateIssue(ctx context.Context, issue *form.Issue, pho
 	}
 	issue.SortOrder = maxOrder + 1
 
+	createdByRole := issue.CreatedByRole
+	if createdByRole == "" {
+		createdByRole = "admin"
+	}
 	_, err = tx.Exec(ctx, `
-		INSERT INTO issues (id, form_id, assignee_id, title, description, status, sort_order, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-	`, issue.ID, issue.FormID, issue.AssigneeID, issue.Title, issue.Description, string(issue.Status), issue.SortOrder, issue.CreatedAt, issue.UpdatedAt)
+		INSERT INTO issues (
+			id, form_id, assignee_id, title, description, status, sort_order,
+			created_by_role, start_at, due_at, warn_days_before, urgent_days_before, progress_pct,
+			created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+	`, issue.ID, issue.FormID, issue.AssigneeID, issue.Title, issue.Description, string(issue.Status), issue.SortOrder,
+		createdByRole, issue.StartAt, issue.DueAt, issue.WarnDaysBefore, issue.UrgentDaysBefore, issue.ProgressPct,
+		issue.CreatedAt, issue.UpdatedAt)
 	if err != nil {
 		return shared.Internal("创建问题失败", err)
 	}
@@ -596,10 +658,20 @@ func (r *FormRepository) CreateIssuesBatch(ctx context.Context, formID uuid.UUID
 		maxOrderByAssignee[key] = curMax
 		iss.SortOrder = curMax
 
+		createdByRole := iss.CreatedByRole
+		if createdByRole == "" {
+			createdByRole = "admin"
+		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO issues (id, form_id, assignee_id, title, description, status, sort_order, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		`, iss.ID, iss.FormID, iss.AssigneeID, iss.Title, iss.Description, string(iss.Status), iss.SortOrder, iss.CreatedAt, iss.UpdatedAt); err != nil {
+			INSERT INTO issues (
+				id, form_id, assignee_id, title, description, status, sort_order,
+				created_by_role, start_at, due_at, warn_days_before, urgent_days_before, progress_pct,
+				created_at, updated_at
+			)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		`, iss.ID, iss.FormID, iss.AssigneeID, iss.Title, iss.Description, string(iss.Status), iss.SortOrder,
+			createdByRole, iss.StartAt, iss.DueAt, iss.WarnDaysBefore, iss.UrgentDaysBefore, iss.ProgressPct,
+			iss.CreatedAt, iss.UpdatedAt); err != nil {
 			return nil, shared.Internal("批量创建问题失败", err)
 		}
 
@@ -754,7 +826,9 @@ func (r *FormRepository) queryIssues(ctx context.Context, where string, args []a
 
 	rows, err := r.pool.Query(ctx, `
 		SELECT i.id, i.form_id, f.title, i.assignee_id, COALESCE(a.name, ''), COALESCE(a.label, ''),
-		       i.title, i.description, i.status, i.sort_order, i.created_at, i.updated_at, i.due_at, f.due_days,
+		       i.title, i.description, i.status, i.sort_order, i.created_at, i.updated_at,
+		       i.start_at, i.due_at, f.due_days,
+		       i.created_by_role, i.warn_days_before, i.urgent_days_before, f.warn_days_before, f.urgent_days_before, i.progress_pct,
 		       rec.issue_id, rec.note, rec.rejected_reason, rec.rejected_at, rec.submitted_at, rec.reviewed_at, rec.updated_at, rec.extra_payload
 		FROM issues i
 		JOIN forms f ON f.id = i.form_id
@@ -778,10 +852,12 @@ func (r *FormRepository) queryIssues(ctx context.Context, where string, args []a
 		var recRejectedAt, recSubmittedAt, recReviewedAt, recUpdatedAt *time.Time
 		var recExtra []byte
 		var dueOverride *time.Time
-		var formDueDays int
+		var formDueDays, formWarnDays, formUrgentDays int
 		if err := rows.Scan(
 			&iss.ID, &iss.FormID, &iss.FormTitle, &iss.AssigneeID, &iss.AssigneeName, &iss.AssigneeLabel,
-			&iss.Title, &iss.Description, &status, &iss.SortOrder, &iss.CreatedAt, &iss.UpdatedAt, &dueOverride, &formDueDays,
+			&iss.Title, &iss.Description, &status, &iss.SortOrder, &iss.CreatedAt, &iss.UpdatedAt,
+			&iss.StartAt, &dueOverride, &formDueDays,
+			&iss.CreatedByRole, &iss.WarnDaysBefore, &iss.UrgentDaysBefore, &formWarnDays, &formUrgentDays, &iss.ProgressPct,
 			&recIssueID, &recNote, &recRejectedReason, &recRejectedAt, &recSubmittedAt, &recReviewedAt, &recUpdatedAt, &recExtra,
 		); err != nil {
 			return nil, shared.Internal("读取问题列表失败", err)
@@ -789,6 +865,16 @@ func (r *FormRepository) queryIssues(ctx context.Context, where string, args []a
 		iss.Status = form.IssueStatus(status)
 		iss.DueAt = form.EffectiveDueAt(iss.CreatedAt, formDueDays, dueOverride)
 		iss.DueOverridden = dueOverride != nil
+		if iss.WarnDaysBefore != nil {
+			iss.EffectiveWarnDays = *iss.WarnDaysBefore
+		} else {
+			iss.EffectiveWarnDays = formWarnDays
+		}
+		if iss.UrgentDaysBefore != nil {
+			iss.EffectiveUrgentDays = *iss.UrgentDaysBefore
+		} else {
+			iss.EffectiveUrgentDays = formUrgentDays
+		}
 		iss.OriginalPhotos = []form.PhotoRef{}
 		if recIssueID != nil {
 			rec := &form.Rectification{
@@ -876,9 +962,14 @@ func (r *FormRepository) UpdateIssue(ctx context.Context, issue *form.Issue, pho
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	tag, err := tx.Exec(ctx, `
-		UPDATE issues SET assignee_id = $3, title = $4, description = $5, updated_at = $6
+		UPDATE issues
+		SET assignee_id = $3, title = $4, description = $5,
+		    start_at = $6, due_at = $7, warn_days_before = $8, urgent_days_before = $9,
+		    updated_at = $10
 		WHERE form_id = $1 AND id = $2
-	`, issue.FormID, issue.ID, issue.AssigneeID, issue.Title, issue.Description, issue.UpdatedAt)
+	`, issue.FormID, issue.ID, issue.AssigneeID, issue.Title, issue.Description,
+		issue.StartAt, issue.DueAt, issue.WarnDaysBefore, issue.UrgentDaysBefore,
+		issue.UpdatedAt)
 	if err != nil {
 		return shared.Internal("更新问题失败", err)
 	}

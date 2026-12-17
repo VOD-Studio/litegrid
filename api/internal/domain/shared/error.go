@@ -1,6 +1,7 @@
 package shared
 
 import (
+	"errors"
 	"fmt"
 )
 
@@ -89,4 +90,10 @@ func FormClosed(message string) *DomainError {
 
 func Internal(message string, err error) *DomainError {
 	return &DomainError{Code: CodeInternal, Message: message, Err: err}
+}
+
+// IsCode 判断错误链中是否包含指定领域错误码。
+func IsCode(err error, code ErrorCode) bool {
+	var de *DomainError
+	return errors.As(err, &de) && de.Code == code
 }

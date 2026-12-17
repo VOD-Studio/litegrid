@@ -7,25 +7,37 @@ import (
 	"github.com/google/uuid"
 )
 
-// Role 管理员角色，v1 仅区分 super_admin 与普通 admin。
+// Role 账号角色：super_admin（超级管理员）、admin（管理员）、member（普通用户）。
 type Role string
 
 const (
 	RoleSuperAdmin Role = "super_admin"
 	RoleAdmin      Role = "admin"
+	RoleMember     Role = "member"
 )
 
-// Admin 后台操作员实体。
+// IsAdminRole 判断角色是否具有管理后台操作权限。
+func (r Role) IsAdminRole() bool {
+	return r == RoleSuperAdmin || r == RoleAdmin
+}
+
+// Admin 系统账号实体（覆盖管理员与普通用户）。
 type Admin struct {
-	// ID 管理员唯一标识
+	// ID 账号唯一标识
 	ID uuid.UUID
 	// Username 登录用户名，全局唯一
 	Username string
-	// DisplayName 后台展示名称
+	// DisplayName 展示名称
 	DisplayName string
+	// Department 部门或岗位标签
+	Department string
+	// Phone 联系电话（可选）
+	Phone string
+	// PinCode 可选 4-8 位轻校验口令（免登录扫码核验）
+	PinCode string
 	// PasswordHash bcrypt 密码哈希
 	PasswordHash string
-	// Role 管理员角色（super_admin 或 admin）
+	// Role 账号角色（super_admin / admin / member）
 	Role Role
 	// Disabled 是否已禁用；禁用后拒绝登录且现有会话失效
 	Disabled bool
@@ -55,8 +67,10 @@ type Repository interface {
 	GetByID(ctx context.Context, id uuid.UUID) (*Admin, error)
 	GetByUsername(ctx context.Context, username string) (*Admin, error)
 	List(ctx context.Context) ([]*Admin, error)
+	ListByRole(ctx context.Context, role Role) ([]*Admin, error)
 	Count(ctx context.Context) (int64, error)
 	Update(ctx context.Context, a *Admin) error
+	Delete(ctx context.Context, id uuid.UUID) error
 	CreateSession(ctx context.Context, s *Session) error
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (*Session, *Admin, error)
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error

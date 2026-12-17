@@ -22,6 +22,7 @@ type Deps struct {
 	AuthHandler   *handler.AuthHandler
 	FormHandler   *handler.FormHandler
 	PublicHandler *handler.PublicHandler
+	MemberHandler *handler.MemberHandler
 	ExportHandler *handler.ExportHandler
 }
 
@@ -52,12 +53,28 @@ func NewRouter(d *Deps) chi.Router {
 	})
 
 	r.Route("/api/v1", func(v1 chi.Router) {
-		// 管理员认证
+		// 账号认证（支持管理员与普通用户登录/登出/获取当前身份）
 		v1.Route("/auth", func(ar chi.Router) {
 			ar.With(middleware.RateLimit(5, 20)).Post("/login", d.AuthHandler.Login)
 			ar.Post("/logout", d.AuthHandler.Logout)
-			ar.With(middleware.AdminAuth(d.AuthService)).Get("/me", d.AuthHandler.Me)
+			ar.With(middleware.SessionAuth(d.AuthService)).Get("/me", d.AuthHandler.Me)
 		})
+
+		// 登录普通用户工作台接口（需任意有效会话）
+		if d.MemberHandler != nil {
+			v1.Route("/me", func(me chi.Router) {
+				me.Use(middleware.SessionAuth(d.AuthService))
+				me.Get("/projects", d.MemberHandler.ListMyProjects)
+				me.Get("/tasks", d.MemberHandler.ListMyTasks)
+				me.Post("/projects/{formId}/tasks/batch", d.MemberHandler.CreateMyTasksBatch)
+				me.Patch("/projects/{formId}/tasks/{issueId}", d.MemberHandler.UpdateMySelfTask)
+				me.Delete("/projects/{formId}/tasks/{issueId}", d.MemberHandler.DeleteMySelfTask)
+				me.Post("/projects/{formId}/tasks/{issueId}/progress", d.MemberHandler.SubmitTaskProgress)
+				me.Get("/projects/{formId}/tasks/{issueId}/progress-logs", d.MemberHandler.ListTaskProgressLogs)
+				me.Post("/projects/{formId}/media", d.MemberHandler.UploadMedia)
+				me.Get("/projects/{formId}/media/{mediaId}", d.MemberHandler.ServeMedia)
+			})
+		}
 
 		// 后台管理接口（需管理员登录）
 		v1.Route("/admin", func(adm chi.Router) {
@@ -70,6 +87,23 @@ func NewRouter(d *Deps) chi.Router {
 				acc.Post("/", d.AuthHandler.CreateAccount)
 				acc.Patch("/{id}", d.AuthHandler.UpdateAccount)
 			})
+
+			// 管理员：系统普通用户管理（CRUD + 批量导入文本/Excel）
+			adm.Route("/users", func(usr chi.Router) {
+				usr.Get("/", d.AuthHandler.ListUsers)
+				usr.Post("/", d.AuthHandler.CreateUser)
+				usr.Post("/batch", d.AuthHandler.BatchImportUsers)
+				usr.Post("/import-xlsx", d.AuthHandler.ImportUsersXLSX)
+				usr.Patch("/{id}", d.AuthHandler.UpdateUser)
+				usr.Delete("/{id}", d.AuthHandler.DeleteUser)
+			})
+
+			// 标准 Excel 导入模板下载
+			adm.Get("/templates/tasks.xlsx", d.FormHandler.DownloadTasksTemplateXLSX)
+			adm.Get("/templates/members.xlsx", d.FormHandler.DownloadMembersTemplateXLSX)
+
+			// 跨项目风险预警与待复核总览
+			adm.Get("/projects/risk-overview", d.FormHandler.ListProjectRiskOverview)
 
 			// 跨表单待复核队列
 			adm.Get("/review-queue", d.FormHandler.ListReviewQueue)
@@ -96,6 +130,7 @@ func NewRouter(d *Deps) chi.Router {
 					f.Patch("/", d.FormHandler.UpdateForm)
 					f.Delete("/", d.FormHandler.DeleteForm)
 					f.Post("/duplicate", d.FormHandler.DuplicateForm)
+					f.Post("/duplicate-project", d.FormHandler.DuplicateProject)
 					f.Post("/rotate-link", d.FormHandler.RotateShareLink)
 					f.Get("/progress", d.FormHandler.GetProgress)
 					f.Get("/progress/daily", d.FormHandler.GetFormDailyProgress)
@@ -104,6 +139,7 @@ func NewRouter(d *Deps) chi.Router {
 					f.Get("/assignees", d.FormHandler.ListAssignees)
 					f.Post("/assignees", d.FormHandler.CreateAssignee)
 					f.Post("/assignees/batch", d.FormHandler.BatchPasteAssignees)
+					f.Post("/assignees/import-xlsx", d.FormHandler.ImportMembersXLSX)
 					f.Post("/assignees/copy-from", d.FormHandler.CopyAssignees)
 					f.Patch("/assignees/{assigneeId}", d.FormHandler.UpdateAssignee)
 					f.Delete("/assignees/{assigneeId}", d.FormHandler.DeleteAssignee)
@@ -111,9 +147,14 @@ func NewRouter(d *Deps) chi.Router {
 					f.Get("/issues", d.FormHandler.ListIssues)
 					f.Post("/issues", d.FormHandler.CreateIssue)
 					f.Post("/issues/batch", d.FormHandler.CreateIssuesBatch)
+					f.Post("/issues/import-xlsx", d.FormHandler.ImportTasksXLSX)
+					f.Patch("/issues/batch-schedule", d.FormHandler.BatchUpdateSchedule)
+					f.Post("/issues/batch-delete", d.FormHandler.BatchDeleteIssues)
 					f.Patch("/issues/{issueId}", d.FormHandler.UpdateIssue)
 					f.Delete("/issues/{issueId}", d.FormHandler.DeleteIssue)
 					f.Post("/issues/{issueId}/reject", d.FormHandler.RejectIssue)
+					f.Post("/issues/{issueId}/reject-progress", d.FormHandler.RejectTaskProgress)
+					f.Get("/issues/{issueId}/progress-logs", d.FormHandler.ListTaskProgressLogs)
 					f.Post("/issues/{issueId}/review", d.FormHandler.ConfirmReview)
 					f.Delete("/issues/{issueId}/review", d.FormHandler.UndoReview)
 					f.Put("/issues/{issueId}/due", d.FormHandler.SetIssueDue)
@@ -141,6 +182,13 @@ func NewRouter(d *Deps) chi.Router {
 			pub.Get("/assignees/{assigneeId}/issues", d.PublicHandler.GetAssigneeIssues)
 			pub.Post("/assignees/{assigneeId}/submissions", d.PublicHandler.CreateSelfReportSubmissions)
 			pub.Post("/assignees/{assigneeId}/rectifications", d.PublicHandler.SubmitRectifications)
+			pub.Post("/join", d.PublicHandler.JoinProject)
+			pub.Post("/assignees/{assigneeId}/verify-pin", d.PublicHandler.VerifyMemberPin)
+			pub.Post("/assignees/{assigneeId}/tasks/batch", d.PublicHandler.CreateAssigneeTasksBatch)
+			pub.Patch("/assignees/{assigneeId}/tasks/{issueId}", d.PublicHandler.UpdateAssigneeSelfTask)
+			pub.Delete("/assignees/{assigneeId}/tasks/{issueId}", d.PublicHandler.DeleteAssigneeSelfTask)
+			pub.Post("/assignees/{assigneeId}/tasks/{issueId}/progress", d.PublicHandler.SubmitTaskProgress)
+			pub.Get("/issues/{issueId}/progress-logs", d.PublicHandler.ListTaskProgressLogs)
 			pub.Post("/media", d.PublicHandler.UploadMedia)
 			pub.Get("/media/{mediaId}", d.PublicHandler.ServeMedia)
 		})

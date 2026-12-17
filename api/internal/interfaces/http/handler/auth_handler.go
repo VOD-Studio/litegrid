@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -9,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	appauth "litegrid-api/internal/application/auth"
+	appform "litegrid-api/internal/application/form"
 	"litegrid-api/internal/domain/admin"
 	"litegrid-api/internal/domain/shared"
 	"litegrid-api/internal/interfaces/http/response"
@@ -151,4 +153,212 @@ func (h *AuthHandler) UpdateAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.WriteJSON(w, http.StatusOK, ToAdminDTO(updated))
+}
+
+// ============================================================
+// 系统普通用户管理（管理员与超级管理员均可管理所有普通用户）
+// ============================================================
+
+func (h *AuthHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
+	list, err := h.authSvc.ListMembers(r.Context())
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	items := make([]AdminDTO, 0, len(list))
+	for _, a := range list {
+		items = append(items, ToAdminDTO(a))
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type createUserRequest struct {
+	Username    string `json:"username" validate:"required,min=2,max=64"`
+	DisplayName string `json:"display_name" validate:"max=64"`
+	Department  string `json:"department" validate:"max=64"`
+	Phone       string `json:"phone" validate:"max=32"`
+	PinCode     string `json:"pin_code" validate:"max=16"`
+	Password    string `json:"password" validate:"omitempty,min=6,max=128"`
+}
+
+func (h *AuthHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
+	var req createUserRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	a, err := h.authSvc.CreateAdmin(r.Context(), appauth.CreateAdminInput{
+		Username:    req.Username,
+		DisplayName: req.DisplayName,
+		Department:  req.Department,
+		Phone:       req.Phone,
+		PinCode:     req.PinCode,
+		Password:    req.Password,
+		Role:        admin.RoleMember,
+	})
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusCreated, ToAdminDTO(a))
+}
+
+type updateUserRequest struct {
+	DisplayName *string `json:"display_name" validate:"omitempty,min=1,max=64"`
+	Department  *string `json:"department" validate:"omitempty,max=64"`
+	Phone       *string `json:"phone" validate:"omitempty,max=32"`
+	PinCode     *string `json:"pin_code" validate:"omitempty,max=16"`
+	Disabled    *bool   `json:"disabled"`
+	NewPassword *string `json:"new_password" validate:"omitempty,min=6,max=128"`
+}
+
+func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
+	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.RespondError(w, r, shared.BadRequest("无效的用户 ID"))
+		return
+	}
+	var req updateUserRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	actor := middleware.CurrentAdmin(r.Context())
+	updated, err := h.authSvc.UpdateMember(r.Context(), actor.ID, targetID, appauth.UpdateAdminInput{
+		DisplayName: req.DisplayName,
+		Department:  req.Department,
+		Phone:       req.Phone,
+		PinCode:     req.PinCode,
+		Disabled:    req.Disabled,
+		NewPassword: req.NewPassword,
+	})
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, ToAdminDTO(updated))
+}
+
+func (h *AuthHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
+	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.RespondError(w, r, shared.BadRequest("无效的用户 ID"))
+		return
+	}
+	if err := h.authSvc.DeleteMember(r.Context(), targetID); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type batchImportUsersRequest struct {
+	RawText string `json:"raw_text" validate:"required"`
+}
+
+func (h *AuthHandler) BatchImportUsers(w http.ResponseWriter, r *http.Request) {
+	var req batchImportUsersRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	lines := strings.Split(strings.ReplaceAll(req.RawText, "\r\n", "\n"), "\n")
+	inputs := make([]appauth.CreateAdminInput, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := splitUserImportFields(line)
+		if len(fields) == 0 || fields[0] == "" {
+			continue
+		}
+		displayName := fields[0]
+		dept := ""
+		username := displayName
+		phone := ""
+		if len(fields) >= 2 {
+			dept = fields[1]
+		}
+		if len(fields) >= 3 && fields[2] != "" {
+			username = fields[2]
+		}
+		if len(fields) >= 4 {
+			phone = fields[3]
+		}
+		inputs = append(inputs, appauth.CreateAdminInput{
+			Username:    username,
+			DisplayName: displayName,
+			Department:  dept,
+			Phone:       phone,
+			Role:        admin.RoleMember,
+		})
+	}
+	created, skipped, err := h.authSvc.BatchCreateMembers(r.Context(), inputs)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	dtos := make([]AdminDTO, 0, len(created))
+	for _, a := range created {
+		dtos = append(dtos, ToAdminDTO(a))
+	}
+	response.WriteJSON(w, http.StatusCreated, map[string]any{"created": dtos, "skipped": skipped})
+}
+
+func (h *AuthHandler) ImportUsersXLSX(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseMultipartForm(10 << 20); err != nil {
+		response.RespondError(w, r, shared.BadRequest("请上传不超过 10MB 的 Excel 文件"))
+		return
+	}
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		response.RespondError(w, r, shared.BadRequest("缺少上传文件字段 file"))
+		return
+	}
+	defer func() { _ = file.Close() }()
+
+	assignees, usernames, err := appform.ParseMembersFromXLSX(file)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	inputs := make([]appauth.CreateAdminInput, 0, len(assignees))
+	for i, a := range assignees {
+		u := strings.TrimSpace(usernames[i])
+		if u == "" {
+			u = a.Name
+		}
+		inputs = append(inputs, appauth.CreateAdminInput{
+			Username:    u,
+			DisplayName: a.Name,
+			Department:  a.Label,
+			Phone:       a.Phone,
+			Role:        admin.RoleMember,
+		})
+	}
+	created, skipped, err := h.authSvc.BatchCreateMembers(r.Context(), inputs)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	dtos := make([]AdminDTO, 0, len(created))
+	for _, a := range created {
+		dtos = append(dtos, ToAdminDTO(a))
+	}
+	response.WriteJSON(w, http.StatusCreated, map[string]any{"created": dtos, "skipped": skipped})
+}
+
+func splitUserImportFields(line string) []string {
+	for _, sep := range []string{"\t", "|", "｜", ",", "，"} {
+		if strings.Contains(line, sep) {
+			parts := strings.Split(line, sep)
+			out := make([]string, 0, len(parts))
+			for _, p := range parts {
+				out = append(out, strings.TrimSpace(p))
+			}
+			return out
+		}
+	}
+	return strings.Fields(line)
 }

@@ -25,8 +25,9 @@ func NewService(forms form.Repository, mediaRepo media.Repository) *Service {
 	return &Service{forms: forms, media: mediaRepo}
 }
 
-// CreateFormInput 创建表单输入。
+// CreateFormInput 创建表单/项目输入。
 type CreateFormInput struct {
+	Kind                     form.FormKind
 	CollectionMode           form.CollectionMode
 	Title                    string
 	Description              string
@@ -35,20 +36,37 @@ type CreateFormInput struct {
 	MaxItemsPerAssignee      int
 	MaxPhotosPerField        int
 	// DueDays 整改期限天数；0 表示不设期限
-	DueDays   int
-	Passcode  string
-	CreatedBy uuid.UUID
+	DueDays          int
+	StartDate        *time.Time
+	EndDate          *time.Time
+	WarnDaysBefore   *int
+	UrgentDaysBefore *int
+	AllowSelfJoin    *bool
+	RequireMemberPin *bool
+	Passcode         string
+	CreatedBy        uuid.UUID
 }
 
-// CreateForm 创建新的整改表单并生成高熵 Share Link 令牌。
+// CreateForm 创建新的整改表单或项目并生成高熵 Share Link 令牌。
 func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.Form, error) {
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
-		return nil, shared.Validation("表单标题不能为空")
+		return nil, shared.Validation("标题不能为空")
+	}
+	kind := in.Kind
+	if kind == "" {
+		kind = form.FormKindRectification
+	}
+	if !form.ValidFormKind(kind) {
+		return nil, shared.Validation("无效的类型")
 	}
 	mode := in.CollectionMode
 	if mode == "" {
-		mode = form.CollectionModeSelfReport
+		if kind == form.FormKindProject {
+			mode = form.CollectionModeAssigned
+		} else {
+			mode = form.CollectionModeSelfReport
+		}
 	}
 	if !form.ValidCollectionMode(mode) {
 		return nil, shared.Validation("无效的收集模式")
@@ -73,6 +91,28 @@ func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.For
 	if err := form.ValidateDueDays(in.DueDays); err != nil {
 		return nil, err
 	}
+	if err := form.ValidateTaskSchedule(in.StartDate, in.EndDate); err != nil {
+		return nil, err
+	}
+	warnDays := form.DefaultWarnDaysBefore
+	urgentDays := form.DefaultUrgentDaysBefore
+	if in.WarnDaysBefore != nil {
+		warnDays = *in.WarnDaysBefore
+	}
+	if in.UrgentDaysBefore != nil {
+		urgentDays = *in.UrgentDaysBefore
+	}
+	if err := form.ValidateAlertThresholds(warnDays, urgentDays); err != nil {
+		return nil, err
+	}
+	allowSelfJoin := true
+	if in.AllowSelfJoin != nil {
+		allowSelfJoin = *in.AllowSelfJoin
+	}
+	requireMemberPin := false
+	if in.RequireMemberPin != nil {
+		requireMemberPin = *in.RequireMemberPin
+	}
 	passcodeHash, err := hashOptionalPasscode(in.Passcode)
 	if err != nil {
 		return nil, err
@@ -84,7 +124,7 @@ func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.For
 	now := time.Now().UTC()
 	f := &form.Form{
 		ID:                       uuid.New(),
-		Kind:                     form.FormKindRectification,
+		Kind:                     kind,
 		CollectionMode:           mode,
 		Title:                    title,
 		Description:              strings.TrimSpace(in.Description),
@@ -93,6 +133,12 @@ func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.For
 		MaxItemsPerAssignee:      in.MaxItemsPerAssignee,
 		MaxPhotosPerField:        maxPhotos,
 		DueDays:                  in.DueDays,
+		StartDate:                in.StartDate,
+		EndDate:                  in.EndDate,
+		WarnDaysBefore:           warnDays,
+		UrgentDaysBefore:         urgentDays,
+		AllowSelfJoin:            allowSelfJoin,
+		RequireMemberPin:         requireMemberPin,
 		ShareToken:               token,
 		PasscodeHash:             passcodeHash,
 		CreatedBy:                in.CreatedBy,
@@ -121,7 +167,7 @@ func (s *Service) GetForm(ctx context.Context, id uuid.UUID) (*form.Form, form.P
 	return f, prog, nil
 }
 
-// UpdateFormInput 更新表单基础配置输入。
+// UpdateFormInput 更新表单/项目基础配置输入。
 type UpdateFormInput struct {
 	CollectionMode           *form.CollectionMode
 	Title                    *string
@@ -131,7 +177,14 @@ type UpdateFormInput struct {
 	MaxItemsPerAssignee      *int
 	MaxPhotosPerField        *int
 	// DueDays 整改期限天数；nil 表示不修改，0 表示取消期限
-	DueDays *int
+	DueDays          *int
+	StartDate        *time.Time
+	EndDate          *time.Time
+	ClearDates       bool
+	WarnDaysBefore   *int
+	UrgentDaysBefore *int
+	AllowSelfJoin    *bool
+	RequireMemberPin *bool
 	// Passcode 为 nil 表示不修改；为空字符串表示清除口令；非空表示设置新口令（4-16 字符）
 	Passcode *string
 }
@@ -150,7 +203,7 @@ func (s *Service) UpdateForm(ctx context.Context, id uuid.UUID, in UpdateFormInp
 	if in.Title != nil {
 		trimmed := strings.TrimSpace(*in.Title)
 		if trimmed == "" {
-			return nil, shared.Validation("表单标题不能为空")
+			return nil, shared.Validation("标题不能为空")
 		}
 		f.Title = trimmed
 	}
@@ -183,6 +236,41 @@ func (s *Service) UpdateForm(ctx context.Context, id uuid.UUID, in UpdateFormInp
 			return nil, err
 		}
 		f.DueDays = *in.DueDays
+	}
+	if in.ClearDates {
+		f.StartDate = nil
+		f.EndDate = nil
+	} else {
+		if in.StartDate != nil {
+			f.StartDate = in.StartDate
+		}
+		if in.EndDate != nil {
+			f.EndDate = in.EndDate
+		}
+		if err := form.ValidateTaskSchedule(f.StartDate, f.EndDate); err != nil {
+			return nil, err
+		}
+	}
+	if in.WarnDaysBefore != nil || in.UrgentDaysBefore != nil {
+		w := f.WarnDaysBefore
+		u := f.UrgentDaysBefore
+		if in.WarnDaysBefore != nil {
+			w = *in.WarnDaysBefore
+		}
+		if in.UrgentDaysBefore != nil {
+			u = *in.UrgentDaysBefore
+		}
+		if err := form.ValidateAlertThresholds(w, u); err != nil {
+			return nil, err
+		}
+		f.WarnDaysBefore = w
+		f.UrgentDaysBefore = u
+	}
+	if in.AllowSelfJoin != nil {
+		f.AllowSelfJoin = *in.AllowSelfJoin
+	}
+	if in.RequireMemberPin != nil {
+		f.RequireMemberPin = *in.RequireMemberPin
 	}
 	if in.Passcode != nil {
 		hash, err := hashOptionalPasscode(*in.Passcode)
@@ -493,7 +581,7 @@ func loadReportLocation() *time.Location {
 // Issue 管理与退回重改
 // ============================================================
 
-// CreateIssueInput 创建问题项输入；AssigneeID 与 NewAssigneeName 均为空时创建「暂不指派」问题。
+// CreateIssueInput 创建问题/任务输入；AssigneeID 与 NewAssigneeName 均为空时创建「暂不指派」项。
 type CreateIssueInput struct {
 	AssigneeID       *uuid.UUID
 	NewAssigneeName  string
@@ -501,15 +589,27 @@ type CreateIssueInput struct {
 	Title            string
 	Description      string
 	PhotoIDs         []uuid.UUID
+	StartAt          *time.Time
+	DueAt            *time.Time
+	WarnDaysBefore   *int
+	UrgentDaysBefore *int
+	CreatedByRole    string
 }
 
 func (s *Service) CreateIssue(ctx context.Context, formID uuid.UUID, in CreateIssueInput) (*form.Issue, error) {
-	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
+	f, err := s.forms.GetFormByID(ctx, formID)
+	if err != nil {
 		return nil, err
 	}
 	title := strings.TrimSpace(in.Title)
 	desc := strings.TrimSpace(in.Description)
 	if err := form.ValidateIssueContent(title, desc, len(in.PhotoIDs)); err != nil {
+		return nil, err
+	}
+	if err := form.ValidateTaskSchedule(in.StartAt, in.DueAt); err != nil {
+		return nil, err
+	}
+	if err := validateOptionalAlertOverride(f, in.WarnDaysBefore, in.UrgentDaysBefore); err != nil {
 		return nil, err
 	}
 	if err := s.media.VerifyBelongsToForm(ctx, formID, in.PhotoIDs); err != nil {
@@ -539,16 +639,26 @@ func (s *Service) CreateIssue(ctx context.Context, formID uuid.UUID, in CreateIs
 		}
 	}
 
+	role := in.CreatedByRole
+	if role != "member" {
+		role = "admin"
+	}
 	now := time.Now().UTC()
 	issue := &form.Issue{
-		ID:          uuid.New(),
-		FormID:      formID,
-		AssigneeID:  assigneeID,
-		Title:       title,
-		Description: desc,
-		Status:      form.IssueStatusPending,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:               uuid.New(),
+		FormID:           formID,
+		AssigneeID:       assigneeID,
+		Title:            title,
+		Description:      desc,
+		Status:           form.IssueStatusPending,
+		CreatedByRole:    role,
+		StartAt:          in.StartAt,
+		DueAt:            in.DueAt,
+		WarnDaysBefore:   in.WarnDaysBefore,
+		UrgentDaysBefore: in.UrgentDaysBefore,
+		ProgressPct:      0,
+		CreatedAt:        now,
+		UpdatedAt:        now,
 	}
 	if err := s.forms.CreateIssue(ctx, issue, in.PhotoIDs); err != nil {
 		return nil, err
@@ -556,14 +666,18 @@ func (s *Service) CreateIssue(ctx context.Context, formID uuid.UUID, in CreateIs
 	return s.forms.GetIssueByID(ctx, formID, issue.ID)
 }
 
-// BatchIssueItemInput 批量下发中的单条问题；可选按条独立指定 TargetScope 与 AssigneeIDs。
+// BatchIssueItemInput 批量下发中的单条问题/任务；支持起止时间与独立黄/红预警天数。
 type BatchIssueItemInput struct {
-	Title       string
-	Description string
-	PhotoIDs    []uuid.UUID
-	// TargetScope 可选覆盖顶层策略："all" / "selected" / "unassigned"；为空时继承顶层配置
-	TargetScope string
-	AssigneeIDs []uuid.UUID
+	Title            string
+	Description      string
+	PhotoIDs         []uuid.UUID
+	TargetScope      string
+	AssigneeIDs      []uuid.UUID
+	StartAt          *time.Time
+	DueAt            *time.Time
+	WarnDaysBefore   *int
+	UrgentDaysBefore *int
+	CreatedByRole    string
 }
 
 // CreateIssuesBatchInput 批量下发问题输入：支持统一指派、暂不指派或逐条独立指派给不同责任人。
@@ -583,16 +697,17 @@ type CreateIssuesBatchResult struct {
 	IssueCount      int
 }
 
-// CreateIssuesBatch 一次性批量创建问题，支持每条问题分别指派给不同责任人、全员或暂不指派。
+// CreateIssuesBatch 一次性批量创建问题/任务，支持每条分别指派、设置起止时间与独立预警阈值。
 func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in CreateIssuesBatchInput) (*CreateIssuesBatchResult, error) {
-	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
+	f, err := s.forms.GetFormByID(ctx, formID)
+	if err != nil {
 		return nil, err
 	}
 	if len(in.Issues) == 0 {
-		return nil, shared.Validation("请至少添加 1 条问题")
+		return nil, shared.Validation("请至少添加 1 条任务")
 	}
-	if len(in.Issues) > 50 {
-		return nil, shared.Validation("单次最多批量添加 50 条问题")
+	if len(in.Issues) > 200 {
+		return nil, shared.Validation("单次最多批量添加 200 条任务")
 	}
 
 	var allPhotoIDs []uuid.UUID
@@ -603,13 +718,28 @@ func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in Cr
 		if err := form.ValidateIssueContent(title, desc, len(it.PhotoIDs)); err != nil {
 			return nil, err
 		}
+		if err := form.ValidateTaskSchedule(it.StartAt, it.DueAt); err != nil {
+			return nil, err
+		}
+		if err := validateOptionalAlertOverride(f, it.WarnDaysBefore, it.UrgentDaysBefore); err != nil {
+			return nil, err
+		}
+		role := it.CreatedByRole
+		if role != "member" {
+			role = "admin"
+		}
 		allPhotoIDs = append(allPhotoIDs, it.PhotoIDs...)
 		normalizedIssues = append(normalizedIssues, BatchIssueItemInput{
-			Title:       title,
-			Description: desc,
-			PhotoIDs:    it.PhotoIDs,
-			TargetScope: strings.TrimSpace(it.TargetScope),
-			AssigneeIDs: it.AssigneeIDs,
+			Title:            title,
+			Description:      desc,
+			PhotoIDs:         it.PhotoIDs,
+			TargetScope:      strings.TrimSpace(it.TargetScope),
+			AssigneeIDs:      it.AssigneeIDs,
+			StartAt:          it.StartAt,
+			DueAt:            it.DueAt,
+			WarnDaysBefore:   it.WarnDaysBefore,
+			UrgentDaysBefore: it.UrgentDaysBefore,
+			CreatedByRole:    role,
 		})
 	}
 	if err := s.media.VerifyBelongsToForm(ctx, formID, allPhotoIDs); err != nil {
@@ -696,14 +826,19 @@ func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in Cr
 		case "unassigned":
 			records = append(records, form.BatchIssueRecord{
 				Issue: &form.Issue{
-					ID:          uuid.New(),
-					FormID:      formID,
-					AssigneeID:  nil,
-					Title:       item.Title,
-					Description: item.Description,
-					Status:      form.IssueStatusPending,
-					CreatedAt:   now,
-					UpdatedAt:   now,
+					ID:               uuid.New(),
+					FormID:           formID,
+					AssigneeID:       nil,
+					Title:            item.Title,
+					Description:      item.Description,
+					Status:           form.IssueStatusPending,
+					CreatedByRole:    item.CreatedByRole,
+					StartAt:          item.StartAt,
+					DueAt:            item.DueAt,
+					WarnDaysBefore:   item.WarnDaysBefore,
+					UrgentDaysBefore: item.UrgentDaysBefore,
+					CreatedAt:        now,
+					UpdatedAt:        now,
 				},
 				PhotoIDs: item.PhotoIDs,
 			})
@@ -717,14 +852,19 @@ func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in Cr
 				touchedAssignees[id] = struct{}{}
 				records = append(records, form.BatchIssueRecord{
 					Issue: &form.Issue{
-						ID:          uuid.New(),
-						FormID:      formID,
-						AssigneeID:  &idCopy,
-						Title:       item.Title,
-						Description: item.Description,
-						Status:      form.IssueStatusPending,
-						CreatedAt:   now,
-						UpdatedAt:   now,
+						ID:               uuid.New(),
+						FormID:           formID,
+						AssigneeID:       &idCopy,
+						Title:            item.Title,
+						Description:      item.Description,
+						Status:           form.IssueStatusPending,
+						CreatedByRole:    item.CreatedByRole,
+						StartAt:          item.StartAt,
+						DueAt:            item.DueAt,
+						WarnDaysBefore:   item.WarnDaysBefore,
+						UrgentDaysBefore: item.UrgentDaysBefore,
+						CreatedAt:        now,
+						UpdatedAt:        now,
 					},
 					PhotoIDs: item.PhotoIDs,
 				})
@@ -735,21 +875,26 @@ func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in Cr
 				return nil, err
 			}
 			if len(targets) == 0 {
-				return nil, shared.Validation("请为每条问题选择责任人，或将其设为「暂不指派」")
+				return nil, shared.Validation("请为每条任务选择责任人，或将其设为「暂不指派」")
 			}
 			for _, id := range targets {
 				idCopy := id
 				touchedAssignees[id] = struct{}{}
 				records = append(records, form.BatchIssueRecord{
 					Issue: &form.Issue{
-						ID:          uuid.New(),
-						FormID:      formID,
-						AssigneeID:  &idCopy,
-						Title:       item.Title,
-						Description: item.Description,
-						Status:      form.IssueStatusPending,
-						CreatedAt:   now,
-						UpdatedAt:   now,
+						ID:               uuid.New(),
+						FormID:           formID,
+						AssigneeID:       &idCopy,
+						Title:            item.Title,
+						Description:      item.Description,
+						Status:           form.IssueStatusPending,
+						CreatedByRole:    item.CreatedByRole,
+						StartAt:          item.StartAt,
+						DueAt:            item.DueAt,
+						WarnDaysBefore:   item.WarnDaysBefore,
+						UrgentDaysBefore: item.UrgentDaysBefore,
+						CreatedAt:        now,
+						UpdatedAt:        now,
 					},
 					PhotoIDs: item.PhotoIDs,
 				})
@@ -778,16 +923,26 @@ func (s *Service) ListIssues(ctx context.Context, formID uuid.UUID, filter form.
 	return s.forms.ListIssues(ctx, formID, filter)
 }
 
-// UpdateIssueInput 更新问题项输入；ClearAssignee=true 时清除指派变为未指派。
+// UpdateIssueInput 更新问题/任务输入；支持修改起止时间与独立红/黄预警覆盖。
 type UpdateIssueInput struct {
-	AssigneeID    *uuid.UUID
-	ClearAssignee bool
-	Title         *string
-	Description   string
-	PhotoIDs      []uuid.UUID
+	AssigneeID          *uuid.UUID
+	ClearAssignee       bool
+	Title               *string
+	Description         string
+	PhotoIDs            []uuid.UUID
+	HasScheduleUpdate   bool
+	StartAt             *time.Time
+	DueAt               *time.Time
+	HasAlertUpdate      bool
+	WarnDaysBefore      *int
+	UrgentDaysBefore    *int
 }
 
 func (s *Service) UpdateIssue(ctx context.Context, formID, issueID uuid.UUID, in UpdateIssueInput) (*form.Issue, error) {
+	f, err := s.forms.GetFormByID(ctx, formID)
+	if err != nil {
+		return nil, err
+	}
 	iss, err := s.forms.GetIssueByID(ctx, formID, issueID)
 	if err != nil {
 		return nil, err
@@ -810,6 +965,20 @@ func (s *Service) UpdateIssue(ctx context.Context, formID, issueID uuid.UUID, in
 			idCopy := *in.AssigneeID
 			iss.AssigneeID = &idCopy
 		}
+	}
+	if in.HasScheduleUpdate {
+		if err := form.ValidateTaskSchedule(in.StartAt, in.DueAt); err != nil {
+			return nil, err
+		}
+		iss.StartAt = in.StartAt
+		iss.DueAt = in.DueAt
+	}
+	if in.HasAlertUpdate {
+		if err := validateOptionalAlertOverride(f, in.WarnDaysBefore, in.UrgentDaysBefore); err != nil {
+			return nil, err
+		}
+		iss.WarnDaysBefore = in.WarnDaysBefore
+		iss.UrgentDaysBefore = in.UrgentDaysBefore
 	}
 	if err := s.media.VerifyBelongsToForm(ctx, formID, in.PhotoIDs); err != nil {
 		return nil, err

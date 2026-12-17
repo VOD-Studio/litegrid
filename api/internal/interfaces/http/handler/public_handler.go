@@ -53,6 +53,7 @@ func publicMediaPrefix(shareToken string) string {
 
 type publicFormMetaDTO struct {
 	ID                       uuid.UUID    `json:"id"`
+	Kind                     string       `json:"kind"`
 	CollectionMode           string       `json:"collection_mode"`
 	Title                    string       `json:"title"`
 	Description              string       `json:"description"`
@@ -60,6 +61,12 @@ type publicFormMetaDTO struct {
 	RequireRectificationNote bool         `json:"require_rectification_note"`
 	MaxItemsPerAssignee      int          `json:"max_items_per_assignee"`
 	MaxPhotosPerField        int          `json:"max_photos_per_field"`
+	StartDate                *time.Time   `json:"start_date"`
+	EndDate                  *time.Time   `json:"end_date"`
+	WarnDaysBefore           int          `json:"warn_days_before"`
+	UrgentDaysBefore         int          `json:"urgent_days_before"`
+	AllowSelfJoin            bool         `json:"allow_self_join"`
+	RequireMemberPin         bool         `json:"require_member_pin"`
 	RequiresPasscode         bool         `json:"requires_passcode"`
 	Unlocked                 bool         `json:"unlocked"`
 	Overall                  *ProgressDTO `json:"overall,omitempty"`
@@ -74,6 +81,7 @@ func toPublicMetaDTO(m *apppub.PublicFormMeta) publicFormMetaDTO {
 	}
 	return publicFormMetaDTO{
 		ID:                       m.ID,
+		Kind:                     string(m.Kind),
 		CollectionMode:           string(m.CollectionMode),
 		Title:                    m.Title,
 		Description:              m.Description,
@@ -81,6 +89,12 @@ func toPublicMetaDTO(m *apppub.PublicFormMeta) publicFormMetaDTO {
 		RequireRectificationNote: m.RequireRectificationNote,
 		MaxItemsPerAssignee:      m.MaxItemsPerAssignee,
 		MaxPhotosPerField:        m.MaxPhotosPerField,
+		StartDate:                m.StartDate,
+		EndDate:                  m.EndDate,
+		WarnDaysBefore:           m.WarnDaysBefore,
+		UrgentDaysBefore:         m.UrgentDaysBefore,
+		AllowSelfJoin:            m.AllowSelfJoin,
+		RequireMemberPin:         m.RequireMemberPin,
 		RequiresPasscode:         m.RequiresPasscode,
 		Unlocked:                 m.Unlocked,
 		Overall:                  overall,

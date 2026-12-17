@@ -8,12 +8,15 @@ import (
 	"image/color"
 	"image/jpeg"
 	"os"
+	"time"
 
 	"github.com/google/uuid"
 
 	"litegrid-api/internal/app"
+	appauth "litegrid-api/internal/application/auth"
 	appform "litegrid-api/internal/application/form"
 	apppub "litegrid-api/internal/application/publicform"
+	"litegrid-api/internal/domain/admin"
 	"litegrid-api/internal/domain/form"
 	"litegrid-api/internal/infrastructure/config"
 )
@@ -161,10 +164,67 @@ func main() {
 		// 陈强、王芳：尚未提交（待整改）
 	}
 
+	// 2. 示范项目任务看板（带起止时间、自定义红黄预警、普通用户账号与进度日志）
+	const projTitle = "智慧园区二期弱电与门禁改造"
+	var demoProj *form.Form
+	if found, ok := existingByTitle[projTitle]; ok {
+		demoProj = found.Form
+	} else {
+		_, _, _ = container.AuthService.BatchCreateMembers(ctx, []appauth.CreateAdminInput{
+			{Username: "linchen", DisplayName: "林晨", Department: "弱电工程组", Phone: "13800138001", Password: "123456", Role: admin.RoleMember},
+			{Username: "suqing", DisplayName: "苏晴", Department: "软件交付组", Phone: "13800138002", Password: "123456", Role: admin.RoleMember},
+			{Username: "zhouming", DisplayName: "周明", Department: "现场运维组", Phone: "13800138003", Password: "123456", Role: admin.RoleMember},
+		})
+		now := time.Now().UTC()
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		pStart := today.AddDate(0, 0, -10)
+		pEnd := today.AddDate(0, 0, 15)
+		warnD, urgentD := 5, 2
+		allowJoin := true
+		demoProj, err = container.FormService.CreateForm(ctx, appform.CreateFormInput{
+			Kind:             form.FormKindProject,
+			CollectionMode:   form.CollectionModeAssigned,
+			Title:            projTitle,
+			Description:      "完成 A/B/C 三栋办公楼机房割接、人脸门禁安装及园区大屏联调交付。",
+			Status:           form.FormStatusOpen,
+			StartDate:        &pStart,
+			EndDate:          &pEnd,
+			WarnDaysBefore:   &warnD,
+			UrgentDaysBefore: &urgentD,
+			AllowSelfJoin:    &allowJoin,
+			Passcode:         "2026",
+			CreatedBy:        adminID,
+		})
+		if err == nil && demoProj != nil {
+			mList, _, _ := container.FormService.BatchPasteAssignees(ctx, demoProj.ID, "林晨 弱电工程组\n苏晴 软件交付组\n周明 现场运维组")
+			if len(mList) >= 3 {
+				dt := func(offset int) *time.Time {
+					v := today.AddDate(0, 0, offset)
+					return &v
+				}
+				_, _ = container.FormService.CreateIssuesBatch(ctx, demoProj.ID, appform.CreateIssuesBatchInput{
+					Issues: []appform.BatchIssueItemInput{
+						{Title: "核心机房点位勘察与物料签收", Description: "完成三栋楼弱电井核测与线缆签收", TargetScope: "selected", AssigneeIDs: []uuid.UUID{mList[0].ID}, StartAt: dt(-10), DueAt: dt(-4)},
+						{Title: "A 栋大堂人脸闸机安装与消防联动", Description: "安装 4 通道速通门并完成断电常开测试", TargetScope: "selected", AssigneeIDs: []uuid.UUID{mList[0].ID}, StartAt: dt(-6), DueAt: dt(-2)},
+						{Title: "B 栋全楼层光纤熔接与配线架打标", Description: "完成 1-12 层光缆熔接（光衰 < 0.3dB）", TargetScope: "selected", AssigneeIDs: []uuid.UUID{mList[2].ID}, StartAt: dt(-4), DueAt: dt(1)},
+						{Title: "园区大屏可视化监控看板联调", Description: "对接实时通行流与异常告警推送接口", TargetScope: "selected", AssigneeIDs: []uuid.UUID{mList[1].ID}, StartAt: dt(-3), DueAt: dt(2)},
+						{Title: "C 栋地库车牌识别道闸夜间标定", Description: "标定夜间补光灯与车牌识别率", TargetScope: "selected", AssigneeIDs: []uuid.UUID{mList[0].ID}, StartAt: dt(-1), DueAt: dt(4)},
+						{Title: "竣工图纸整理与甲方运维培训", Description: "交付完整竣工图纸与现场培训", TargetScope: "selected", AssigneeIDs: []uuid.UUID{mList[2].ID}, StartAt: dt(6), DueAt: dt(14)},
+					},
+				})
+			}
+		}
+	}
+
 	fmt.Printf("示范数据准备完成！\n")
 	if mainForm != nil {
 		fmt.Printf("- 主示范表单: %s (%s)\n", mainForm.Title, mainForm.ID)
 		fmt.Printf("- 后台管理地址: http://localhost:5173/admin/forms/%s\n", mainForm.ID)
 		fmt.Printf("- 移动端分享链接: http://localhost:5173/f/%s\n", mainForm.ShareToken)
+	}
+	if demoProj != nil {
+		fmt.Printf("- 示范项目看板: http://localhost:5173/admin/projects/%s\n", demoProj.ID)
+		fmt.Printf("- 项目扫码分享链接（口令 2026）: http://localhost:5173/p/%s\n", demoProj.ShareToken)
+		fmt.Printf("- 示范普通用户账号: linchen / suqing / zhouming (默认密码 123456)\n")
 	}
 }
