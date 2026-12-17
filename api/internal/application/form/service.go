@@ -925,17 +925,17 @@ func (s *Service) ListIssues(ctx context.Context, formID uuid.UUID, filter form.
 
 // UpdateIssueInput 更新问题/任务输入；支持修改起止时间与独立红/黄预警覆盖。
 type UpdateIssueInput struct {
-	AssigneeID          *uuid.UUID
-	ClearAssignee       bool
-	Title               *string
-	Description         string
-	PhotoIDs            []uuid.UUID
-	HasScheduleUpdate   bool
-	StartAt             *time.Time
-	DueAt               *time.Time
-	HasAlertUpdate      bool
-	WarnDaysBefore      *int
-	UrgentDaysBefore    *int
+	AssigneeID        *uuid.UUID
+	ClearAssignee     bool
+	Title             *string
+	Description       string
+	PhotoIDs          []uuid.UUID
+	HasScheduleUpdate bool
+	StartAt           *time.Time
+	DueAt             *time.Time
+	HasAlertUpdate    bool
+	WarnDaysBefore    *int
+	UrgentDaysBefore  *int
 }
 
 func (s *Service) UpdateIssue(ctx context.Context, formID, issueID uuid.UUID, in UpdateIssueInput) (*form.Issue, error) {
