@@ -1,79 +1,79 @@
+import type { AdminDTO } from "@entities/admin/model/types";
 import {
 	useAdminAccounts,
 	useCreateAccount,
+	useDeleteAccount,
+	useSetAccountProjects,
 	useUpdateAccount,
 } from "@features/admin-accounts/api/accounts-api";
-import { createAccountSchema } from "@features/admin-accounts/model/schema";
 import { PageShell } from "@features/admin-layout/ui/PageShell";
 import { useMe } from "@features/auth/api/auth-api";
-import { Button, Card, Chip, FieldError, Input, Label, TextField } from "@heroui/react";
+import { useAdminProjects } from "@features/projects/api/projects-api";
+import { ProjectScopeModal } from "@features/projects/ui/ProjectActionModals";
+import { cn } from "@shared/lib/cn";
 import { formatDateTime } from "@shared/lib/date";
-import { AppSelect } from "@shared/ui/AppSelect";
-import { DialogShell } from "@shared/ui/DialogShell";
 import { LoadingRegion, SkeletonRows } from "@shared/ui/Loading";
-import { useForm } from "@tanstack/react-form";
+import { Sheet } from "@shared/ui/Sheet";
 import { createFileRoute } from "@tanstack/react-router";
-import { KeyRound, Plus, UserCheck, UserX } from "lucide-react";
-import { useState } from "react";
+import {
+	FolderKanban,
+	KeyRound,
+	Pencil,
+	Plus,
+	ShieldCheck,
+	Trash2,
+	UserCheck,
+	UserX,
+	X,
+} from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
-
-const ROLE_OPTIONS = [
-	{ value: "admin", label: "管理员", description: "可管理所有表单、问题与导出" },
-	{ value: "super_admin", label: "超级管理员", description: "包含管理员账号管理权限" },
-];
 
 export const Route = createFileRoute("/admin/accounts")({
 	component: AdminAccountsPage,
 });
 
+/**
+ * 超级管理员专属：管理员角色与项目管理范围配置中心。
+ * - 超级管理员可查看全系统项目并管理所有管理员账号；
+ * - 普通管理员仅可访问与管理其被分配（或自建）的项目及其下的任务与整改表单。
+ */
 function AdminAccountsPage() {
 	const { data: me } = useMe();
 	const isSuperAdmin = me?.role === "super_admin";
 	const { data: accounts = [], isLoading } = useAdminAccounts(isSuperAdmin);
+	const { data: allProjects = [] } = useAdminProjects("");
 	const createAccount = useCreateAccount();
 	const updateAccount = useUpdateAccount();
-	const [createOpen, setCreateOpen] = useState(false);
+	const setAccountProjects = useSetAccountProjects();
+	const deleteAccount = useDeleteAccount();
 
-	const form = useForm({
-		defaultValues: {
-			username: "",
-			display_name: "",
-			password: "",
-			role: "admin" as "admin" | "super_admin",
-		},
-		validators: { onSubmit: createAccountSchema },
-		onSubmit: async ({ value }) => {
-			try {
-				await createAccount.mutateAsync(value);
-				toast.success("已创建管理员账号");
-				form.reset();
-				setCreateOpen(false);
-			} catch (err) {
-				toast.error(err instanceof Error ? err.message : "创建失败");
-			}
-		},
+	const [formModal, setFormModal] = useState<{ open: boolean; editing: AdminDTO | null }>({
+		open: false,
+		editing: null,
 	});
+	const [scopeTarget, setScopeTarget] = useState<AdminDTO | null>(null);
 
 	if (!isSuperAdmin) {
 		return (
-			<PageShell>
-				<div className="py-16 text-center text-sm text-muted">
-					仅超级管理员可查看和管理后台账号。
+			<PageShell title="管理员管理">
+				<div className="rounded-xl border border-border bg-white py-16 text-center text-sm text-muted">
+					仅超级管理员可查看和管理管理员角色及项目范围。
 				</div>
 			</PageShell>
 		);
 	}
 
-	const handleResetPassword = async (id: string, username: string) => {
-		const next = window.prompt(`为管理员「${username}」输入新密码（至少 6 位）：`);
+	const handleResetPassword = async (acc: AdminDTO) => {
+		const next = window.prompt(`为管理员「${acc.display_name}」输入新密码（至少 6 位）：`);
 		if (!next) return;
 		if (next.length < 6) {
 			toast.error("密码至少 6 位");
 			return;
 		}
 		try {
-			await updateAccount.mutateAsync({ id, new_password: next });
-			toast.success("已重置密码并踢出旧会话");
+			await updateAccount.mutateAsync({ id: acc.id, new_password: next });
+			toast.success("已重置密码并强制旧会话下线");
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : "重置失败");
 		}
@@ -81,17 +81,17 @@ function AdminAccountsPage() {
 
 	return (
 		<PageShell
-			title="管理员账号"
-			description="所有管理员共享后台表单与导出工作台；禁用账号将立即使其现有会话失效。"
+			title="管理员管理"
+			description="超级管理员拥有全部项目与管理员账号权限；普通项目管理员仅负责管理其授权范围内的项目及关联整改表单。"
 			action={
-				<Button
-					size="sm"
-					onPress={() => setCreateOpen(true)}
-					className="bg-brand text-white hover:bg-brand-deep"
+				<button
+					type="button"
+					onClick={() => setFormModal({ open: true, editing: null })}
+					className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3.5 text-xs font-semibold whitespace-nowrap text-white hover:bg-brand-deep"
 				>
 					<Plus className="size-4" />
 					新建管理员
-				</Button>
+				</button>
 			}
 		>
 			{isLoading ? (
@@ -99,184 +99,459 @@ function AdminAccountsPage() {
 					<SkeletonRows count={3} avatar rowClassName="h-16" />
 				</LoadingRegion>
 			) : (
-				<Card className="overflow-hidden p-0">
+				<div className="overflow-hidden rounded-xl border border-border bg-white">
 					<div className="divide-y divide-border">
-						{accounts.map((acc) => (
-							<div
-								key={acc.id}
-								className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-							>
-								<div className="space-y-1">
-									<div className="flex flex-wrap items-center gap-2">
-										<span className="font-medium text-foreground">
-											{acc.display_name}
-										</span>
-										<span className="text-xs text-muted">@{acc.username}</span>
-										<Chip
-											size="sm"
-											variant="soft"
-											color={
-												acc.role === "super_admin" ? "accent" : "default"
-											}
-										>
-											{acc.role === "super_admin" ? "超级管理员" : "管理员"}
-										</Chip>
-										{acc.disabled && (
-											<Chip size="sm" variant="soft" color="danger">
-												已禁用
-											</Chip>
-										)}
-									</div>
-									<p className="text-xs text-muted">
-										创建于 {formatDateTime(acc.created_at)}
-									</p>
-								</div>
+						{accounts.map((acc) => {
+							const isTargetSuper = acc.role === "super_admin";
+							const isSelf = acc.id === me?.id;
+							return (
+								<div
+									key={acc.id}
+									className="flex flex-col gap-3 px-4 py-4 lg:flex-row lg:items-center lg:justify-between"
+								>
+									<div className="min-w-0 space-y-1.5">
+										<div className="flex flex-wrap items-center gap-2">
+											<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-xs font-bold text-white">
+												{acc.display_name.slice(0, 1).toUpperCase()}
+											</span>
+											<span className="font-semibold text-foreground">
+												{acc.display_name}
+											</span>
+											<span className="font-mono text-xs text-muted">
+												@{acc.username}
+											</span>
+											<span
+												className={cn(
+													"inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold",
+													isTargetSuper
+														? "border-indigo-200 bg-brand-soft text-brand-deep"
+														: "border-border bg-paper text-ink-2",
+												)}
+											>
+												{isTargetSuper && (
+													<ShieldCheck className="size-3" />
+												)}
+												{isTargetSuper ? "超级管理员" : "项目管理员"}
+											</span>
+											{isSelf && (
+												<span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-muted">
+													当前账号
+												</span>
+											)}
+											{acc.disabled && (
+												<span className="rounded-md border border-rose-200 bg-st-rej-soft px-2 py-0.5 text-[11px] font-semibold text-st-rej-fg">
+													已禁用
+												</span>
+											)}
+										</div>
 
-								<div className="flex items-center gap-2">
-									<Button
-										size="sm"
-										variant="outline"
-										onPress={() =>
-											void handleResetPassword(acc.id, acc.username)
-										}
-									>
-										<KeyRound className="size-3.5" />
-										重置密码
-									</Button>
-									{acc.id !== me?.id && (
-										<Button
-											size="sm"
-											variant={acc.disabled ? "secondary" : "danger-soft"}
-											onPress={() =>
-												updateAccount.mutate(
-													{ id: acc.id, disabled: !acc.disabled },
-													{
-														onSuccess: () =>
+										{/* 管理范围展示 */}
+										<div className="flex flex-wrap items-center gap-1.5 pl-9 text-xs">
+											<span className="text-muted">管理范围：</span>
+											{isTargetSuper ? (
+												<span className="rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+													全部项目与系统管理员权限
+												</span>
+											) : (acc.projects?.length ?? 0) === 0 ? (
+												<span className="text-[11px] text-amber-700">
+													暂未分配项目（仅可管理其自建项目）
+												</span>
+											) : (
+												(acc.projects ?? []).map((p) => (
+													<span
+														key={p.id}
+														className="rounded border border-border bg-paper px-2 py-0.5 text-[11px] font-medium text-ink-2"
+													>
+														{p.title}
+													</span>
+												))
+											)}
+										</div>
+
+										<p className="pl-9 text-[11px] text-muted">
+											{acc.department ? `${acc.department} · ` : ""}
+											创建于 {formatDateTime(acc.created_at)}
+										</p>
+									</div>
+
+									<div className="flex flex-wrap items-center gap-1.5 pl-9 lg:shrink-0 lg:pl-0">
+										{!isTargetSuper && (
+											<button
+												type="button"
+												onClick={() => setScopeTarget(acc)}
+												className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-soft px-2.5 text-xs font-semibold whitespace-nowrap text-brand-deep hover:bg-indigo-100"
+											>
+												<FolderKanban className="size-3.5" />
+												分配项目
+											</button>
+										)}
+										<button
+											type="button"
+											onClick={() =>
+												setFormModal({ open: true, editing: acc })
+											}
+											className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium whitespace-nowrap text-ink-2 hover:bg-paper-2"
+										>
+											<Pencil className="size-3.5" />
+											编辑
+										</button>
+										<button
+											type="button"
+											onClick={() => void handleResetPassword(acc)}
+											className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium whitespace-nowrap text-ink-2 hover:bg-paper-2"
+										>
+											<KeyRound className="size-3.5" />
+											重置密码
+										</button>
+										{!isSelf && (
+											<>
+												<button
+													type="button"
+													onClick={async () => {
+														try {
+															await updateAccount.mutateAsync({
+																id: acc.id,
+																disabled: !acc.disabled,
+															});
 															toast.success(
 																acc.disabled
-																	? "已启用账号"
-																	: "已禁用账号",
-															),
-													},
-												)
-											}
-										>
-											{acc.disabled ? (
-												<>
-													<UserCheck className="size-3.5" />
-													启用
-												</>
-											) : (
-												<>
-													<UserX className="size-3.5" />
-													禁用
-												</>
-											)}
-										</Button>
-									)}
+																	? "已启用管理员账号"
+																	: "已禁用管理员账号并下线旧会话",
+															);
+														} catch (err) {
+															toast.error(
+																err instanceof Error
+																	? err.message
+																	: "操作失败",
+															);
+														}
+													}}
+													className={cn(
+														"inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap",
+														acc.disabled
+															? "border-emerald-200 bg-st-ok-soft text-st-ok-fg"
+															: "border-rose-200 bg-st-rej-soft text-st-rej-fg",
+													)}
+												>
+													{acc.disabled ? (
+														<>
+															<UserCheck className="size-3.5" />
+															启用
+														</>
+													) : (
+														<>
+															<UserX className="size-3.5" />
+															禁用
+														</>
+													)}
+												</button>
+												<button
+													type="button"
+													aria-label="删除管理员"
+													onClick={async () => {
+														if (
+															!window.confirm(
+																`确定删除管理员「${acc.display_name}」吗？`,
+															)
+														)
+															return;
+														try {
+															await deleteAccount.mutateAsync(acc.id);
+															toast.success(
+																`已删除管理员「${acc.display_name}」`,
+															);
+														} catch (err) {
+															toast.error(
+																err instanceof Error
+																	? err.message
+																	: "删除失败",
+															);
+														}
+													}}
+													className="flex size-8 items-center justify-center rounded-lg border border-rose-200 text-st-rej-fg hover:bg-st-rej-soft"
+												>
+													<Trash2 className="size-3.5" />
+												</button>
+											</>
+										)}
+									</div>
 								</div>
-							</div>
-						))}
+							);
+						})}
 					</div>
-				</Card>
+				</div>
 			)}
 
-			<DialogShell
-				open={createOpen}
-				onClose={() => setCreateOpen(false)}
-				title="新建管理员账号"
-				size="sm"
-				footer={
-					<>
-						<Button variant="outline" onPress={() => setCreateOpen(false)}>
-							取消
-						</Button>
-						<Button
-							type="submit"
-							form="create-account-form"
-							variant="primary"
-							isDisabled={createAccount.isPending}
-						>
-							{createAccount.isPending ? "创建中..." : "创建"}
-						</Button>
-					</>
-				}
-			>
-				<form
-					id="create-account-form"
-					className="space-y-3.5"
-					onSubmit={(e) => {
-						e.preventDefault();
-						e.stopPropagation();
-						void form.handleSubmit();
-					}}
-				>
-					<form.Field name="username">
-						{(field) => {
-							const errMsg =
-								typeof field.state.meta.errors[0] === "string"
-									? field.state.meta.errors[0]
-									: field.state.meta.errors[0]?.message;
-							return (
-								<TextField
-									fullWidth
-									isRequired
-									isInvalid={Boolean(errMsg)}
-									value={field.state.value}
-									onChange={field.handleChange}
-								>
-									<Label>登录用户名</Label>
-									<Input />
-									{errMsg && <FieldError>{errMsg}</FieldError>}
-								</TextField>
-							);
-						}}
-					</form.Field>
-					<form.Field name="display_name">
-						{(field) => (
-							<TextField
-								fullWidth
-								value={field.state.value}
-								onChange={field.handleChange}
-							>
-								<Label>展示名称</Label>
-								<Input placeholder="例如：巡检员小王" />
-							</TextField>
-						)}
-					</form.Field>
-					<form.Field name="password">
-						{(field) => {
-							const errMsg =
-								typeof field.state.meta.errors[0] === "string"
-									? field.state.meta.errors[0]
-									: field.state.meta.errors[0]?.message;
-							return (
-								<TextField
-									fullWidth
-									isRequired
-									isInvalid={Boolean(errMsg)}
-									value={field.state.value}
-									onChange={field.handleChange}
-								>
-									<Label>初始密码（至少 6 位）</Label>
-									<Input type="password" />
-									{errMsg && <FieldError>{errMsg}</FieldError>}
-								</TextField>
-							);
-						}}
-					</form.Field>
-					<form.Field name="role">
-						{(field) => (
-							<AppSelect
-								label="角色"
-								options={ROLE_OPTIONS}
-								value={field.state.value}
-								onChange={(v) => field.handleChange(v as "admin" | "super_admin")}
-							/>
-						)}
-					</form.Field>
-				</form>
-			</DialogShell>
+			<AdminAccountFormModal
+				open={formModal.open}
+				editing={formModal.editing}
+				isSelf={formModal.editing?.id === me?.id}
+				allProjects={allProjects}
+				submitting={createAccount.isPending || updateAccount.isPending}
+				onClose={() => setFormModal({ open: false, editing: null })}
+				onSubmit={async (vals) => {
+					try {
+						if (formModal.editing) {
+							await updateAccount.mutateAsync({
+								id: formModal.editing.id,
+								display_name: vals.display_name,
+								department: vals.department,
+								phone: vals.phone,
+								role: formModal.editing.id === me?.id ? undefined : vals.role,
+								set_projects: vals.role === "admin",
+								project_ids: vals.role === "admin" ? vals.project_ids : [],
+							});
+							toast.success("管理员信息已更新");
+						} else {
+							await createAccount.mutateAsync(vals);
+							toast.success(`已创建管理员「${vals.display_name || vals.username}」`);
+						}
+						setFormModal({ open: false, editing: null });
+					} catch (err) {
+						toast.error(err instanceof Error ? err.message : "保存失败");
+					}
+				}}
+			/>
+
+			<ProjectScopeModal
+				open={Boolean(scopeTarget)}
+				onClose={() => setScopeTarget(null)}
+				title={`为「${scopeTarget?.display_name ?? ""}」分配负责项目`}
+				description="勾选后的项目及其下的任务、整改表单、报表与导出均纳入该管理员管理范围。"
+				projects={allProjects}
+				initialSelectedIds={(scopeTarget?.projects ?? []).map((p) => p.id)}
+				submitting={setAccountProjects.isPending}
+				onSave={async (projectIds) => {
+					if (!scopeTarget) return;
+					await setAccountProjects.mutateAsync({
+						id: scopeTarget.id,
+						project_ids: projectIds,
+					});
+					toast.success(`已更新「${scopeTarget.display_name}」负责的项目范围`);
+					setScopeTarget(null);
+				}}
+			/>
 		</PageShell>
+	);
+}
+
+function AdminAccountFormModal({
+	open,
+	editing,
+	isSelf,
+	allProjects,
+	submitting,
+	onClose,
+	onSubmit,
+}: {
+	open: boolean;
+	editing: AdminDTO | null;
+	isSelf: boolean;
+	allProjects: { id: string; title: string }[];
+	submitting: boolean;
+	onClose: () => void;
+	onSubmit: (v: {
+		username: string;
+		display_name: string;
+		department: string;
+		phone: string;
+		password: string;
+		role: "admin" | "super_admin";
+		project_ids: string[];
+	}) => Promise<void>;
+}) {
+	const [username, setUsername] = useState("");
+	const [displayName, setDisplayName] = useState("");
+	const [department, setDepartment] = useState("");
+	const [phone, setPhone] = useState("");
+	const [password, setPassword] = useState("");
+	const [role, setRole] = useState<"admin" | "super_admin">("admin");
+	const [projectIds, setProjectIds] = useState<string[]>([]);
+
+	useEffect(() => {
+		if (!open) return;
+		setUsername(editing?.username ?? "");
+		setDisplayName(editing?.display_name ?? "");
+		setDepartment(editing?.department ?? "");
+		setPhone(editing?.phone ?? "");
+		setPassword("");
+		setRole(editing?.role === "super_admin" ? "super_admin" : "admin");
+		setProjectIds((editing?.projects ?? []).map((p) => p.id));
+	}, [open, editing]);
+
+	const toggleProj = (id: string) =>
+		setProjectIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+	const handleSubmit = (e: FormEvent) => {
+		e.preventDefault();
+		void onSubmit({
+			username: username.trim(),
+			display_name: displayName.trim(),
+			department: department.trim(),
+			phone: phone.trim(),
+			password: password.trim(),
+			role,
+			project_ids: projectIds,
+		});
+	};
+
+	const inputCls =
+		"h-9 w-full rounded-lg border border-slate-300 bg-white px-3 outline-none focus:border-brand";
+
+	return (
+		<Sheet
+			open={open}
+			onClose={onClose}
+			ariaLabel={editing ? "编辑管理员" : "新建管理员"}
+			side="center"
+			width={480}
+			className="p-0"
+		>
+			<div className="flex items-center justify-between border-b border-border px-5 py-4">
+				<h3 className="font-display text-base font-bold">
+					{editing ? "编辑管理员账号与权限" : "新建管理员账号"}
+				</h3>
+				<button
+					type="button"
+					onClick={onClose}
+					className="flex size-8 items-center justify-center rounded-lg border border-border text-muted hover:bg-paper-2"
+				>
+					<X className="size-4" />
+				</button>
+			</div>
+
+			<form onSubmit={handleSubmit} className="space-y-3.5 p-5 text-xs">
+				{!editing && (
+					<label className="block space-y-1">
+						<span className="font-semibold">登录用户名 *</span>
+						<input
+							type="text"
+							required
+							minLength={2}
+							value={username}
+							onChange={(e) => setUsername(e.target.value)}
+							placeholder="例如：pm_zhang"
+							className={inputCls}
+						/>
+					</label>
+				)}
+				<label className="block space-y-1">
+					<span className="font-semibold">展示名称 *</span>
+					<input
+						type="text"
+						required
+						value={displayName}
+						onChange={(e) => setDisplayName(e.target.value)}
+						placeholder="例如：张经理"
+						className={inputCls}
+					/>
+				</label>
+				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					<label className="block space-y-1">
+						<span className="font-semibold">部门 / 岗位</span>
+						<input
+							type="text"
+							value={department}
+							onChange={(e) => setDepartment(e.target.value)}
+							className={inputCls}
+						/>
+					</label>
+					<label className="block space-y-1">
+						<span className="font-semibold">联系电话</span>
+						<input
+							type="text"
+							value={phone}
+							onChange={(e) => setPhone(e.target.value)}
+							className={`num ${inputCls}`}
+						/>
+					</label>
+				</div>
+				{!editing && (
+					<label className="block space-y-1">
+						<span className="font-semibold">初始密码（至少 6 位）*</span>
+						<input
+							type="password"
+							required
+							minLength={6}
+							value={password}
+							onChange={(e) => setPassword(e.target.value)}
+							className={inputCls}
+						/>
+					</label>
+				)}
+
+				<div className="space-y-1.5">
+					<span className="font-semibold">管理员角色</span>
+					<div className="grid grid-cols-2 gap-2">
+						{(
+							[
+								["admin", "项目管理员", "仅管理分配范围内的项目"],
+								["super_admin", "超级管理员", "拥有全部项目与管理员权限"],
+							] as const
+						).map(([val, lbl, hint]) => (
+							<button
+								key={val}
+								type="button"
+								disabled={isSelf}
+								onClick={() => setRole(val)}
+								className={cn(
+									"rounded-lg border p-2.5 text-left transition-colors disabled:opacity-60",
+									role === val
+										? "border-brand bg-brand-soft/60 text-brand-deep"
+										: "border-border bg-white text-ink-2 hover:bg-paper",
+								)}
+							>
+								<div className="font-semibold">{lbl}</div>
+								<div className="mt-0.5 text-[11px] text-muted">{hint}</div>
+							</button>
+						))}
+					</div>
+				</div>
+
+				{role === "admin" && allProjects.length > 0 && (
+					<div className="space-y-1.5">
+						<span className="font-semibold">
+							负责的项目范围（已选 {projectIds.length} 个）
+						</span>
+						<div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-border bg-paper p-2">
+							{allProjects.map((p) => {
+								const checked = projectIds.includes(p.id);
+								return (
+									<label
+										key={p.id}
+										className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-white"
+									>
+										<input
+											type="checkbox"
+											checked={checked}
+											onChange={() => toggleProj(p.id)}
+											className="accent-brand"
+										/>
+										<span className="truncate text-foreground">{p.title}</span>
+									</label>
+								);
+							})}
+						</div>
+					</div>
+				)}
+
+				<div className="flex justify-end gap-2 pt-2">
+					<button
+						type="button"
+						onClick={onClose}
+						className="h-9 rounded-lg border border-slate-300 bg-white px-4 font-medium text-ink-2 hover:bg-paper-2"
+					>
+						取消
+					</button>
+					<button
+						type="submit"
+						disabled={submitting}
+						className="h-9 rounded-lg bg-brand px-4 font-semibold text-white hover:bg-brand-deep disabled:opacity-50"
+					>
+						{submitting ? "保存中…" : editing ? "保存修改" : "创建管理员"}
+					</button>
+				</div>
+			</form>
+		</Sheet>
 	);
 }

@@ -18,7 +18,7 @@ import { offsetLocalISODate } from "@shared/lib/date";
 import { LIST_HIGHLIGHT_ITEM, useListHighlight } from "@shared/ui/ListHighlight";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Check, ChevronDown, FileSpreadsheet, FileText, Package } from "lucide-react";
+import { Check, ChevronDown, FileOutput, FileSpreadsheet, FileText } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button as AriaButton, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import { toast } from "sonner";
@@ -321,20 +321,20 @@ function AdminReportsPage() {
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
-			<header className="shrink-0 px-5 pt-7 pb-0 md:px-9">
-				<div className="flex flex-wrap items-end justify-between gap-4">
-					<div>
-						<h1 className="font-display text-[26px] leading-tight font-semibold">
-							每日进度
+			<header className="shrink-0 border-b border-line bg-white px-4 py-4 md:px-7">
+				<div className="flex flex-wrap items-center justify-between gap-3">
+					<div className="min-w-0">
+						<h1 className="font-display text-[20px] leading-tight font-semibold text-foreground md:text-[22px]">
+							报表与导出
 						</h1>
-						<p className="mt-1.5 text-sm text-muted">
+						<p className="mt-1 text-[13px] text-muted">
 							区间内按问题去重统计，同一个问题多次提交只算一次
 						</p>
 					</div>
-					<div className="flex items-center gap-2">
+					<div className="flex flex-wrap items-center gap-2">
 						<a
 							href={dailyExportUrl}
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-paper-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-mist hover:text-foreground"
+							className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line bg-white px-3 text-[13px] font-medium text-ink-2 transition-colors hover:bg-paper hover:text-foreground"
 						>
 							<FileSpreadsheet className="size-4" />
 							导出进度报表
@@ -342,9 +342,9 @@ function AdminReportsPage() {
 						<button
 							type="button"
 							onClick={() => setExportOpen(true)}
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand px-4 font-medium text-white transition-colors hover:bg-brand-deep active:scale-[0.97]"
+							className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-brand-deep active:scale-[0.98]"
 						>
-							<Package className="size-4" />
+							<FileOutput className="size-4" />
 							导出明细与照片
 						</button>
 					</div>

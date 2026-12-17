@@ -58,9 +58,9 @@ const BAR_STYLES: Record<TaskAlertLevel, { track: string; fill: string; labelCol
 		labelColor: "text-[#17683f]",
 	},
 	normal: {
-		track: "bg-[#e8effc] border-[1.5px] border-[#4c7ee3]",
-		fill: "bg-[#1f5bd8]",
-		labelColor: "text-[#5b6577]",
+		track: "bg-[#eef2ff] border-[1.5px] border-[#818cf8]",
+		fill: "bg-[#4f46e5]",
+		labelColor: "text-[#475569]",
 	},
 };
 

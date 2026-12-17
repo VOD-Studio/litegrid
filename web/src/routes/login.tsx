@@ -1,10 +1,10 @@
 import { useLogin } from "@features/auth/api/auth-api";
 import { loginSchema } from "@features/auth/model/schema";
 import { cn } from "@shared/lib/cn";
-import { LogoMark } from "@shared/ui/Logo";
+import { Logo } from "@shared/ui/Logo";
 import { useForm } from "@tanstack/react-form";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Lock, User } from "lucide-react";
 import { useState } from "react";
 
 export const Route = createFileRoute("/login")({
@@ -17,7 +17,7 @@ function firstError(errors: unknown[]) {
 	return typeof e === "string" ? e : ((e as { message?: string }).message ?? "");
 }
 
-/** 登录页：浅底上淡淡的方格纹理（呼应标志），中间一张纸面卡片；失败时卡片轻摇并展开错误提示。 */
+/** 登录页：现代极简工程风，深石板灰网格背景点缀 + 1px 清晰描边登录卡片。 */
 function LoginPage() {
 	const navigate = useNavigate();
 	const login = useLogin();
@@ -45,35 +45,44 @@ function LoginPage() {
 	});
 
 	const field =
-		"mt-1.5 block h-[46px] w-full rounded-xl bg-paper-2 px-3.5 text-[15px] outline-none transition focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]";
+		"mt-1.5 block h-11 w-full rounded-lg border border-slate-300 bg-white pr-3.5 pl-10 text-sm text-foreground outline-none transition placeholder:text-slate-400 focus:border-brand focus:shadow-[inset_0_0_0_1px_var(--focus)]";
 
 	return (
-		<div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-paper px-4 py-10">
+		<div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-slate-950 px-4 py-8">
 			<div
 				aria-hidden="true"
-				className="absolute inset-0 [mask-image:radial-gradient(ellipse_60%_55%_at_50%_45%,#000_20%,transparent_75%)]"
+				className="absolute inset-0 opacity-35"
 				style={{
 					backgroundImage:
-						"linear-gradient(rgba(31,30,29,0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(31,30,29,0.045) 1px, transparent 1px)",
-					backgroundSize: "44px 44px",
+						"linear-gradient(rgba(148,163,184,0.16) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,0.16) 1px, transparent 1px)",
+					backgroundSize: "36px 36px",
 				}}
 			/>
 			<div
+				aria-hidden="true"
+				className="pointer-events-none absolute -top-32 left-1/2 h-80 w-[560px] -translate-x-1/2 rounded-full bg-indigo-500/20 blur-3xl"
+			/>
+
+			<div
 				key={shake}
 				className={cn(
-					"lg-rise relative w-full max-w-[400px] rounded-3xl bg-white px-9 pt-10 pb-8 shadow-[var(--shadow-soft)]",
+					"lg-rise relative w-full max-w-[408px] rounded-2xl border border-slate-200/90 bg-white px-6 py-8 shadow-2xl sm:px-8 sm:py-9",
 					shake > 0 && "lg-shake",
 				)}
 			>
-				<LogoMark size={40} />
-				<h1 className="mt-5 font-display text-[26px] font-semibold">登录 Litegrid</h1>
-				<p className="mt-1.5 text-muted">项目管理、甘特图看板与整改填报</p>
+				<Logo size={32} />
+				<h1 className="mt-5 font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+					登录工作台
+				</h1>
+				<p className="mt-1 text-xs leading-relaxed text-muted">
+					项目任务排期、甘特图协同与验收整改闭环平台
+				</p>
 
 				<div className="lg-collapse" data-open={Boolean(error)}>
 					<div>
 						<p
 							role="alert"
-							className="mt-3.5 rounded-[10px] bg-st-rej-soft px-3 py-2.5 text-[13.5px] text-[#8a2219]"
+							className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
 						>
 							{error}
 						</p>
@@ -90,15 +99,19 @@ function LoginPage() {
 				>
 					<form.Field name="username">
 						{(f) => (
-							<label className="block text-[13px] font-medium text-ink-2">
+							<label className="block text-xs font-semibold text-ink-2">
 								用户名
-								<input
-									value={f.state.value}
-									onChange={(e) => f.handleChange(e.target.value)}
-									onBlur={f.handleBlur}
-									autoComplete="username"
-									className={field}
-								/>
+								<span className="relative block">
+									<User className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+									<input
+										value={f.state.value}
+										onChange={(e) => f.handleChange(e.target.value)}
+										onBlur={f.handleBlur}
+										autoComplete="username"
+										placeholder="输入账号名"
+										className={field}
+									/>
+								</span>
 								{firstError(f.state.meta.errors) && (
 									<span className="mt-1 block text-xs text-st-rej-fg">
 										{firstError(f.state.meta.errors)}
@@ -109,27 +122,29 @@ function LoginPage() {
 					</form.Field>
 					<form.Field name="password">
 						{(f) => (
-							<label className="block text-[13px] font-medium text-ink-2">
+							<label className="block text-xs font-semibold text-ink-2">
 								密码
 								<span className="relative block">
+									<Lock className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
 									<input
 										type={showPw ? "text" : "password"}
 										value={f.state.value}
 										onChange={(e) => f.handleChange(e.target.value)}
 										onBlur={f.handleBlur}
 										autoComplete="current-password"
+										placeholder="输入密码"
 										className={cn(field, "pr-11")}
 									/>
 									<button
 										type="button"
 										onClick={() => setShowPw((v) => !v)}
 										aria-label={showPw ? "隐藏密码" : "显示密码"}
-										className="absolute top-[13px] right-1.5 flex size-8 items-center justify-center rounded-lg text-muted hover:bg-mist"
+										className="absolute top-1/2 right-1.5 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-600"
 									>
 										{showPw ? (
-											<EyeOff className="size-[18px]" />
+											<EyeOff className="size-4" />
 										) : (
-											<Eye className="size-[18px]" />
+											<Eye className="size-4" />
 										)}
 									</button>
 								</span>
@@ -144,12 +159,12 @@ function LoginPage() {
 					<button
 						type="submit"
 						disabled={login.isPending}
-						className="flex h-12 w-full items-center justify-center gap-2 rounded-[13px] bg-brand text-[15px] font-semibold text-white transition hover:bg-brand-deep active:scale-[0.98] disabled:opacity-70"
+						className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand text-sm font-semibold text-white shadow-xs transition hover:bg-brand-deep active:scale-[0.99] disabled:opacity-65"
 					>
 						{login.isPending && (
-							<span className="size-[17px] animate-spin rounded-full border-[2.5px] border-white/35 border-t-white" />
+							<span className="size-4 animate-spin rounded-full border-2 border-white/35 border-t-white" />
 						)}
-						{login.isPending ? "正在登录" : "登录"}
+						{login.isPending ? "正在登录…" : "登录"}
 					</button>
 				</form>
 			</div>

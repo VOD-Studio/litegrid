@@ -34,8 +34,8 @@ export const Route = createFileRoute("/admin")({
 });
 
 /**
- * 管理后台主壳：页面底色上的无边框侧栏 + 白色纸面工作区（仅 shadow-soft 分层）。
- * 新建 / 继续设置表单是专注任务，全屏展示、不带侧栏。
+ * 管理后台主壳（现代极简工程风 · 深石板灰固定侧栏 + 平铺高密度工作区）。
+ * 新建 / 继续设置整改表单保持专注模式全屏展示。
  */
 function AdminLayout() {
 	const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -43,7 +43,6 @@ function AdminLayout() {
 	const { data: admin } = useMe();
 	const { data: allForms = [] } = useAdminForms("", "");
 	const logout = useLogout();
-	// 页面级加载：首屏数据（还没有缓存的查询）或路由切换未就绪时，工作区顶部出现进度条
 	const firstLoads = useIsFetching({ predicate: (q) => q.state.data === undefined });
 	const routePending = useRouterState({ select: (s) => s.status === "pending" });
 	const busy = firstLoads > 0 || routePending;
@@ -61,19 +60,19 @@ function AdminLayout() {
 	return (
 		<CommandPaletteProvider forms={allForms} isSuperAdmin={admin.role === "super_admin"}>
 			{focusMode ? (
-				<div className="relative flex h-dvh min-w-0 flex-col bg-paper">
+				<div className="relative flex h-dvh min-w-0 flex-col bg-background">
 					<TopProgress active={busy} />
 					<Outlet />
 				</div>
 			) : (
-				<div className="flex h-dvh min-w-0 flex-col bg-paper md:flex-row">
+				<div className="flex h-dvh min-w-0 flex-col bg-background md:flex-row">
 					<AdminSidebar
 						admin={admin}
 						pathname={pathname}
 						forms={allForms}
 						onLogout={() => void handleLogout()}
 					/>
-					<div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-white md:my-2.5 md:mr-2.5 md:overflow-hidden md:rounded-[18px] md:shadow-[var(--shadow-soft)]">
+					<div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
 						<TopProgress active={busy} />
 						<AdminHeaderActionSlotProvider slot={null}>
 							<main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

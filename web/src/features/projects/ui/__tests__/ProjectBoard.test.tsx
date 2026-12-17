@@ -145,17 +145,60 @@ describe("TaskProgressDrawer", () => {
 				onClose={vi.fn()}
 				viewerRole="admin"
 				uploadUrl="/api/v1/admin/forms/p-1/media"
-				logs={[]}
+				logs={[
+					...sampleLogs,
+					{
+						id: "log-reassign",
+						form_id: "p-1",
+						issue_id: "t-1",
+						assignee_id: "a-2",
+						actor_name: "超级管理员",
+						prev_progress_pct: 40,
+						progress_pct: 40,
+						note: "【任务转派】由「林晨」转派给「苏晴」",
+						photos: [],
+						created_at: "2026-12-13T10:00:00Z",
+					},
+				]}
 				onEdit={onEdit}
+				onReassign={vi.fn()}
+				onSubmitProgress={vi.fn().mockResolvedValue(undefined)}
 			/>,
 		);
 		expect(screen.getByText("截止提醒规则")).toBeTruthy();
 		expect(screen.getByText(/前 7 天黄 \/ 前 3 天红/)).toBeTruthy();
+		expect(screen.getByText("任务转派")).toBeTruthy();
+		expect(screen.getByText("填报 / 更新任务进度")).toBeTruthy();
+		expect(screen.getByRole("button", { name: /转派/ })).toBeTruthy();
+	});
+
+	it("allows admin to submit task progress directly", async () => {
+		const onSubmitProgress = vi.fn().mockResolvedValue(undefined);
+		render(
+			<TaskProgressDrawer
+				task={makeTask({ progress_pct: 30 })}
+				open
+				onClose={vi.fn()}
+				viewerRole="admin"
+				uploadUrl="/api/v1/admin/forms/p-1/media"
+				logs={[]}
+				onSubmitProgress={onSubmitProgress}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "75%" }));
+		const noteBox = screen.getByPlaceholderText(/填写本次完成的工作内容/);
+		fireEvent.change(noteBox, { target: { value: "管理员现场核验完成 75%" } });
+		fireEvent.click(screen.getByRole("button", { name: /提交工作进度（更新至 75%）/ }));
+
+		await waitFor(() => {
+			expect(onSubmitProgress).toHaveBeenCalledWith(75, "管理员现场核验完成 75%", []);
+		});
 	});
 });
 
 describe("MultiTaskComposerSheet", () => {
-	it("supports adding multiple tasks via paste/Enter and submits structured payloads", async () => {
+	it("supports batch-assigning multiple tasks to a single selected user", async () => {
 		const onSubmit = vi.fn().mockResolvedValue(undefined);
 		render(
 			<MultiTaskComposerSheet
@@ -168,6 +211,10 @@ describe("MultiTaskComposerSheet", () => {
 				onSubmit={onSubmit}
 			/>,
 		);
+
+		// 默认处于「批量指派给指定用户」模式，切换目标成员为苏晴（a-2）
+		const targetSelect = screen.getByLabelText("目标负责人") as HTMLSelectElement;
+		fireEvent.change(targetSelect, { target: { value: "a-2" } });
 
 		const quickInput = screen.getByPlaceholderText(/输入任务标题按回车连加/);
 
@@ -184,7 +231,7 @@ describe("MultiTaskComposerSheet", () => {
 			expect(screen.getByDisplayValue("上线前压测")).toBeTruthy();
 		});
 
-		fireEvent.click(screen.getByRole("button", { name: /一键创建 3 条任务/ }));
+		fireEvent.click(screen.getByRole("button", { name: /一键指派 3 条任务/ }));
 
 		await waitFor(() => {
 			expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -192,7 +239,9 @@ describe("MultiTaskComposerSheet", () => {
 		const items = onSubmit.mock.calls[0][0];
 		expect(items).toHaveLength(3);
 		expect(items[0].title).toBe("接口联调");
-		expect(items[0].assignee_id).toBe("a-1");
+		expect(items[0].assignee_id).toBe("a-2");
+		expect(items[1].assignee_id).toBe("a-2");
+		expect(items[2].assignee_id).toBe("a-2");
 		expect(items[0].start_at).toBeTruthy();
 		expect(items[0].due_at).toBeTruthy();
 	});

@@ -1,664 +1,486 @@
-import type { FormStatus, FormSummaryDTO } from "@entities/form/model/types";
-import { IssueStatusIcon } from "@entities/form/ui/StatusBadge";
-import {
-	useAdminAssignees,
-	useAdminForms,
-	useCreateGlobalExport,
-	useDeleteForm,
-	useGlobalExports,
-	useUpdateFormById,
-} from "@features/admin-forms/api/forms-api";
-import { DuplicateFormDialog } from "@features/admin-forms/ui/DuplicateFormDialog";
-import { FormModal } from "@features/admin-forms/ui/FormModal";
-import { ShareLinkDialog } from "@features/admin-forms/ui/ShareLinkDialog";
+import type { FormSummaryDTO } from "@entities/form/model/types";
+import { extractISODate } from "@entities/project/model/deadline";
+import { useAdminForms, useUpdateFormById } from "@features/admin-forms/api/forms-api";
+import { useMe } from "@features/auth/api/auth-api";
+import { useAdminProjects, useCreateProject } from "@features/projects/api/projects-api";
+import { ProjectFormModal } from "@features/projects/ui/ProjectModals";
 import { cn } from "@shared/lib/cn";
-import { formatRelativeTime } from "@shared/lib/date";
-import { LoadingRegion, SkeletonRows } from "@shared/ui/Loading";
-import { ProgressRing } from "@shared/ui/ProgressRing";
 import { ScrollArea } from "@shared/ui/ScrollArea";
-import { Segmented } from "@shared/ui/Segmented";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
-	BarChart3,
-	Check,
+	AlertTriangle,
+	ArrowRight,
 	ChevronDown,
-	Copy,
-	Download,
-	ExternalLink,
+	ClipboardCheck,
+	FolderKanban,
+	FolderPlus,
 	Link2,
-	MoreHorizontal,
-	PauseCircle,
-	Pencil,
-	PlayCircle,
 	Plus,
 	Search,
-	Trash2,
-	X,
+	Users,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-	Button as AriaButton,
-	Menu,
-	MenuItem,
-	MenuTrigger,
-	Popover,
-	Separator,
-} from "react-aria-components";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
-interface FormsListSearch {
-	status?: FormStatus;
-}
-
 export const Route = createFileRoute("/admin/")({
-	validateSearch: (search: Record<string, unknown>): FormsListSearch => {
-		const raw = search.status;
-		if (raw === "open" || raw === "draft" || raw === "closed") {
-			return { status: raw };
-		}
-		return {};
-	},
-	component: AdminFormsListPage,
+	component: AdminProjectHubPage,
 });
 
-type TabKey = "all" | FormStatus;
-
-const GROUPS: Array<{ status: FormStatus; label: string }> = [
-	{ status: "open", label: "正在收集" },
-	{ status: "draft", label: "草稿" },
-	{ status: "closed", label: "已关闭" },
-];
-
-/** 删除延迟提交时长：期间可撤销，到点才真正调用删除接口 */
-const UNDO_MS = 5000;
-
 /**
- * 表单列表：按状态分组的轻量行列表，支持搜索、分组折叠、多选批量导出 / 关闭收集，
- * 行内菜单完成分享、编辑、复制、启停与删除（删除可在 5 秒内撤销）。
+ * 管理员首页（项目总览）：
+ * - 以项目为核心单元，集中呈现每个项目的任务推进进度、验收整改表单数、成员规模与告警状态；
+ * - 底部提供「未归属项目的历史整改表单」折叠区，支持一键归属到指定项目，确保历史数据平滑兼容。
  */
-function AdminFormsListPage() {
-	const { status } = Route.useSearch();
+function AdminProjectHubPage() {
 	const navigate = useNavigate();
-	const tab: TabKey = status ?? "all";
+	const { data: me } = useMe();
+	const { data: projects = [], isLoading: projectsLoading } = useAdminProjects("");
+	const { data: allForms = [] } = useAdminForms("", "");
+	const createProject = useCreateProject();
+	const updateFormById = useUpdateFormById();
+
 	const [search, setSearch] = useState("");
-	const [selected, setSelected] = useState<string[]>([]);
-	const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-	const [hidden, setHidden] = useState<Record<string, boolean>>({});
+	const [createOpen, setCreateOpen] = useState(false);
+	const [legacyOpen, setLegacyOpen] = useState(false);
+	const [attachTargets, setAttachTargets] = useState<Record<string, string>>({});
 
-	const [shareTarget, setShareTarget] = useState<FormSummaryDTO | null>(null);
-	const [editingTarget, setEditingTarget] = useState<FormSummaryDTO | null>(null);
-	const [duplicateTarget, setDuplicateTarget] = useState<FormSummaryDTO | null>(null);
+	const isSuper = me?.role === "super_admin";
 
-	const { data: allForms = [], isLoading } = useAdminForms("", "");
-	const { data: shareAssignees = [] } = useAdminAssignees(shareTarget?.id ?? "");
-	const updateForm = useUpdateFormById();
-	const deleteForm = useDeleteForm();
-	const createGlobalExport = useCreateGlobalExport();
-	const { data: globalJobs = [] } = useGlobalExports();
-	const autoDownloadJobId = useRef<string | null>(null);
-	const [exporting, setExporting] = useState(false);
+	// 历史未归属任何项目的整改表单（parent_project_id 为空）
+	const orphanRectForms = useMemo(
+		() => allForms.filter((f) => f.kind !== "project" && !f.parent_project_id),
+		[allForms],
+	);
 
-	useEffect(() => {
-		if (!autoDownloadJobId.current) return;
-		const matched = globalJobs.find((j) => j.id === autoDownloadJobId.current);
-		if (!matched) return;
-		if (matched.status === "completed" && matched.download_url) {
-			autoDownloadJobId.current = null;
-			setExporting(false);
-			setSelected([]);
-			toast.success("导出包已生成，开始下载");
-			const a = document.createElement("a");
-			a.href = matched.download_url;
-			a.download = "";
-			document.body.appendChild(a);
-			a.click();
-			a.remove();
-		} else if (matched.status === "failed") {
-			autoDownloadJobId.current = null;
-			setExporting(false);
-			toast.error(matched.error_message || "批量导出失败");
+	// 按项目聚合关联整改表单统计
+	const rectByProject = useMemo(() => {
+		const map = new Map<string, FormSummaryDTO[]>();
+		for (const f of allForms) {
+			if (f.kind !== "project" && f.parent_project_id) {
+				const arr = map.get(f.parent_project_id) ?? [];
+				arr.push(f);
+				map.set(f.parent_project_id, arr);
+			}
 		}
-	}, [globalJobs]);
+		return map;
+	}, [allForms]);
 
-	const forms = useMemo(
-		() => allForms.filter((f) => f.kind !== "project" && !hidden[f.id]),
-		[allForms, hidden],
-	);
-	const counts = useMemo(
-		() => ({
-			all: forms.length,
-			open: forms.filter((f) => f.status === "open").length,
-			draft: forms.filter((f) => f.status === "draft").length,
-			closed: forms.filter((f) => f.status === "closed").length,
-		}),
-		[forms],
-	);
-	const visible = useMemo(() => {
-		const q = search.trim().toLowerCase();
-		return forms.filter(
-			(f) =>
-				(tab === "all" || f.status === tab) &&
-				(!q ||
-					f.title.toLowerCase().includes(q) ||
-					f.description.toLowerCase().includes(q)),
+	const filteredProjects = useMemo(() => {
+		const kw = search.trim().toLowerCase();
+		if (!kw) return projects;
+		return projects.filter(
+			(p) => p.title.toLowerCase().includes(kw) || p.description.toLowerCase().includes(kw),
 		);
-	}, [forms, tab, search]);
+	}, [projects, search]);
 
-	const reviewCount = useMemo(
-		() => forms.filter((f) => f.status === "open").reduce((n, f) => n + f.review_count, 0),
-		[forms],
-	);
-
-	const openForm = (f: FormSummaryDTO) => {
-		if (f.status === "draft") {
-			void navigate({ to: "/admin/forms/$formId/setup", params: { formId: f.id } });
-		} else {
-			void navigate({ to: "/admin/forms/$formId", params: { formId: f.id } });
+	const summary = useMemo(() => {
+		let totalAvg = 0;
+		let totalRisk = 0;
+		let totalRectForms = 0;
+		let totalPendingReview = 0;
+		for (const p of projects) {
+			totalAvg += p.average_progress ?? 0;
+			totalRisk += (p.overdue_count ?? 0) + (p.red_alert_count ?? 0);
+			const rects = rectByProject.get(p.id) ?? [];
+			totalRectForms += p.rectification_form_count ?? rects.length;
+			totalPendingReview +=
+				(p.review_count ?? 0) + rects.reduce((acc, rf) => acc + rf.review_count, 0);
 		}
-	};
+		return {
+			count: projects.length,
+			avgProgress: projects.length ? Math.round(totalAvg / projects.length) : 0,
+			totalRisk,
+			totalRectForms,
+			totalPendingReview,
+		};
+	}, [projects, rectByProject]);
 
-	const toggleStatus = async (f: FormSummaryDTO) => {
-		const next: FormStatus = f.status === "open" ? "closed" : "open";
-		try {
-			await updateForm.mutateAsync({ formId: f.id, status: next });
-			toast.success(
-				next === "open" ? `「${f.title}」已开始收集` : `「${f.title}」已关闭收集`,
-			);
-		} catch (err) {
-			toast.error(err instanceof Error ? err.message : "切换状态失败");
-		}
-	};
-
-	const copyShareLink = async (f: FormSummaryDTO) => {
-		try {
-			await navigator.clipboard.writeText(`${window.location.origin}/f/${f.share_token}`);
-			toast.success(`已复制「${f.title}」的分享链接`);
-		} catch {
-			toast.error("复制失败，请在分享窗口中手动复制");
-		}
-	};
-
-	const deleteWithUndo = (f: FormSummaryDTO) => {
-		setHidden((h) => ({ ...h, [f.id]: true }));
-		setSelected((s) => s.filter((id) => id !== f.id));
-		let undone = false;
-		const timer = setTimeout(() => {
-			if (undone) return;
-			deleteForm.mutate(f.id, {
-				onError: (err) => {
-					setHidden((h) => ({ ...h, [f.id]: false }));
-					toast.error(err instanceof Error ? err.message : "删除表单失败");
-				},
-			});
-		}, UNDO_MS);
-		toast(`已删除「${f.title}」`, {
-			duration: UNDO_MS,
-			action: {
-				label: "撤销",
-				onClick: () => {
-					undone = true;
-					clearTimeout(timer);
-					setHidden((h) => ({ ...h, [f.id]: false }));
-				},
-			},
-		});
-	};
-
-	const exportSelected = async () => {
-		if (!selected.length || exporting) return;
-		try {
-			const job = await createGlobalExport.mutateAsync({ form_ids: selected });
-			autoDownloadJobId.current = job.id;
-			setExporting(true);
-		} catch (err) {
-			toast.error(err instanceof Error ? err.message : "创建导出任务失败");
-		}
-	};
-
-	const closeSelected = async () => {
-		const targets = forms.filter((f) => selected.includes(f.id) && f.status === "open");
-		if (!targets.length) {
-			toast("所选表单都没有在收集");
+	const handleAttachLegacy = async (formItem: FormSummaryDTO) => {
+		const targetPid = attachTargets[formItem.id] || projects[0]?.id;
+		if (!targetPid) {
+			toast.error("请先创建至少一个项目");
 			return;
 		}
 		try {
-			await Promise.all(
-				targets.map((f) => updateForm.mutateAsync({ formId: f.id, status: "closed" })),
-			);
-			setSelected([]);
-			toast.success(`已关闭 ${targets.length} 个表单的收集`);
+			await updateFormById.mutateAsync({
+				formId: formItem.id,
+				parent_project_id: targetPid,
+			});
+			const targetProj = projects.find((p) => p.id === targetPid);
+			toast.success(`已将「${formItem.title}」归属至项目「${targetProj?.title ?? ""}」`);
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : "关闭收集失败");
+			toast.error(err instanceof Error ? err.message : "归属失败");
 		}
 	};
 
-	const toggleSelect = (id: string) =>
-		setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-
-	const groups = GROUPS.filter((g) => tab === "all" || tab === g.status)
-		.map((g) => ({ ...g, rows: visible.filter((f) => f.status === g.status) }))
-		.filter((g) => g.rows.length > 0);
-
-	let rowIndex = 0;
-
 	return (
-		<div className="flex min-h-0 flex-1 flex-col">
-			<header className="shrink-0 px-5 pt-7 pb-4 md:px-10">
-				<div className="flex flex-wrap items-end justify-between gap-4">
-					<div>
-						<h1 className="font-display text-[30px] leading-tight font-semibold">
-							整改表单
-						</h1>
-						<p className="mt-2 text-muted">
-							<span className="num font-semibold text-foreground">{counts.open}</span>{" "}
-							个表单正在收集
-							{reviewCount > 0 && (
-								<>
-									，
-									<Link
-										to="/admin/review"
-										className="font-medium text-brand hover:text-brand-deep"
-									>
-										<span className="num">{reviewCount}</span> 条整改待复核 →
-									</Link>
-								</>
-							)}
+		<div className="flex min-h-0 flex-1 flex-col bg-background">
+			{/* 顶部标题栏 */}
+			<header className="shrink-0 border-b border-border bg-white px-4 py-4 md:px-8 md:py-5">
+				<div className="flex flex-wrap items-center justify-between gap-3">
+					<div className="min-w-0">
+						<div className="flex flex-wrap items-center gap-2">
+							<h1 className="font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+								项目总览
+							</h1>
+							<span className="rounded-md border border-border bg-paper px-2 py-0.5 text-[11px] font-medium text-muted">
+								{isSuper ? "全系统视图" : "我的管理范围"}
+							</span>
+						</div>
+						<p className="mt-1 text-xs text-muted">
+							以项目为单元统一推进工作任务排期与项目验收整改闭环。
 						</p>
 					</div>
-					<div className="flex items-center gap-2">
-						<label className="flex h-9 w-[220px] items-center gap-2 rounded-[10px] bg-paper-2 px-3 text-muted transition-colors focus-within:bg-white focus-within:shadow-[inset_0_0_0_1.5px_var(--focus)] hover:bg-mist">
-							<Search className="size-4 shrink-0" />
-							<input
-								value={search}
-								onChange={(e) => setSearch(e.target.value)}
-								placeholder="搜索表单"
-								aria-label="搜索表单"
-								className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted"
-							/>
-							{search && (
-								<button
-									type="button"
-									onClick={() => setSearch("")}
-									aria-label="清除搜索"
-								>
-									<X className="size-3.5" />
-								</button>
-							)}
-						</label>
-						<Link
-							to="/admin/reports"
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-paper-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-mist hover:text-foreground"
-						>
-							<BarChart3 className="size-4" />
-							每日进度
-						</Link>
-						<Link
-							to="/admin/forms/new"
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand px-4 font-medium text-white transition-colors hover:bg-brand-deep active:scale-[0.97]"
-						>
-							<Plus className="size-4" />
-							新建表单
-						</Link>
-					</div>
+
+					<button
+						type="button"
+						onClick={() => setCreateOpen(true)}
+						className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-4 text-xs font-semibold whitespace-nowrap text-white shadow-xs transition hover:bg-brand-deep"
+					>
+						<Plus className="size-4" />
+						新建项目
+					</button>
 				</div>
-				<div className="mt-5">
-					<Segmented
-						ariaLabel="按状态筛选"
-						value={tab}
-						onChange={(k) => {
-							setSelected([]);
-							void navigate({
-								to: "/admin",
-								search: k === "all" ? {} : { status: k },
-							});
-						}}
-						options={[
-							{ value: "all", label: "全部", count: counts.all },
-							{ value: "open", label: "收集中", count: counts.open },
-							{ value: "draft", label: "草稿", count: counts.draft },
-							{ value: "closed", label: "已关闭", count: counts.closed },
-						]}
-					/>
+
+				{/* 核心汇总指标 */}
+				<div className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+					<div className="rounded-xl border border-border bg-paper px-3.5 py-3">
+						<div className="text-[11px] font-medium text-muted">管理项目数</div>
+						<div className="num mt-1 text-2xl font-bold text-foreground">
+							{summary.count}
+						</div>
+					</div>
+					<div className="rounded-xl border border-border bg-paper px-3.5 py-3">
+						<div className="text-[11px] font-medium text-muted">项目平均进度</div>
+						<div className="num mt-1 text-2xl font-bold text-brand">
+							{summary.avgProgress}%
+						</div>
+					</div>
+					<div className="rounded-xl border border-border bg-paper px-3.5 py-3">
+						<div className="text-[11px] font-medium text-muted">
+							超期 / 红色预警任务
+						</div>
+						<div
+							className={cn(
+								"num mt-1 text-2xl font-bold",
+								summary.totalRisk > 0 ? "text-st-rej" : "text-foreground",
+							)}
+						>
+							{summary.totalRisk}
+						</div>
+					</div>
+					<div className="rounded-xl border border-border bg-paper px-3.5 py-3">
+						<div className="text-[11px] font-medium text-muted">关联验收整改表单</div>
+						<div className="mt-1 flex items-baseline gap-2">
+							<span className="num text-2xl font-bold text-foreground">
+								{summary.totalRectForms}
+							</span>
+							{summary.totalPendingReview > 0 && (
+								<Link
+									to="/admin/projects/risk"
+									className="text-[11px] font-semibold text-brand hover:underline"
+								>
+									{summary.totalPendingReview} 待复核
+								</Link>
+							)}
+						</div>
+					</div>
 				</div>
 			</header>
 
+			{/* 主体滚动区 */}
 			<ScrollArea
 				className="flex-1"
-				viewportClassName="px-3 pt-0 pb-28 md:px-7"
-				aria-label="整改表单列表"
+				viewportClassName="px-4 py-4 md:px-8 md:py-5 space-y-5"
+				aria-label="项目列表内容"
 			>
-				{isLoading && (
-					<LoadingRegion label="正在加载表单" className="pt-2">
-						<SkeletonRows count={6} avatar rowClassName="h-14" />
-					</LoadingRegion>
-				)}
+				{/* 搜索过滤条 */}
+				<div className="flex flex-wrap items-center justify-between gap-3">
+					<label className="relative block w-full sm:w-72">
+						<Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
+						<input
+							type="text"
+							value={search}
+							onChange={(e) => setSearch(e.target.value)}
+							placeholder="搜索项目名称或说明…"
+							className="h-9 w-full rounded-lg border border-slate-300 bg-white pr-3 pl-9 text-xs outline-none focus:border-brand"
+						/>
+					</label>
+					<span className="num text-xs text-muted">
+						显示 {filteredProjects.length} / {projects.length} 个项目
+					</span>
+				</div>
 
-				{!isLoading && forms.length === 0 && (
-					<div className="flex flex-col items-center px-6 py-20 text-center">
-						<p className="font-display text-xl">还没有整改表单</p>
-						<p className="mt-2 max-w-sm text-muted">
-							新建一张表单，粘贴责任人名单、列出问题，发布后把链接发给大家即可。
+				{/* 项目卡片网格 */}
+				{projectsLoading ? (
+					<div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+						{[1, 2, 3].map((n) => (
+							<div
+								key={n}
+								className="h-44 rounded-xl border border-border bg-white p-4"
+							>
+								<div className="lg-skeleton h-5 w-2/3" />
+								<div className="lg-skeleton mt-3 h-3 w-full" />
+								<div className="lg-skeleton mt-6 h-2.5 w-full" />
+							</div>
+						))}
+					</div>
+				) : filteredProjects.length === 0 ? (
+					<div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
+						<div className="flex size-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
+							<FolderPlus className="size-5" />
+						</div>
+						<h2 className="mt-3 text-sm font-bold text-foreground">
+							{projects.length === 0 ? "还没有管理中的项目" : "未找到匹配的项目"}
+						</h2>
+						<p className="mt-1 max-w-md text-xs text-muted">
+							{projects.length === 0
+								? "创建一个项目后，即可在项目内分解工作任务、排期甘特图并发布项目验收整改表单。"
+								: "尝试更换关键词搜索，或清空筛选条件查看全部项目。"}
 						</p>
-						<Link
-							to="/admin/forms/new"
-							className="mt-6 inline-flex h-10 items-center gap-2 rounded-[10px] bg-brand px-5 font-medium text-white hover:bg-brand-deep"
-						>
-							<Plus className="size-4" />
-							新建第一张表单
-						</Link>
-					</div>
-				)}
-
-				{!isLoading && forms.length > 0 && visible.length === 0 && (
-					<div className="py-16 text-center text-muted">
-						没有找到匹配的表单
-						<button
-							type="button"
-							onClick={() => {
-								setSearch("");
-								void navigate({ to: "/admin", search: {} });
-							}}
-							className="ml-2 font-medium text-brand"
-						>
-							清除筛选
-						</button>
-					</div>
-				)}
-
-				{groups.map((g) => {
-					const isClosed = !!collapsed[g.status];
-					return (
-						<section key={g.status}>
+						{projects.length === 0 && (
 							<button
 								type="button"
-								onClick={() =>
-									setCollapsed((c) => ({ ...c, [g.status]: !isClosed }))
-								}
-								aria-expanded={!isClosed}
-								className="mt-2 flex h-10 items-center gap-2 rounded-lg px-3 text-[13px] font-medium text-muted transition-colors hover:text-foreground"
+								onClick={() => setCreateOpen(true)}
+								className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-4 text-xs font-semibold text-white hover:bg-brand-deep"
 							>
-								<ChevronDown
-									className={cn(
-										"size-3.5 transition-transform duration-300",
-										isClosed && "-rotate-90",
-									)}
-								/>
-								{g.label}
-								<span className="num">{g.rows.length}</span>
+								<Plus className="size-4" />
+								新建第一个项目
 							</button>
-							<div className="lg-collapse" data-open={!isClosed}>
-								<div>
-									{g.rows.map((f) => (
-										<FormRow
-											key={f.id}
-											form={f}
-											index={rowIndex++}
-											checked={selected.includes(f.id)}
-											anySelected={selected.length > 0}
-											onToggleSelect={() => toggleSelect(f.id)}
-											onOpen={() => openForm(f)}
-											onAction={(key) => {
-												if (key === "open") openForm(f);
-												else if (key === "share") setShareTarget(f);
-												else if (key === "copy") void copyShareLink(f);
-												else if (key === "edit") setEditingTarget(f);
-												else if (key === "duplicate") setDuplicateTarget(f);
-												else if (key === "toggle") void toggleStatus(f);
-												else if (key === "delete") deleteWithUndo(f);
-											}}
-										/>
-									))}
+						)}
+					</div>
+				) : (
+					<div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+						{filteredProjects.map((p) => {
+							const avg = p.average_progress ?? 0;
+							const rects = rectByProject.get(p.id) ?? [];
+							const rectCount = p.rectification_form_count ?? rects.length;
+							const riskCount = (p.overdue_count ?? 0) + (p.red_alert_count ?? 0);
+							const yellowCount = p.yellow_alert_count ?? 0;
+							const rectReview = rects.reduce((n, r) => n + r.review_count, 0);
+
+							return (
+								<div
+									key={p.id}
+									className="group flex flex-col justify-between rounded-xl border border-border bg-white p-4 shadow-[var(--shadow-soft)] transition hover:border-indigo-300"
+								>
+									<div>
+										<div className="flex items-start justify-between gap-2">
+											<Link
+												to="/admin/projects/$projectId"
+												params={{ projectId: p.id }}
+												className="min-w-0 flex-1"
+											>
+												<h2 className="truncate font-display text-[15px] font-bold text-foreground transition-colors group-hover:text-brand">
+													{p.title}
+												</h2>
+											</Link>
+											<span
+												className={cn(
+													"shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold",
+													p.status === "open"
+														? "border border-emerald-200 bg-st-ok-soft text-st-ok-fg"
+														: "border border-border bg-paper-2 text-muted",
+												)}
+											>
+												{p.status === "open"
+													? "推进中"
+													: p.status === "closed"
+														? "已归档"
+														: "草稿"}
+											</span>
+										</div>
+
+										<p className="mt-1.5 line-clamp-2 min-h-[32px] text-xs leading-relaxed text-muted">
+											{p.description || "暂无项目说明"}
+										</p>
+
+										{(p.start_date || p.end_date) && (
+											<div className="num mt-2 text-[11px] text-muted">
+												周期：{extractISODate(p.start_date) || "—"} 至{" "}
+												{extractISODate(p.end_date) || "—"}
+											</div>
+										)}
+
+										{/* 进度条 */}
+										<div className="mt-3.5 space-y-1.5">
+											<div className="flex items-center justify-between text-xs">
+												<span className="text-muted">工作任务进度</span>
+												<span className="num font-bold text-foreground">
+													{avg}%{" "}
+													<span className="font-normal text-muted">
+														({p.progress.rectified}/{p.progress.total})
+													</span>
+												</span>
+											</div>
+											<div className="h-2 w-full overflow-hidden rounded-full bg-paper-2">
+												<div
+													className={cn(
+														"h-full rounded-full transition-[width] duration-300",
+														avg >= 100 ? "bg-st-ok" : "bg-brand",
+													)}
+													style={{ width: `${avg}%` }}
+												/>
+											</div>
+										</div>
+									</div>
+
+									{/* 底部状态徽标与进入按钮 */}
+									<div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs">
+										<div className="flex flex-wrap items-center gap-2 text-muted">
+											<span className="inline-flex items-center gap-1">
+												<Users className="size-3.5" />
+												<span className="num">{p.assignee_count}</span>
+											</span>
+											<span className="inline-flex items-center gap-1">
+												<ClipboardCheck className="size-3.5" />
+												<span className="num">{rectCount}</span> 整改单
+											</span>
+											{riskCount > 0 && (
+												<span className="inline-flex items-center gap-0.5 rounded bg-st-rej-soft px-1.5 py-0.5 text-[11px] font-semibold text-st-rej-fg">
+													<AlertTriangle className="size-3" />
+													{riskCount}
+												</span>
+											)}
+											{riskCount === 0 && yellowCount > 0 && (
+												<span className="rounded bg-st-part-soft px-1.5 py-0.5 text-[11px] font-semibold text-st-part-fg">
+													预警 {yellowCount}
+												</span>
+											)}
+											{rectReview > 0 && (
+												<span className="rounded bg-brand-soft px-1.5 py-0.5 text-[11px] font-semibold text-brand-deep">
+													待复核 {rectReview}
+												</span>
+											)}
+										</div>
+
+										<Link
+											to="/admin/projects/$projectId"
+											params={{ projectId: p.id }}
+											className="inline-flex items-center gap-1 font-semibold whitespace-nowrap text-brand hover:text-brand-deep"
+										>
+											进入工作台
+											<ArrowRight className="size-3.5" />
+										</Link>
+									</div>
 								</div>
+							);
+						})}
+					</div>
+				)}
+
+				{/* 历史未归属项目的整改表单折叠兼容区 */}
+				{orphanRectForms.length > 0 && (
+					<section className="overflow-hidden rounded-xl border border-border bg-white">
+						<button
+							type="button"
+							onClick={() => setLegacyOpen((v) => !v)}
+							className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-paper"
+						>
+							<div className="flex min-w-0 items-center gap-2">
+								<FolderKanban className="size-4 shrink-0 text-amber-600" />
+								<span className="truncate text-xs font-bold text-foreground sm:text-sm">
+									未归属项目的历史整改表单（{orphanRectForms.length}）
+								</span>
+								<span className="hidden text-xs text-muted sm:inline">
+									· 可一键归属到指定项目统一管理
+								</span>
 							</div>
-						</section>
-					);
-				})}
+							<ChevronDown
+								className={cn(
+									"size-4 shrink-0 text-muted transition-transform",
+									legacyOpen && "rotate-180",
+								)}
+							/>
+						</button>
+
+						{legacyOpen && (
+							<div className="divide-y divide-border border-t border-border">
+								{orphanRectForms.map((rf) => (
+									<div
+										key={rf.id}
+										className="flex flex-col gap-2.5 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+									>
+										<div className="min-w-0">
+											<Link
+												to="/admin/forms/$formId"
+												params={{ formId: rf.id }}
+												className="font-semibold text-foreground hover:text-brand"
+											>
+												{rf.title}
+											</Link>
+											<div className="mt-0.5 text-[11px] text-muted">
+												进度 {rf.progress.completion_rate}%（
+												{rf.progress.rectified}/{rf.progress.total}）·
+												责任人 {rf.assignee_count} 位
+											</div>
+										</div>
+
+										<div className="flex flex-wrap items-center gap-2">
+											{projects.length > 0 && (
+												<>
+													<select
+														aria-label={`选择归属项目：${rf.title}`}
+														value={
+															attachTargets[rf.id] ??
+															projects[0]?.id ??
+															""
+														}
+														onChange={(e) =>
+															setAttachTargets((prev) => ({
+																...prev,
+																[rf.id]: e.target.value,
+															}))
+														}
+														className="h-8 max-w-[180px] rounded-lg border border-slate-300 bg-white px-2 text-xs outline-none focus:border-brand"
+													>
+														{projects.map((p) => (
+															<option key={p.id} value={p.id}>
+																{p.title}
+															</option>
+														))}
+													</select>
+													<button
+														type="button"
+														disabled={updateFormById.isPending}
+														onClick={() => void handleAttachLegacy(rf)}
+														className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-soft px-2.5 font-semibold whitespace-nowrap text-brand-deep hover:bg-indigo-100"
+													>
+														<Link2 className="size-3.5" />
+														归属到项目
+													</button>
+												</>
+											)}
+											<Link
+												to="/admin/forms/$formId"
+												params={{ formId: rf.id }}
+												className="inline-flex h-8 items-center rounded-lg border border-slate-300 bg-white px-2.5 font-medium whitespace-nowrap text-ink-2 hover:bg-paper-2"
+											>
+												打开表单
+											</Link>
+										</div>
+									</div>
+								))}
+							</div>
+						)}
+					</section>
+				)}
 			</ScrollArea>
 
-			{/* 批量操作条 */}
-			<div
-				role="region"
-				aria-label="批量操作"
-				className={cn(
-					"absolute bottom-7 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-[14px] bg-ink p-1.5 text-white shadow-[var(--shadow-soft)] transition-all duration-300",
-					selected.length
-						? "translate-y-0 opacity-100"
-						: "pointer-events-none translate-y-4 opacity-0",
-				)}
-			>
-				<span className="min-w-[84px] px-3 font-medium">
-					已选 <span className="num text-[15px]">{selected.length}</span> 个
-				</span>
-				<button
-					type="button"
-					onClick={() => void exportSelected()}
-					className="relative inline-flex h-[34px] w-[118px] items-center justify-center gap-2 overflow-hidden rounded-[9px] font-medium text-mist-2 transition-colors hover:bg-white/10 hover:text-white"
-				>
-					<Download className="size-4" />
-					{exporting ? "正在打包…" : "导出"}
-					{exporting && (
-						<span className="absolute bottom-0 left-0 h-0.5 w-full origin-left animate-pulse bg-brand" />
-					)}
-				</button>
-				<button
-					type="button"
-					onClick={() => void closeSelected()}
-					className="inline-flex h-[34px] items-center gap-2 rounded-[9px] px-3 font-medium text-mist-2 transition-colors hover:bg-white/10 hover:text-white"
-				>
-					<PauseCircle className="size-4" />
-					关闭收集
-				</button>
-				<button
-					type="button"
-					onClick={() => setSelected([])}
-					aria-label="取消选择"
-					className="inline-flex size-[34px] items-center justify-center rounded-[9px] text-mist-2 hover:bg-white/10 hover:text-white"
-				>
-					<X className="size-4" />
-				</button>
-			</div>
-
-			{shareTarget && (
-				<ShareLinkDialog
-					open={Boolean(shareTarget)}
-					onClose={() => setShareTarget(null)}
-					form={shareTarget}
-					assignees={shareAssignees}
-				/>
-			)}
-			{editingTarget && (
-				<FormModal
-					key={editingTarget.id}
-					open={Boolean(editingTarget)}
-					onClose={() => setEditingTarget(null)}
-					editing={editingTarget}
-				/>
-			)}
-			{duplicateTarget && (
-				<DuplicateFormDialog
-					key={duplicateTarget.id}
-					open={Boolean(duplicateTarget)}
-					onClose={() => setDuplicateTarget(null)}
-					sourceForm={duplicateTarget}
-					onDuplicated={(created) =>
-						void navigate({
-							to: "/admin/forms/$formId/setup",
-							params: { formId: created.id },
-						})
-					}
-				/>
-			)}
-		</div>
-	);
-}
-
-type RowAction = "open" | "share" | "copy" | "edit" | "duplicate" | "toggle" | "delete";
-
-function FormRow({
-	form: f,
-	index,
-	checked,
-	anySelected,
-	onToggleSelect,
-	onOpen,
-	onAction,
-}: {
-	form: FormSummaryDTO;
-	index: number;
-	checked: boolean;
-	anySelected: boolean;
-	onToggleSelect: () => void;
-	onOpen: () => void;
-	onAction: (key: RowAction) => void;
-}) {
-	const p = f.progress;
-	const ratio = p.total ? p.rectified / p.total : 0;
-	const sub =
-		f.status === "draft"
-			? p.total
-				? `${p.total} 个问题已配置，尚未发布`
-				: "还在配置中"
-			: `${f.assignee_count} 位责任人 · ${f.submitted_assignee_count} 人已提交`;
-	const counts: Array<{ status: "rectified" | "partial" | "rejected" | "pending"; n: number }> = [
-		{ status: "rectified", n: p.rectified },
-		{ status: "partial", n: p.partial },
-		{ status: "rejected", n: p.rejected },
-		{ status: "pending", n: p.pending },
-	];
-
-	return (
-		<div
-			className={cn(
-				"lg-rise group relative flex h-14 items-center rounded-xl pr-2.5 pl-1 transition-colors",
-				checked ? "bg-brand-soft" : "hover:bg-paper",
-			)}
-			style={{ "--i": Math.min(index, 10) } as React.CSSProperties}
-		>
-			<button
-				type="button"
-				onClick={onToggleSelect}
-				aria-label={`选择 ${f.title}`}
-				aria-pressed={checked}
-				className={cn(
-					"flex h-14 w-9 shrink-0 items-center justify-center transition-opacity",
-					checked || anySelected
-						? "opacity-100"
-						: "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
-				)}
-			>
-				<span
-					className={cn(
-						"flex size-[17px] items-center justify-center rounded-[5px] transition-colors",
-						checked
-							? "bg-brand text-white"
-							: "bg-white shadow-[inset_0_0_0_1.5px_#b8c0cc]",
-					)}
-				>
-					{checked && <Check className="lg-pop size-3" strokeWidth={3.5} />}
-				</span>
-			</button>
-
-			<button
-				type="button"
-				onClick={onOpen}
-				className="flex h-14 min-w-0 flex-1 items-center gap-3.5 text-left"
-			>
-				<ProgressRing
-					value={ratio}
-					size={30}
-					stroke={3.5}
-					dashedTrack={f.status === "draft"}
-					label={`完成 ${Math.round(ratio * 100)}%`}
-				/>
-				<span className="flex min-w-0 flex-col gap-0.5">
-					<span className="flex min-w-0 items-center gap-2">
-						<span className="truncate text-[14.5px] font-medium">{f.title}</span>
-						<span className="shrink-0 rounded-md bg-paper-2 px-1.5 py-0.5 text-xs text-muted group-hover:bg-white">
-							{f.collection_mode === "self_report" ? "自助上报" : "指派"}
-						</span>
-					</span>
-					<span className="truncate text-[12.5px] text-muted">{sub}</span>
-				</span>
-				<span className="flex-1" />
-				<span className="hidden w-[232px] shrink-0 justify-end gap-3.5 md:flex">
-					{p.total === 0 ? (
-						<span className="text-[13px] text-muted">还没有问题</span>
-					) : (
-						counts
-							.filter((c) => c.n > 0)
-							.map((c) => (
-								<span
-									key={c.status}
-									className="inline-flex items-center gap-1.5 text-[13px] text-ink-2"
-								>
-									<IssueStatusIcon status={c.status} />
-									<span className="num">{c.n}</span>
-								</span>
-							))
-					)}
-				</span>
-				<span className="hidden w-24 shrink-0 text-right text-[13px] text-muted md:block">
-					{f.status === "draft"
-						? formatRelativeTime(f.updated_at)
-						: formatRelativeTime(f.latest_submitted_at, "暂无提交")}
-				</span>
-			</button>
-
-			<MenuTrigger>
-				<AriaButton
-					aria-label={`${f.title} 的更多操作`}
-					className="ml-2.5 flex size-8 shrink-0 items-center justify-center rounded-[9px] text-muted opacity-0 transition hover:bg-mist hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-[pressed]:opacity-100"
-				>
-					<MoreHorizontal className="size-[18px]" />
-				</AriaButton>
-				<Popover placement="bottom end" offset={6} className="lg-popover w-[228px]">
-					<Menu
-						aria-label="表单操作"
-						className="outline-none"
-						onAction={(key) => onAction(key as RowAction)}
-					>
-						<MenuItem id="open" className="lg-menu-item">
-							<ExternalLink className="size-4" />
-							{f.status === "draft" ? "继续设置" : "打开工作台"}
-						</MenuItem>
-						{f.status !== "draft" && (
-							<MenuItem id="share" className="lg-menu-item">
-								<Link2 className="size-4" />
-								分享与口令
-							</MenuItem>
-						)}
-						{f.status === "open" && (
-							<MenuItem id="copy" className="lg-menu-item">
-								<Copy className="size-4" />
-								复制分享链接
-							</MenuItem>
-						)}
-						<MenuItem id="edit" className="lg-menu-item">
-							<Pencil className="size-4" />
-							编辑名称与须知
-						</MenuItem>
-						<MenuItem id="duplicate" className="lg-menu-item">
-							<Copy className="size-4" />
-							复制为新表单
-						</MenuItem>
-						{f.status !== "draft" && (
-							<MenuItem id="toggle" className="lg-menu-item">
-								{f.status === "open" ? (
-									<PauseCircle className="size-4" />
-								) : (
-									<PlayCircle className="size-4" />
-								)}
-								{f.status === "open" ? "关闭收集" : "重新开启收集"}
-							</MenuItem>
-						)}
-						<Separator className="lg-menu-sep" />
-						<MenuItem id="delete" className="lg-menu-item" data-danger="true">
-							<Trash2 className="size-4" />
-							删除
-						</MenuItem>
-					</Menu>
-				</Popover>
-			</MenuTrigger>
+			<ProjectFormModal
+				open={createOpen}
+				onClose={() => setCreateOpen(false)}
+				submitting={createProject.isPending}
+				onSubmit={async (payload) => {
+					const created = await createProject.mutateAsync(payload);
+					toast.success(`已创建项目「${created.title}」`);
+					setCreateOpen(false);
+					await navigate({
+						to: "/admin/projects/$projectId",
+						params: { projectId: created.id },
+					});
+				}}
+			/>
 		</div>
 	);
 }

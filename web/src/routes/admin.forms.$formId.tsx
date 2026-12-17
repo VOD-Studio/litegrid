@@ -24,6 +24,7 @@ import {
 	useDeleteForm,
 	useDeleteIssue,
 	useFormDailyProgress,
+	useSyncProjectMembers,
 	useUpdateForm,
 } from "@features/admin-forms/api/forms-api";
 import { AddIssueSheet } from "@features/admin-forms/ui/AddIssueSheet";
@@ -50,9 +51,10 @@ import {
 	ChevronDown,
 	ChevronRight,
 	ClipboardPaste,
-	Download,
+	FileOutput,
 	Link2,
 	Plus,
+	RefreshCw,
 	Search,
 	Trash2,
 	UserPlus,
@@ -119,6 +121,7 @@ function AdminFormWorkspacePage() {
 	const { data: assignees = [] } = useAdminAssignees(formId);
 	const { data: allIssues = [], isLoading: issuesLoading } = useAdminIssues(formId, {});
 	const updateForm = useUpdateForm(formId);
+	const syncProjectMembers = useSyncProjectMembers(formId);
 
 	const [shareOpen, setShareOpen] = useState(false);
 	const [exportOpen, setExportOpen] = useState(false);
@@ -163,27 +166,68 @@ function AdminFormWorkspacePage() {
 	).length;
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col">
-			<header className="shrink-0 px-5 pt-[22px] pb-4 md:px-9">
-				<div className="flex items-center gap-1.5 text-[13px] text-muted">
+		<div className="flex min-h-0 flex-1 flex-col bg-background">
+			<header className="shrink-0 border-b border-border bg-white px-4 pt-4 pb-3.5 md:px-8 md:pt-5">
+				<div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
 					<Link to="/admin" className="hover:text-foreground">
-						整改表单
+						项目总览
 					</Link>
-					<ChevronRight className="size-3.5" />
-					<span className="truncate">{form.title}</span>
+					{form.parent_project_id && (
+						<>
+							<ChevronRight className="size-3.5 shrink-0" />
+							<Link
+								to="/admin/projects/$projectId"
+								params={{ projectId: form.parent_project_id }}
+								className="max-w-[200px] truncate font-medium text-brand hover:underline"
+							>
+								{form.parent_project_title || "所属项目"}
+							</Link>
+						</>
+					)}
+					<ChevronRight className="size-3.5 shrink-0" />
+					<span className="truncate font-medium text-foreground">{form.title}</span>
 				</div>
 				<div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
-					<div className="flex min-w-0 items-center gap-3">
-						<h1 className="truncate font-display text-[26px] leading-tight font-semibold">
+					<div className="flex min-w-0 flex-wrap items-center gap-2.5">
+						<h1 className="truncate font-display text-xl leading-tight font-bold text-foreground sm:text-2xl">
 							{form.title}
 						</h1>
 						<StatusMenu form={form} onChange={(s) => void setStatus(s)} />
 					</div>
-					<div className="flex items-center gap-2">
+					<div className="flex flex-wrap items-center gap-2">
+						{form.parent_project_id && (
+							<button
+								type="button"
+								disabled={syncProjectMembers.isPending}
+								onClick={async () => {
+									try {
+										const res = await syncProjectMembers.mutateAsync();
+										toast.success(
+											res.created.length > 0
+												? `已从所属项目同步 ${res.created.length} 位成员`
+												: "成员名单已是最新",
+										);
+									} catch (err) {
+										toast.error(
+											err instanceof Error ? err.message : "同步成员失败",
+										);
+									}
+								}}
+								className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium whitespace-nowrap text-ink-2 transition-colors hover:bg-paper-2 disabled:opacity-50"
+							>
+								<RefreshCw
+									className={cn(
+										"size-3.5",
+										syncProjectMembers.isPending && "animate-spin",
+									)}
+								/>
+								同步项目成员
+							</button>
+						)}
 						<button
 							type="button"
 							onClick={() => setShareOpen(true)}
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-paper-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-mist hover:text-foreground"
+							className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium whitespace-nowrap text-ink-2 transition-colors hover:bg-paper-2 hover:text-foreground"
 						>
 							<Link2 className="size-4" />
 							分享
@@ -191,15 +235,15 @@ function AdminFormWorkspacePage() {
 						<button
 							type="button"
 							onClick={() => setExportOpen(true)}
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-paper-2 px-3.5 font-medium text-ink-2 transition-colors hover:bg-mist hover:text-foreground"
+							className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium whitespace-nowrap text-ink-2 transition-colors hover:bg-paper-2 hover:text-foreground"
 						>
-							<Download className="size-4" />
+							<FileOutput className="size-4" />
 							导出
 						</button>
 						<button
 							type="button"
 							onClick={() => setQuickAdd({ open: true })}
-							className="inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand px-4 font-medium text-white transition-colors hover:bg-brand-deep active:scale-[0.97]"
+							className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3.5 text-xs font-semibold whitespace-nowrap text-white transition-colors hover:bg-brand-deep active:scale-[0.98]"
 						>
 							<Plus className="size-4" />
 							添加问题

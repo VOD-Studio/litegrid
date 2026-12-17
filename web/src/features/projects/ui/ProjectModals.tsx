@@ -10,7 +10,7 @@ import {
 import { parseAssigneePaste } from "@shared/lib/assignee-parser";
 import { MobilePhotoUploader, type UploadedPhotoItem } from "@shared/ui/MobilePhotoUploader";
 import { Sheet } from "@shared/ui/Sheet";
-import { Copy, Download, Lock, RefreshCw, Upload, X } from "lucide-react";
+import { Copy, Download, FileInput, Lock, RefreshCw, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -449,7 +449,7 @@ export function BatchImportTasksModal({
 							下载模板
 						</a>
 						<label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-brand px-3 font-semibold text-white hover:bg-brand-deep">
-							<Upload className="size-3.5" />
+							<FileInput className="size-3.5" />
 							上传 .xlsx
 							<input
 								type="file"
@@ -608,7 +608,7 @@ export function BatchImportMembersModal({
 							下载模板
 						</a>
 						<label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-brand px-3 font-semibold text-white">
-							<Upload className="size-3.5" />
+							<FileInput className="size-3.5" />
 							上传 .xlsx
 							<input
 								type="file"

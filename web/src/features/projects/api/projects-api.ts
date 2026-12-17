@@ -413,9 +413,102 @@ export function useImportUsersXlsx() {
 	});
 }
 
+/** 管理员批量或单个转派任务（后端自动写入转派审计日志）。 */
+export function useBatchReassignTasks(projectId: string) {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (body: { issue_ids: string[]; assignee_id: string | null }) =>
+			apiRequest<{ updated_count: number }>(
+				`/api/v1/admin/forms/${projectId}/issues/batch-reassign`,
+				{
+					method: "PATCH",
+					body: JSON.stringify(body),
+				},
+			),
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: ["admin", "forms", projectId] });
+			void qc.invalidateQueries({ queryKey: projectKeys.all });
+			void qc.invalidateQueries({ queryKey: projectKeys.riskOverview() });
+		},
+	});
+}
+
+/** 管理员直接或代为填报任务进度百分比、说明与现场照片。 */
+export function useAdminSubmitTaskProgress(projectId: string) {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (body: {
+			issueId: string;
+			progress_pct: number;
+			note: string;
+			photo_ids: string[];
+		}) =>
+			apiRequest<IssueDTO>(
+				`/api/v1/admin/forms/${projectId}/issues/${body.issueId}/progress`,
+				{
+					method: "POST",
+					body: JSON.stringify({
+						progress_pct: body.progress_pct,
+						note: body.note,
+						photo_ids: body.photo_ids,
+					}),
+				},
+			),
+		onSuccess: (_data, vars) => {
+			void qc.invalidateQueries({ queryKey: ["admin", "forms", projectId] });
+			void qc.invalidateQueries({ queryKey: projectKeys.taskLogs(projectId, vars.issueId) });
+			void qc.invalidateQueries({ queryKey: projectKeys.all });
+			void qc.invalidateQueries({ queryKey: projectKeys.riskOverview() });
+		},
+	});
+}
+
+/** 从系统普通用户库批量拉入项目成员。 */
+export function useAddUsersToProject(projectId: string) {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (userIds: string[]) =>
+			apiRequest<{ created: AssigneeDTO[]; skipped: number }>(
+				`/api/v1/admin/forms/${projectId}/members/add-users`,
+				{
+					method: "POST",
+					body: JSON.stringify({ user_ids: userIds }),
+				},
+			),
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: ["admin", "forms", projectId] });
+			void qc.invalidateQueries({ queryKey: projectKeys.users() });
+			void qc.invalidateQueries({ queryKey: projectKeys.all });
+		},
+	});
+}
+
+/** 在当前管理员管理范围内更新普通用户的多项目参与列表。 */
+export function useSetUserProjects() {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (body: { userId: string; project_ids: string[] }) =>
+			apiRequest<void>(`/api/v1/admin/users/${body.userId}/projects`, {
+				method: "PUT",
+				body: JSON.stringify({ project_ids: body.project_ids }),
+			}),
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: projectKeys.users() });
+			void qc.invalidateQueries({ queryKey: projectKeys.all });
+			void qc.invalidateQueries({ queryKey: ["admin", "forms"] });
+		},
+	});
+}
+
 // ============================================================
 // 登录普通用户工作台（/api/v1/me/*）
 // ============================================================
+
+export interface MemberRectificationFormDTO {
+	form: FormDTO;
+	assignee: AssigneeDTO | null;
+	issues: IssueDTO[];
+}
 
 export function useMyProjects() {
 	return useQuery({
@@ -434,6 +527,51 @@ export function useMyTasks(formId?: string) {
 			const qs = formId ? `?form_id=${encodeURIComponent(formId)}` : "";
 			const res = await apiRequest<{ items: IssueDTO[] }>(`/api/v1/me/tasks${qs}`);
 			return res.items;
+		},
+	});
+}
+
+/** 查询登录用户在某项目下需处理的验收整改表单及个人问题项。 */
+export function useMyProjectRectifications(projectId: string) {
+	return useQuery({
+		queryKey: ["me", "projects", projectId, "rectifications"] as const,
+		queryFn: async () => {
+			const res = await apiRequest<{ items: MemberRectificationFormDTO[] }>(
+				`/api/v1/me/projects/${projectId}/rectifications`,
+			);
+			return res.items;
+		},
+		enabled: Boolean(projectId),
+	});
+}
+
+/** 登录普通用户在线提交指定项目整改问题的整改反馈（无需分享口令）。 */
+export function useSubmitMyRectification(projectId: string) {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (body: {
+			rectFormId: string;
+			issueId: string;
+			status: "partial" | "rectified";
+			note: string;
+			photo_ids: string[];
+		}) =>
+			apiRequest<IssueDTO>(
+				`/api/v1/me/rectifications/${body.rectFormId}/issues/${body.issueId}/submit`,
+				{
+					method: "POST",
+					body: JSON.stringify({
+						status: body.status,
+						note: body.note,
+						photo_ids: body.photo_ids,
+					}),
+				},
+			),
+		onSuccess: () => {
+			void qc.invalidateQueries({
+				queryKey: ["me", "projects", projectId, "rectifications"],
+			});
+			void qc.invalidateQueries({ queryKey: ["me"] });
 		},
 	});
 }
