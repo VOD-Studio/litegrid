@@ -1,7 +1,7 @@
 import { cn } from "@shared/lib/cn";
 
-/** 品牌标志：钴蓝圆角方块内的 2×2 方格，右下一格为对勾，寓意「问题已整改」。 */
-export function LogoMark({ size = 30, className }: { size?: number; className?: string }) {
+/** 品牌标志：靛蓝圆角矩形内的 2×2 工程栅格，右下一格为对勾，寓意「项目交付与整改闭环」。 */
+export function LogoMark({ size = 28, className }: { size?: number; className?: string }) {
 	return (
 		<svg
 			width={size}
@@ -10,15 +10,15 @@ export function LogoMark({ size = 30, className }: { size?: number; className?: 
 			className={cn("shrink-0", className)}
 			aria-hidden="true"
 		>
-			<rect width="32" height="32" rx="9" fill="#1f5bd8" />
-			<rect x="7.5" y="7.5" width="7.5" height="7.5" rx="2.2" fill="#f5f7fa" />
-			<rect x="17" y="7.5" width="7.5" height="7.5" rx="2.2" fill="#f5f7fa" opacity=".5" />
-			<rect x="7.5" y="17" width="7.5" height="7.5" rx="2.2" fill="#f5f7fa" opacity=".5" />
+			<rect width="32" height="32" rx="7" fill="#4f46e5" />
+			<rect x="7" y="7" width="8" height="8" rx="1.8" fill="#ffffff" />
+			<rect x="17" y="7" width="8" height="8" rx="1.8" fill="#ffffff" opacity=".45" />
+			<rect x="7" y="17" width="8" height="8" rx="1.8" fill="#ffffff" opacity=".45" />
 			<path
-				d="M17.6 21.2l2.4 2.4 4.6-4.9"
+				d="M17.5 21.3l2.4 2.4 4.7-5"
 				fill="none"
-				stroke="#f5f7fa"
-				strokeWidth="2.3"
+				stroke="#ffffff"
+				strokeWidth="2.4"
 				strokeLinecap="round"
 				strokeLinejoin="round"
 			/>
@@ -26,12 +26,27 @@ export function LogoMark({ size = 30, className }: { size?: number; className?: 
 	);
 }
 
-/** 标志 + 字标 */
-export function Logo({ size = 30, className }: { size?: number; className?: string }) {
+/** 标志 + 字标（支持暗色侧栏与浅色画布） */
+export function Logo({
+	size = 28,
+	dark = false,
+	className,
+}: {
+	size?: number;
+	dark?: boolean;
+	className?: string;
+}) {
 	return (
 		<span className={cn("inline-flex items-center gap-2.5", className)}>
 			<LogoMark size={size} />
-			<span className="font-num text-[19px] font-semibold tracking-tight">Litegrid</span>
+			<span
+				className={cn(
+					"font-num text-[17px] font-semibold tracking-tight",
+					dark ? "text-white" : "text-foreground",
+				)}
+			>
+				LiteGrid
+			</span>
 		</span>
 	);
 }

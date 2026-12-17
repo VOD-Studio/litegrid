@@ -51,6 +51,10 @@ export interface FormDTO {
 	require_member_pin?: boolean;
 	share_token: string;
 	has_passcode: boolean;
+	/** 所属项目 ID（仅整改表单可关联到具体项目） */
+	parent_project_id?: string | null;
+	/** 所属项目标题（面包屑展示） */
+	parent_project_title?: string;
 	created_by: string;
 	created_at: string;
 	updated_at: string;
@@ -70,6 +74,8 @@ export interface FormSummaryDTO extends FormDTO {
 	overdue_count?: number;
 	red_alert_count?: number;
 	yellow_alert_count?: number;
+	/** 项目下发布的验收整改表单数 */
+	rectification_form_count?: number;
 }
 
 /** 表单最近动态条目 */
