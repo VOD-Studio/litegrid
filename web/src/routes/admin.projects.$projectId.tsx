@@ -22,6 +22,7 @@ import {
 	useRotateShareLink,
 } from "@features/admin-forms/api/forms-api";
 import { ExportDialog } from "@features/admin-forms/ui/ExportDialog";
+import { useMe } from "@features/auth/api/auth-api";
 import {
 	useAddUsersToProject,
 	useAdminSubmitTaskProgress,
@@ -107,6 +108,8 @@ const UNDO_MS = 5000;
 function AdminProjectWorkspacePage() {
 	const { projectId } = Route.useParams();
 	const navigate = useNavigate();
+	const { data: me } = useMe();
+	const isSuper = me?.role === "super_admin";
 
 	const { data: detail, isLoading } = useAdminFormDetail(projectId);
 	const { data: assignees = [] } = useAdminAssignees(projectId);
@@ -312,24 +315,33 @@ function AdminProjectWorkspacePage() {
 								<Copy className="size-3" />
 								复制
 							</button>
-							<button
-								type="button"
-								aria-label="删除项目"
-								onClick={async () => {
-									if (
-										!window.confirm(
-											`确定删除项目「${project.title}」及其全部任务和整改表单吗？`,
+							{isSuper && (
+								<button
+									type="button"
+									aria-label="删除项目"
+									title="仅超级管理员可删除项目"
+									onClick={async () => {
+										if (
+											!window.confirm(
+												`确定删除项目「${project.title}」及其全部任务和整改表单吗？`,
+											)
 										)
-									)
-										return;
-									await deleteProject.mutateAsync(project.id);
-									toast.success("项目已删除");
-									await navigate({ to: "/admin" });
-								}}
-								className="flex size-7 items-center justify-center rounded-md border border-rose-200 text-st-rej-fg hover:bg-st-rej-soft"
-							>
-								<Trash2 className="size-3.5" />
-							</button>
+											return;
+										try {
+											await deleteProject.mutateAsync(project.id);
+											toast.success("项目已删除");
+											await navigate({ to: "/admin" });
+										} catch (err) {
+											toast.error(
+												err instanceof Error ? err.message : "删除项目失败",
+											);
+										}
+									}}
+									className="flex size-7 items-center justify-center rounded-md border border-rose-200 text-st-rej-fg hover:bg-st-rej-soft"
+								>
+									<Trash2 className="size-3.5" />
+								</button>
+							)}
 						</div>
 						<p className="text-xs leading-relaxed text-muted">
 							{project.description || "项目任务排期推进与验收整改统一工作台"}
