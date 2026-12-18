@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.0](https://github.com/VOD-Studio/litegrid/compare/v0.5.0...v0.6.0) (2026-12-18)
+
+
+### 新增
+
+* **api:** 支持项目层级整改归属、管理员项目分权、批量转派与管理员进度填报 ([e681bcf](https://github.com/VOD-Studio/litegrid/commit/e681bcf9d864ee80225696cffdf4f63c3a93d728))
+* project hub rbac redesign ([66085a6](https://github.com/VOD-Studio/litegrid/commit/66085a61ed958037b48d143e84e596624a69cce5))
+* **web-admin:** 重组项目中心化管理看板、分权管理、批量指派转派与图标修复 ([9dd78a2](https://github.com/VOD-Studio/litegrid/commit/9dd78a26c271f1f114491443c2a19468c1278042))
+* **web-member:** 升级成员端工程风导航、移动端卡片与项目整改在线填报 ([c86762f](https://github.com/VOD-Studio/litegrid/commit/c86762fffa41beadcc3aa6c73bced9da6b335370))
+* **web-shared:** 重构为现代极简工程风主题并扩展项目与角色实体定义 ([7d175b8](https://github.com/VOD-Studio/litegrid/commit/7d175b8151fc1a3cbf614b7740b67454a2137048))
+
+
+### 修复
+
+* **api:** 移除 SetUserProjects 中冗余的 nil 判断以通过 staticcheck ([5de22a6](https://github.com/VOD-Studio/litegrid/commit/5de22a63179cec081a59840e6eec86f3db257e9f))
+
 ## [0.5.0](https://github.com/VOD-Studio/litegrid/compare/v0.4.0...v0.5.0) (2026-12-17)
 
 
