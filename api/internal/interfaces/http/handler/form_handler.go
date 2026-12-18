@@ -288,6 +288,16 @@ func (h *FormHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
+	f, _, err := h.formSvc.GetForm(r.Context(), formID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	actor := middleware.CurrentAdmin(r.Context())
+	if f.Kind == form.FormKindProject && (actor == nil || actor.Role != admin.RoleSuperAdmin) {
+		response.RespondError(w, r, shared.Forbidden("仅超级管理员可删除项目"))
+		return
+	}
 	if err := h.formSvc.DeleteForm(r.Context(), formID); err != nil {
 		response.RespondError(w, r, err)
 		return
