@@ -16,16 +16,16 @@ import { MobilePhotoUploader, type UploadedPhotoItem } from "@shared/ui/MobilePh
 import { PhotoLightbox } from "@shared/ui/PhotoLightbox";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Sheet } from "@shared/ui/Sheet";
-import { Check, Pencil, Trash2, X } from "lucide-react";
+import { ArrowRightLeft, Check, Pencil, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 const ALERT_BADGE: Record<TaskAlertLevel, string> = {
-	overdue: "bg-st-rej-soft text-st-rej-fg border border-[#f4b8b2]",
-	red: "bg-st-rej-soft text-[#c8372d] border border-[#f5c2bd]",
-	yellow: "bg-st-part-soft text-st-part-fg border border-[#edd28f]",
-	completed: "bg-st-ok-soft text-st-ok-fg border border-[#b8e2cb]",
-	normal: "bg-brand-soft text-brand-deep border border-[#c5d7f9]",
+	overdue: "bg-st-rej-soft text-st-rej-fg border border-rose-200",
+	red: "bg-st-rej-soft text-rose-700 border border-rose-200",
+	yellow: "bg-st-part-soft text-st-part-fg border border-amber-200",
+	completed: "bg-st-ok-soft text-st-ok-fg border border-emerald-200",
+	normal: "bg-brand-soft text-brand-deep border border-indigo-200",
 };
 
 export interface TaskProgressDrawerProps {
@@ -40,11 +40,13 @@ export interface TaskProgressDrawerProps {
 	logs: TaskProgressLogDTO[];
 	logsLoading?: boolean;
 	submittingProgress?: boolean;
-	/** 普通用户：填报进度回调 */
+	/** 成员或管理员：填报任务进度回调 */
 	onSubmitProgress?: (pct: number, note: string, photoIds: string[]) => Promise<void>;
-	/** 管理员或普通用户自建任务：编辑/删除 */
+	/** 管理员或成员自建任务：编辑/删除 */
 	onEdit?: (task: IssueDTO) => void;
 	onDelete?: (task: IssueDTO) => void;
+	/** 管理员：单个任务快捷转派 */
+	onReassign?: (task: IssueDTO) => void;
 	/** 管理员：复核通过与驳回 */
 	onApprove?: (task: IssueDTO) => Promise<void>;
 	onReject?: (task: IssueDTO, reason: string, rollbackPct?: number) => Promise<void>;
@@ -52,9 +54,9 @@ export interface TaskProgressDrawerProps {
 
 /**
  * 任务详情与进度填报抽屉（桌面右侧滑出 / 移动端底部弹出）：
- * - 展示任务图文说明（含灯箱放大）；
- * - 普通用户端隐藏「提醒规则」字段，提供双向联动的滑动条 + 手填百分比 + 现场照片上传；
- * - 完整保留并展示历史进度填报时间线。
+ * - 管理员与普通用户均可直接填报工作进度（百分比滑块 + 手填 + 现场照片 + 说明）；
+ * - 管理员额外提供快捷「转派」「编辑」「删除」「复核通过」「驳回重报」操作；
+ * - 历史记录清晰区分进度填报与任务转派审计日志。
  */
 export function TaskProgressDrawer({
 	task,
@@ -71,6 +73,7 @@ export function TaskProgressDrawer({
 	onSubmitProgress,
 	onEdit,
 	onDelete,
+	onReassign,
 	onApprove,
 	onReject,
 }: TaskProgressDrawerProps) {
@@ -93,7 +96,6 @@ export function TaskProgressDrawer({
 		return () => window.removeEventListener("resize", onResize);
 	}, []);
 
-	// 切换任务时初始化草稿（本机保留进度填报初始值）
 	useEffect(() => {
 		if (!task) return;
 		setDraftPct(getTaskProgressPct(task));
@@ -157,14 +159,14 @@ export function TaskProgressDrawer({
 				onClose={onClose}
 				ariaLabel={`任务详情：${getIssueDisplayTitle(task)}`}
 				side={isMobile ? "bottom" : "right"}
-				width={520}
+				width={540}
 				className="bg-white"
 			>
 				{/* 头部 */}
-				<div className="shrink-0 border-b border-[#e7ebf0] px-5 pt-4 pb-3.5">
+				<div className="shrink-0 border-b border-border px-4 pt-3.5 pb-3 sm:px-5 sm:pt-4">
 					{isMobile && (
 						<div
-							className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-[#c9d0da]"
+							className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-slate-300"
 							aria-hidden="true"
 						/>
 					)}
@@ -179,11 +181,11 @@ export function TaskProgressDrawer({
 								>
 									{alert.label}
 								</span>
-								<span className="rounded-md bg-paper-2 px-2 py-0.5 text-xs text-muted">
+								<span className="rounded-md border border-border bg-paper px-2 py-0.5 text-xs text-muted">
 									{task.created_by_role === "member" ? "成员自建" : "管理员指派"}
 								</span>
 							</div>
-							<h2 className="font-display text-lg leading-snug font-semibold text-foreground">
+							<h2 className="font-display text-base leading-snug font-bold text-foreground sm:text-lg">
 								{getIssueDisplayTitle(task)}
 							</h2>
 						</div>
@@ -191,7 +193,7 @@ export function TaskProgressDrawer({
 							type="button"
 							onClick={onClose}
 							aria-label="关闭"
-							className="flex size-8 shrink-0 items-center justify-center rounded-full bg-paper-2 text-ink-2 hover:bg-mist"
+							className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-white text-muted hover:bg-paper-2 hover:text-foreground"
 						>
 							<X className="size-4" />
 						</button>
@@ -200,13 +202,13 @@ export function TaskProgressDrawer({
 
 				{/* 滚动内容 */}
 				<ScrollArea
-					className="flex-1"
-					fadeColor="var(--surface)"
-					viewportClassName="px-5 py-4 space-y-5"
+					className="flex-1 bg-background"
+					fadeColor="var(--background)"
+					viewportClassName="px-4 py-4 sm:px-5 space-y-4 safe-bottom"
 					aria-label="任务详情内容"
 				>
 					{/* 基础信息与图文说明 */}
-					<div className="space-y-3 rounded-2xl bg-paper p-4 text-xs">
+					<div className="space-y-3 rounded-xl border border-border bg-white p-4 text-xs">
 						<div className="grid grid-cols-2 gap-3">
 							<div>
 								<span className="text-muted">负责人</span>
@@ -223,7 +225,7 @@ export function TaskProgressDrawer({
 								</div>
 							</div>
 							{viewerRole === "admin" && (
-								<div className="col-span-2 flex items-center justify-between border-t border-[#e7ebf0] pt-2">
+								<div className="col-span-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
 									<span className="text-muted">截止提醒规则</span>
 									<span className="num font-semibold text-foreground">
 										前 {warnDays} 天黄 / 前 {urgentDays} 天红
@@ -233,7 +235,7 @@ export function TaskProgressDrawer({
 							)}
 						</div>
 
-						<div className="space-y-2 border-t border-[#e7ebf0] pt-2.5">
+						<div className="space-y-2 border-t border-border pt-2.5">
 							<div className="font-medium text-muted">
 								任务说明（文本 / 参考图片）
 							</div>
@@ -255,7 +257,7 @@ export function TaskProgressDrawer({
 													index: i,
 												})
 											}
-											className="aspect-[4/3] overflow-hidden rounded-xl border border-[#dde2e9] bg-mist"
+											className="aspect-[4/3] overflow-hidden rounded-lg border border-border bg-paper-2"
 										>
 											<img
 												src={p.thumb_url}
@@ -271,7 +273,7 @@ export function TaskProgressDrawer({
 
 					{/* 驳回提示 */}
 					{task.status === "rejected" && (
-						<div className="rounded-xl bg-st-rej-soft px-4 py-3 text-xs text-st-rej-fg">
+						<div className="rounded-xl border border-rose-200 bg-st-rej-soft px-4 py-3 text-xs text-st-rej-fg">
 							<div className="font-semibold">
 								管理员已驳回，请补充进度或照片后重新提交
 							</div>
@@ -284,27 +286,37 @@ export function TaskProgressDrawer({
 
 					{/* 管理员操作区 */}
 					{viewerRole === "admin" && (
-						<div className="space-y-3 rounded-2xl border border-[#e7ebf0] bg-white p-4">
-							<div className="flex items-center justify-between">
+						<div className="space-y-3 rounded-xl border border-border bg-white p-4">
+							<div className="flex flex-wrap items-center justify-between gap-2">
 								<span className="text-xs font-bold text-foreground">
 									管理员操作
 								</span>
-								<div className="flex items-center gap-2">
+								<div className="flex flex-wrap items-center gap-1.5">
+									{onReassign && (
+										<button
+											type="button"
+											onClick={() => onReassign(task)}
+											className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium whitespace-nowrap text-ink-2 hover:bg-paper-2"
+										>
+											<ArrowRightLeft className="size-3.5" />
+											转派
+										</button>
+									)}
 									{onEdit && (
 										<button
 											type="button"
 											onClick={() => onEdit(task)}
-											className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-soft px-2.5 text-xs font-medium text-brand-deep hover:bg-[#dce7fb]"
+											className="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-brand-soft px-2.5 text-xs font-medium whitespace-nowrap text-brand-deep hover:bg-indigo-100"
 										>
 											<Pencil className="size-3.5" />
-											编辑任务
+											编辑
 										</button>
 									)}
 									{onDelete && (
 										<button
 											type="button"
 											onClick={() => onDelete(task)}
-											className="inline-flex h-8 items-center gap-1 rounded-lg bg-st-rej-soft px-2.5 text-xs font-medium text-st-rej-fg hover:bg-[#f9d6d2]"
+											className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-st-rej-soft px-2.5 text-xs font-medium whitespace-nowrap text-st-rej-fg hover:bg-rose-100"
 										>
 											<Trash2 className="size-3.5" />
 											删除
@@ -313,12 +325,12 @@ export function TaskProgressDrawer({
 								</div>
 							</div>
 
-							<div className="flex flex-wrap gap-2">
+							<div className="flex flex-wrap gap-2 border-t border-border pt-3">
 								{onApprove && (
 									<button
 										type="button"
 										onClick={() => void onApprove(task)}
-										className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-st-ok px-3.5 text-xs font-semibold text-white hover:opacity-90"
+										className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-st-ok px-3 text-xs font-semibold whitespace-nowrap text-white hover:opacity-90"
 									>
 										<Check className="size-3.5" />
 										{task.rectification?.reviewed_at
@@ -330,7 +342,7 @@ export function TaskProgressDrawer({
 									<button
 										type="button"
 										onClick={() => setRejectOpen((v) => !v)}
-										className="h-8 rounded-xl border border-[#f5c2bd] bg-st-rej-soft px-3.5 text-xs font-semibold text-st-rej-fg"
+										className="h-8 rounded-lg border border-rose-200 bg-st-rej-soft px-3 text-xs font-semibold whitespace-nowrap text-st-rej-fg hover:bg-rose-100"
 									>
 										驳回重报
 									</button>
@@ -344,13 +356,13 @@ export function TaskProgressDrawer({
 										value={rejectReason}
 										onChange={(e) => setRejectReason(e.target.value)}
 										placeholder="填写驳回原因（可选）…"
-										className="h-9 w-full rounded-xl bg-paper-2 px-3 text-xs outline-none focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]"
+										className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs outline-none focus:border-brand"
 									/>
 									<div className="flex justify-end gap-2">
 										<button
 											type="button"
 											onClick={() => setRejectOpen(false)}
-											className="h-8 rounded-lg px-3 text-xs text-muted hover:bg-paper-2"
+											className="h-8 rounded-lg border border-slate-300 bg-white px-3 text-xs text-muted hover:bg-paper-2"
 										>
 											取消
 										</button>
@@ -366,7 +378,7 @@ export function TaskProgressDrawer({
 												setRejectOpen(false);
 												setRejectReason("");
 											}}
-											className="h-8 rounded-lg bg-[#c8372d] px-3 text-xs font-semibold text-white"
+											className="h-8 rounded-lg bg-st-rej px-3 text-xs font-semibold text-white"
 										>
 											确认驳回
 										</button>
@@ -378,7 +390,7 @@ export function TaskProgressDrawer({
 
 					{/* 普通用户：仅本人自建任务可编辑起止时间与删除 */}
 					{isMemberSelfTask && (onEdit || onDelete) && (
-						<div className="flex items-center justify-between rounded-xl border border-[#c5d7f9] bg-brand-soft/60 px-3.5 py-2.5 text-xs">
+						<div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-brand-soft/60 px-3.5 py-2.5 text-xs">
 							<span className="text-brand-deep">
 								这是您自建的任务，可修改起止时间或删除
 							</span>
@@ -405,11 +417,15 @@ export function TaskProgressDrawer({
 						</div>
 					)}
 
-					{/* 普通用户：进度填报区（滑动条 + 手填百分比 + 上传现场照片 + 说明） */}
-					{viewerRole === "member" && onSubmitProgress && (
-						<div className="space-y-4 rounded-2xl border-2 border-brand/30 bg-[#f8fbff] p-4">
-							<div className="flex items-center justify-between">
-								<h3 className="text-sm font-bold text-foreground">填报工作进度</h3>
+					{/* 进度填报区（管理员与普通用户均可填报任务进度） */}
+					{onSubmitProgress && (
+						<div className="space-y-3.5 rounded-xl border border-indigo-200 bg-white p-4">
+							<div className="flex flex-wrap items-center justify-between gap-2">
+								<h3 className="text-sm font-bold text-foreground">
+									{viewerRole === "admin"
+										? "填报 / 更新任务进度"
+										: "填报工作进度"}
+								</h3>
 								<span className="text-xs text-muted">滑动或手动输入百分比</span>
 							</div>
 
@@ -425,7 +441,7 @@ export function TaskProgressDrawer({
 										onChange={(e) => setDraftPct(Number(e.target.value))}
 										className="h-2 flex-1 cursor-pointer accent-brand"
 									/>
-									<div className="flex h-9 shrink-0 items-center gap-1 rounded-xl border border-[#dde2e9] bg-white px-2.5">
+									<div className="flex h-9 shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5">
 										<input
 											type="number"
 											min={0}
@@ -452,10 +468,10 @@ export function TaskProgressDrawer({
 											type="button"
 											onClick={() => setDraftPct(v)}
 											className={cn(
-												"num rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
+												"num rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
 												draftPct === v
 													? "bg-brand text-white"
-													: "border border-[#dde2e9] bg-white text-muted hover:text-foreground",
+													: "border border-slate-300 bg-white text-muted hover:text-foreground",
 											)}
 										>
 											{v}%
@@ -491,7 +507,7 @@ export function TaskProgressDrawer({
 										value={draftNote}
 										onChange={(e) => setDraftNote(e.target.value)}
 										placeholder="填写本次完成的工作内容、遇到的问题或下一步安排…"
-										className="mt-1.5 w-full resize-none rounded-xl border border-[#dde2e9] bg-white p-2.5 text-xs font-normal text-foreground outline-none focus:border-brand"
+										className="mt-1.5 w-full resize-none rounded-lg border border-slate-300 bg-white p-2.5 text-xs font-normal text-foreground outline-none focus:border-brand"
 									/>
 								</label>
 							</div>
@@ -500,7 +516,7 @@ export function TaskProgressDrawer({
 								type="button"
 								disabled={submittingProgress || uploading}
 								onClick={() => void handleSubmitProgress()}
-								className="h-10 w-full rounded-xl bg-brand text-xs font-semibold text-white transition hover:bg-brand-deep disabled:opacity-50"
+								className="h-10 w-full rounded-lg bg-brand text-xs font-semibold text-white transition hover:bg-brand-deep disabled:opacity-50"
 							>
 								{submittingProgress
 									? "正在提交…"
@@ -511,66 +527,77 @@ export function TaskProgressDrawer({
 						</div>
 					)}
 
-					{/* 历史进度时间线 */}
+					{/* 历史进度与转派审计时间线 */}
 					<div className="space-y-2.5">
 						<h3 className="text-xs font-bold text-foreground">
-							历史进度填报记录（{logs.length}）
+							历史进度与操作记录（{logs.length}）
 						</h3>
 						{logsLoading && <div className="text-xs text-muted">正在加载历史记录…</div>}
 						{!logsLoading && logs.length === 0 && (
-							<div className="rounded-xl bg-paper px-4 py-5 text-center text-xs text-muted">
-								暂未有进度填报记录
+							<div className="rounded-xl border border-border bg-white px-4 py-5 text-center text-xs text-muted">
+								暂未有进度填报或转派记录
 							</div>
 						)}
 						{!logsLoading && logs.length > 0 && (
-							<div className="space-y-2.5">
-								{logs.map((l) => (
-									<div
-										key={l.id}
-										className="space-y-2 rounded-xl bg-paper p-3 text-xs"
-									>
-										<div className="flex items-center justify-between gap-2">
-											<span className="font-semibold text-foreground">
-												{l.actor_name || "成员"}
-											</span>
-											<span className="num rounded-md bg-brand-soft px-2 py-0.5 font-bold text-brand-deep">
-												{l.prev_progress_pct}% → {l.progress_pct}%
-											</span>
-											<span className="num ml-auto text-muted">
-												{formatDateTime(l.created_at)}
-											</span>
-										</div>
-										{l.note && (
-											<p className="leading-relaxed text-ink-2">{l.note}</p>
-										)}
-										{l.photos.length > 0 && (
-											<div className="grid grid-cols-3 gap-1.5">
-												{l.photos.map((p, idx) => (
-													<button
-														key={p.media_id}
-														type="button"
-														onClick={() =>
-															setLightbox({
-																photos: l.photos.map((x) => ({
-																	thumbUrl: x.thumb_url,
-																	fullUrl: x.full_url,
-																})),
-																index: idx,
-															})
-														}
-														className="aspect-[4/3] overflow-hidden rounded-lg border border-[#dde2e9] bg-mist"
-													>
-														<img
-															src={p.thumb_url}
-															alt=""
-															className="size-full object-cover"
-														/>
-													</button>
-												))}
+							<div className="space-y-2">
+								{logs.map((l) => {
+									const isReassign = l.note.startsWith("【任务转派】");
+									return (
+										<div
+											key={l.id}
+											className="space-y-2 rounded-xl border border-border bg-white p-3 text-xs"
+										>
+											<div className="flex flex-wrap items-center gap-2">
+												<span className="font-semibold text-foreground">
+													{l.actor_name || "成员"}
+												</span>
+												{isReassign ? (
+													<span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+														任务转派
+													</span>
+												) : (
+													<span className="num rounded bg-brand-soft px-2 py-0.5 font-bold text-brand-deep">
+														{l.prev_progress_pct}% → {l.progress_pct}%
+													</span>
+												)}
+												<span className="num ml-auto text-[11px] text-muted">
+													{formatDateTime(l.created_at)}
+												</span>
 											</div>
-										)}
-									</div>
-								))}
+											{l.note && (
+												<p className="leading-relaxed text-ink-2">
+													{l.note}
+												</p>
+											)}
+											{l.photos.length > 0 && (
+												<div className="grid grid-cols-3 gap-1.5">
+													{l.photos.map((p, idx) => (
+														<button
+															key={p.media_id}
+															type="button"
+															onClick={() =>
+																setLightbox({
+																	photos: l.photos.map((x) => ({
+																		thumbUrl: x.thumb_url,
+																		fullUrl: x.full_url,
+																	})),
+																	index: idx,
+																})
+															}
+															className="aspect-[4/3] overflow-hidden rounded-lg border border-border bg-paper-2"
+														>
+															<img
+																src={p.thumb_url}
+																alt=""
+																className="size-full object-cover"
+															/>
+														</button>
+													))}
+												</div>
+											)}
+										</div>
+									);
+								})}
 							</div>
 						)}
 					</div>

@@ -51,32 +51,36 @@ export function PageShell({ title, description, action, sticky, children }: Page
 	const inlineAction = !portalAction ? action : null;
 
 	return (
-		<div className="flex h-full min-h-0 flex-col">
+		<div className="flex h-full min-h-0 flex-col bg-background">
 			{portaled}
 			{(title || description || inlineAction || sticky) && (
 				<div
-					className={`relative z-10 shrink-0 bg-white px-5 pt-7 pb-4 transition-shadow md:px-10 ${
+					className={`relative z-10 shrink-0 border-b border-border bg-white px-4 pt-4 pb-3.5 transition-shadow md:px-8 md:pt-5 md:pb-4 ${
 						scrolled ? "shadow-[var(--shadow-soft)]" : ""
 					}`}
 				>
 					{(title || description || inlineAction) && (
-						<div className="flex flex-col gap-2 pb-2 sm:flex-row sm:items-start sm:justify-between">
-							<div className="space-y-2">
+						<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+							<div className="min-w-0 space-y-1">
 								{title && (
-									<h1 className="font-display text-[30px] leading-tight font-semibold text-foreground">
+									<h1 className="font-display text-xl leading-tight font-bold tracking-tight text-foreground sm:text-2xl">
 										{title}
 									</h1>
 								)}
-								{description && <p className="text-muted">{description}</p>}
+								{description && (
+									<p className="text-xs leading-relaxed text-muted sm:text-[13px]">
+										{description}
+									</p>
+								)}
 							</div>
 							{inlineAction && (
-								<div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+								<div className="flex flex-wrap items-center gap-2 sm:ml-auto sm:shrink-0">
 									{inlineAction}
 								</div>
 							)}
 						</div>
 					)}
-					{sticky}
+					{sticky && <div className="mt-3">{sticky}</div>}
 				</div>
 			)}
 			<ScrollArea
@@ -86,7 +90,7 @@ export function PageShell({ title, description, action, sticky, children }: Page
 				viewportProps={{ onScroll: (e) => setScrolled(e.currentTarget.scrollTop > 8) }}
 				aria-label={title ? `${title}内容` : "页面内容"}
 			>
-				<div className="flex min-h-full flex-col gap-5 px-4 pt-2 pb-10 md:px-10">
+				<div className="flex min-h-full flex-col gap-4 px-4 py-4 pb-10 md:px-8 md:py-5">
 					{children}
 				</div>
 			</ScrollArea>

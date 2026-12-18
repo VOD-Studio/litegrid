@@ -66,6 +66,7 @@ func NewRouter(d *Deps) chi.Router {
 				me.Use(middleware.SessionAuth(d.AuthService))
 				me.Get("/projects", d.MemberHandler.ListMyProjects)
 				me.Get("/tasks", d.MemberHandler.ListMyTasks)
+				me.Get("/projects/{formId}/rectifications", d.MemberHandler.ListMyProjectRectifications)
 				me.Post("/projects/{formId}/tasks/batch", d.MemberHandler.CreateMyTasksBatch)
 				me.Patch("/projects/{formId}/tasks/{issueId}", d.MemberHandler.UpdateMySelfTask)
 				me.Delete("/projects/{formId}/tasks/{issueId}", d.MemberHandler.DeleteMySelfTask)
@@ -73,6 +74,9 @@ func NewRouter(d *Deps) chi.Router {
 				me.Get("/projects/{formId}/tasks/{issueId}/progress-logs", d.MemberHandler.ListTaskProgressLogs)
 				me.Post("/projects/{formId}/media", d.MemberHandler.UploadMedia)
 				me.Get("/projects/{formId}/media/{mediaId}", d.MemberHandler.ServeMedia)
+				me.Post("/rectifications/{rectFormId}/issues/{issueId}/submit", d.MemberHandler.SubmitMyRectification)
+				me.Post("/rectifications/{rectFormId}/media", d.MemberHandler.UploadRectificationMedia)
+				me.Get("/rectifications/{rectFormId}/media/{mediaId}", d.MemberHandler.ServeRectificationMedia)
 			})
 		}
 
@@ -80,21 +84,24 @@ func NewRouter(d *Deps) chi.Router {
 		v1.Route("/admin", func(adm chi.Router) {
 			adm.Use(middleware.AdminAuth(d.AuthService))
 
-			// 超级管理员账号管理
+			// 超级管理员账号管理（含项目范围授权与删除）
 			adm.Route("/accounts", func(acc chi.Router) {
 				acc.Use(middleware.SuperAdminOnly)
 				acc.Get("/", d.AuthHandler.ListAccounts)
 				acc.Post("/", d.AuthHandler.CreateAccount)
 				acc.Patch("/{id}", d.AuthHandler.UpdateAccount)
+				acc.Put("/{id}/projects", d.AuthHandler.SetAccountProjects)
+				acc.Delete("/{id}", d.AuthHandler.DeleteAccount)
 			})
 
-			// 管理员：系统普通用户管理（CRUD + 批量导入文本/Excel）
+			// 管理员：系统普通用户管理（CRUD + 多项目绑定 + 批量导入文本/Excel）
 			adm.Route("/users", func(usr chi.Router) {
 				usr.Get("/", d.AuthHandler.ListUsers)
 				usr.Post("/", d.AuthHandler.CreateUser)
 				usr.Post("/batch", d.AuthHandler.BatchImportUsers)
 				usr.Post("/import-xlsx", d.AuthHandler.ImportUsersXLSX)
 				usr.Patch("/{id}", d.AuthHandler.UpdateUser)
+				usr.Put("/{id}/projects", d.FormHandler.SetUserProjects)
 				usr.Delete("/{id}", d.AuthHandler.DeleteUser)
 			})
 
@@ -102,10 +109,10 @@ func NewRouter(d *Deps) chi.Router {
 			adm.Get("/templates/tasks.xlsx", d.FormHandler.DownloadTasksTemplateXLSX)
 			adm.Get("/templates/members.xlsx", d.FormHandler.DownloadMembersTemplateXLSX)
 
-			// 跨项目风险预警与待复核总览
+			// 跨项目风险预警与待复核总览（按管理员范围过滤）
 			adm.Get("/projects/risk-overview", d.FormHandler.ListProjectRiskOverview)
 
-			// 跨表单待复核队列
+			// 跨表单待复核队列（按管理员范围过滤）
 			adm.Get("/review-queue", d.FormHandler.ListReviewQueue)
 
 			// 跨表单每日进度报表与全量数据导出
@@ -120,18 +127,22 @@ func NewRouter(d *Deps) chi.Router {
 				ex.Get("/{jobId}/download", d.ExportHandler.DownloadGlobalExport)
 			})
 
-			// 表单、名单、问题、进度、图片与异步导出
+			// 表单、项目、名单、问题、进度、图片与异步导出
 			adm.Route("/forms", func(fr chi.Router) {
 				fr.Get("/", d.FormHandler.ListForms)
 				fr.Post("/", d.FormHandler.CreateForm)
 
 				fr.Route("/{formId}", func(f chi.Router) {
+					f.Use(d.FormHandler.RequireFormAccess)
+
 					f.Get("/", d.FormHandler.GetForm)
 					f.Patch("/", d.FormHandler.UpdateForm)
 					f.Delete("/", d.FormHandler.DeleteForm)
 					f.Post("/duplicate", d.FormHandler.DuplicateForm)
 					f.Post("/duplicate-project", d.FormHandler.DuplicateProject)
 					f.Post("/rotate-link", d.FormHandler.RotateShareLink)
+					f.Post("/sync-project-members", d.FormHandler.SyncProjectMembers)
+					f.Post("/members/add-users", d.FormHandler.AddProjectMembersFromUsers)
 					f.Get("/progress", d.FormHandler.GetProgress)
 					f.Get("/progress/daily", d.FormHandler.GetFormDailyProgress)
 					f.Get("/progress/daily/export", d.ExportHandler.DownloadFormDailyProgress)
@@ -149,9 +160,11 @@ func NewRouter(d *Deps) chi.Router {
 					f.Post("/issues/batch", d.FormHandler.CreateIssuesBatch)
 					f.Post("/issues/import-xlsx", d.FormHandler.ImportTasksXLSX)
 					f.Patch("/issues/batch-schedule", d.FormHandler.BatchUpdateSchedule)
+					f.Patch("/issues/batch-reassign", d.FormHandler.BatchReassignIssues)
 					f.Post("/issues/batch-delete", d.FormHandler.BatchDeleteIssues)
 					f.Patch("/issues/{issueId}", d.FormHandler.UpdateIssue)
 					f.Delete("/issues/{issueId}", d.FormHandler.DeleteIssue)
+					f.Post("/issues/{issueId}/progress", d.FormHandler.SubmitAdminTaskProgress)
 					f.Post("/issues/{issueId}/reject", d.FormHandler.RejectIssue)
 					f.Post("/issues/{issueId}/reject-progress", d.FormHandler.RejectTaskProgress)
 					f.Get("/issues/{issueId}/progress-logs", d.FormHandler.ListTaskProgressLogs)

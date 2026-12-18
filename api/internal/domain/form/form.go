@@ -121,6 +121,10 @@ type Form struct {
 	ShareToken string
 	// PasscodeHash 可选访问口令 bcrypt 哈希；为空表示免口令
 	PasscodeHash string
+	// ParentProjectID 所属项目 ID（仅 kind=rectification 时可指向 kind=project 的父项目）
+	ParentProjectID *uuid.UUID
+	// ParentProjectTitle 所属项目标题（读取视图回填，便于面包屑展示）
+	ParentProjectTitle string
 	// CreatedBy 创建该表单的管理员 ID
 	CreatedBy uuid.UUID
 	// CreatedAt 创建时间
@@ -452,6 +456,8 @@ type FormSummary struct {
 	RedAlertCount int
 	// YellowAlertCount 处于黄色预警的任务数
 	YellowAlertCount int
+	// RectificationFormCount 项目关联的验收整改表单数量（仅 kind=project 有效）
+	RectificationFormCount int
 }
 
 // ActivityEvent 表单最近动态条目（新增、认领、部分整改、完全整改或驳回事件）。
@@ -660,6 +666,16 @@ type AssigneeProgress struct {
 	LatestSubmittedAt *time.Time
 }
 
+// MemberRectificationForm 登录普通用户在某项目下需要处理的整改表单及其个人问题列表。
+type MemberRectificationForm struct {
+	// Form 整改表单实体
+	Form *Form
+	// Assignee 当前用户在该整改表单中的责任人记录（可能为 nil，表示自主填报或尚未加入名单）
+	Assignee *Assignee
+	// Issues 该用户在此整改表单名下的问题项列表
+	Issues []*Issue
+}
+
 // FormListFilter 后台表单/项目列表筛选条件。
 type FormListFilter struct {
 	// Kind 可选按类型筛选（rectification / project）；空表示全部
@@ -668,6 +684,12 @@ type FormListFilter struct {
 	Query string
 	// Status 按表单状态筛选
 	Status FormStatus
+	// ParentProjectID 仅查询归属于指定项目的整改表单
+	ParentProjectID *uuid.UUID
+	// UnassignedProjectOnly 仅查询未归属任何项目的历史整改表单（parent_project_id IS NULL）
+	UnassignedProjectOnly bool
+	// ScopedAdminID 非 nil 时仅返回该普通管理员管理范围内的项目及关联表单
+	ScopedAdminID *uuid.UUID
 }
 
 // IssueListFilter 后台/公开问题列表筛选条件。
@@ -700,11 +722,21 @@ type Repository interface {
 	DeleteForm(ctx context.Context, id uuid.UUID) error
 	DuplicateForm(ctx context.Context, sourceFormID uuid.UUID, newForm *Form, copyAssignees, copyIssues bool) error
 	DuplicateProject(ctx context.Context, sourceFormID uuid.UUID, newForm *Form, copyAssignees, copyIssues bool, shiftDays int) error
+	CanAdminAccessForm(ctx context.Context, adminID, formID uuid.UUID) (bool, error)
+	ListAccessibleFormIDs(ctx context.Context, adminID uuid.UUID) ([]uuid.UUID, error)
+	AddProjectAdmin(ctx context.Context, projectID, adminID uuid.UUID) error
 	ListFormSummariesByUserID(ctx context.Context, userID uuid.UUID) ([]*FormSummary, error)
 	ListIssuesByUserID(ctx context.Context, userID uuid.UUID, formID *uuid.UUID) ([]*Issue, error)
+	ListMemberProjectRectifications(ctx context.Context, userID, projectID uuid.UUID) ([]*MemberRectificationForm, error)
+	FindAssigneeByUserID(ctx context.Context, formID, userID uuid.UUID) (*Assignee, error)
 	ListProjectRiskIssues(ctx context.Context) ([]*Issue, error)
+	ListProjectRiskIssuesScoped(ctx context.Context, scopedAdminID *uuid.UUID) ([]*Issue, error)
 	FindOrCreateProjectMemberForUser(ctx context.Context, formID, userID uuid.UUID, name, label, phone, pinCode string) (*Assignee, error)
+	AddUsersToProject(ctx context.Context, projectID uuid.UUID, userIDs []uuid.UUID) ([]*Assignee, int, error)
+	SetUserProjects(ctx context.Context, userID uuid.UUID, desiredProjectIDs []uuid.UUID, allowedProjectIDs []uuid.UUID) error
+	SyncProjectMembersToForm(ctx context.Context, projectID, rectFormID uuid.UUID) ([]*Assignee, int, error)
 	BatchUpdateIssueSchedule(ctx context.Context, formID uuid.UUID, issueIDs []uuid.UUID, startAt, dueAt *time.Time, updatedAt time.Time) (int, error)
+	BatchReassignIssues(ctx context.Context, formID uuid.UUID, issueIDs []uuid.UUID, targetAssigneeID *uuid.UUID, actorUserID *uuid.UUID, actorName string, now time.Time) (int, error)
 	DeleteIssuesBatch(ctx context.Context, formID uuid.UUID, issueIDs []uuid.UUID) (int, error)
 	RecordTaskProgress(ctx context.Context, logEntry *TaskProgressLog, photoIDs []uuid.UUID, newStatus IssueStatus) (*Issue, error)
 	ListTaskProgressLogs(ctx context.Context, formID, issueID uuid.UUID) ([]*TaskProgressLog, error)
@@ -737,6 +769,8 @@ type Repository interface {
 	SetIssueReviewed(ctx context.Context, formID, issueID uuid.UUID, reviewedAt *time.Time) (*Issue, error)
 	// ListReviewQueue 列出所有收集中表单里待复核的问题，按提交时间从早到晚。
 	ListReviewQueue(ctx context.Context) ([]*Issue, error)
+	// ListReviewQueueScoped 按管理员管理范围列出待复核问题；scopedAdminID 为 nil 表示全系统。
+	ListReviewQueueScoped(ctx context.Context, scopedAdminID *uuid.UUID) ([]*Issue, error)
 	// SetIssueDueAt 写入单独设置的整改期限；dueAt 为 nil 表示恢复按表单期限天数计算。
 	SetIssueDueAt(ctx context.Context, formID, issueID uuid.UUID, dueAt *time.Time) (*Issue, error)
 	GetFormProgress(ctx context.Context, formID uuid.UUID) (Progress, error)

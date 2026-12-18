@@ -1,24 +1,31 @@
+import { useReviewQueue } from "@entities/form/api/review-api";
 import { getIssueDisplayTitle } from "@entities/form/model/types";
 import {
 	computeTaskAlert,
 	extractISODate,
 	getTaskProgressPct,
 } from "@entities/project/model/deadline";
+import { ReviewInbox } from "@features/admin-review/ui/ReviewInbox";
 import { useProjectRiskOverview } from "@features/projects/api/projects-api";
 import { cn } from "@shared/lib/cn";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight } from "lucide-react";
+import { AlertTriangle, ArrowRight, ClipboardCheck } from "lucide-react";
+import { useState } from "react";
 
 export const Route = createFileRoute("/admin/projects/risk")({
 	component: AdminProjectRiskPage,
 });
 
 /**
- * 管理员跨项目风险与待复核总览：聚合全部开放项目中已超期、红/黄预警及待复核任务。
+ * 统一待办与风险中心（合并原「风险与待复核」与「整改待复核」，消除重复侧栏入口）：
+ * - 标签 1「项目任务预警与待复核」：聚合管理范围内开放项目的超期、红/黄预警与待复核任务；
+ * - 标签 2「验收整改待复核」：直接复用复核收件箱处理各项目整改表单提交。
  */
 function AdminProjectRiskPage() {
+	const [tab, setTab] = useState<"tasks" | "rectifications">("tasks");
 	const { data: issues = [], isLoading } = useProjectRiskOverview();
+	const { data: rectQueue = [] } = useReviewQueue();
 
 	const stats = issues.reduce(
 		(acc, iss) => {
@@ -33,122 +40,253 @@ function AdminProjectRiskPage() {
 	);
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col">
-			<header className="shrink-0 px-5 pt-6 pb-4 md:px-9">
-				<h1 className="font-display text-[26px] font-semibold">跨项目风险与待复核总览</h1>
-				<p className="mt-1 text-xs text-muted">
-					自动聚合全部开放项目中的已超期、红色预警、黄色预警及成员提交待复核任务，点击即可直达对应项目处理。
-				</p>
-				<div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-					<div className="rounded-2xl bg-st-rej-soft/70 p-4">
-						<div className="text-xs text-st-rej-fg">已超期任务</div>
-						<div className="num mt-1 text-2xl font-bold text-[#c8372d]">
-							{stats.overdue}
-						</div>
+		<div className="flex min-h-0 flex-1 flex-col bg-background">
+			<header className="shrink-0 border-b border-border bg-white px-4 py-4 md:px-8 md:py-5">
+				<div className="flex flex-wrap items-center justify-between gap-3">
+					<div>
+						<h1 className="font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+							待办与风险中心
+						</h1>
+						<p className="mt-1 text-xs text-muted">
+							集中处理您管理范围内的任务超期预警、进度待复核与项目验收整改复核。
+						</p>
 					</div>
-					<div className="rounded-2xl bg-st-rej-soft/45 p-4">
-						<div className="text-xs text-st-rej-fg">红色预警</div>
-						<div className="num mt-1 text-2xl font-bold text-[#c8372d]">
-							{stats.red}
-						</div>
-					</div>
-					<div className="rounded-2xl bg-st-part-soft/75 p-4">
-						<div className="text-xs text-st-part-fg">黄色预警</div>
-						<div className="num mt-1 text-2xl font-bold text-st-part-fg">
-							{stats.yellow}
-						</div>
-					</div>
-					<div className="rounded-2xl bg-brand-soft/80 p-4">
-						<div className="text-xs text-brand-deep">待复核提交</div>
-						<div className="num mt-1 text-2xl font-bold text-brand">{stats.review}</div>
+
+					<div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-paper p-1 text-xs">
+						<button
+							type="button"
+							onClick={() => setTab("tasks")}
+							className={cn(
+								"inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 font-medium whitespace-nowrap transition-colors",
+								tab === "tasks"
+									? "bg-white font-semibold text-brand shadow-2xs ring-1 ring-border"
+									: "text-muted hover:text-foreground",
+							)}
+						>
+							<AlertTriangle className="size-3.5" />
+							任务风险与待复核
+							<span className="num rounded bg-paper-2 px-1.5 py-0.5 text-[11px]">
+								{issues.length}
+							</span>
+						</button>
+						<button
+							type="button"
+							onClick={() => setTab("rectifications")}
+							className={cn(
+								"inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 font-medium whitespace-nowrap transition-colors",
+								tab === "rectifications"
+									? "bg-white font-semibold text-brand shadow-2xs ring-1 ring-border"
+									: "text-muted hover:text-foreground",
+							)}
+						>
+							<ClipboardCheck className="size-3.5" />
+							验收整改待复核
+							<span className="num rounded bg-paper-2 px-1.5 py-0.5 text-[11px]">
+								{rectQueue.length}
+							</span>
+						</button>
 					</div>
 				</div>
+
+				{tab === "tasks" && (
+					<div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+						<div className="rounded-xl border border-rose-200 bg-st-rej-soft/60 p-3">
+							<div className="text-[11px] font-medium text-st-rej-fg">已超期任务</div>
+							<div className="num mt-1 text-2xl font-bold text-rose-700">
+								{stats.overdue}
+							</div>
+						</div>
+						<div className="rounded-xl border border-rose-200/80 bg-st-rej-soft/35 p-3">
+							<div className="text-[11px] font-medium text-st-rej-fg">红色预警</div>
+							<div className="num mt-1 text-2xl font-bold text-rose-600">
+								{stats.red}
+							</div>
+						</div>
+						<div className="rounded-xl border border-amber-200 bg-st-part-soft/75 p-3">
+							<div className="text-[11px] font-medium text-st-part-fg">黄色预警</div>
+							<div className="num mt-1 text-2xl font-bold text-st-part-fg">
+								{stats.yellow}
+							</div>
+						</div>
+						<div className="rounded-xl border border-indigo-200 bg-brand-soft/80 p-3">
+							<div className="text-[11px] font-medium text-brand-deep">
+								任务待复核
+							</div>
+							<div className="num mt-1 text-2xl font-bold text-brand">
+								{stats.review}
+							</div>
+						</div>
+					</div>
+				)}
 			</header>
 
-			<ScrollArea
-				className="flex-1"
-				viewportClassName="px-5 pb-12 md:px-9"
-				aria-label="风险任务列表"
-			>
-				<div className="overflow-hidden rounded-2xl border border-[#e7ebf0] bg-white">
-					<div className="overflow-x-auto">
-						<table className="w-full border-collapse text-left text-xs">
-							<thead>
-								<tr className="border-b border-[#e7ebf0] bg-[#f8fafc] text-muted">
-									<th className="px-4 py-3 font-semibold">所属项目</th>
-									<th className="px-3 py-3 font-semibold">任务名称</th>
-									<th className="px-3 py-3 font-semibold">负责人</th>
-									<th className="px-3 py-3 font-semibold">截止日期</th>
-									<th className="px-3 py-3 font-semibold">当前状态</th>
-									<th className="px-3 py-3 font-semibold">进度</th>
-									<th className="px-4 py-3 text-right font-semibold">跳转</th>
-								</tr>
-							</thead>
-							<tbody className="divide-y divide-[#eef1f5]">
-								{isLoading && (
-									<tr>
-										<td colSpan={7} className="py-10 text-center text-muted">
-											正在扫描跨项目风险…
-										</td>
-									</tr>
-								)}
-								{!isLoading && issues.length === 0 && (
-									<tr>
-										<td colSpan={7} className="py-14 text-center text-muted">
-											全部项目运行平稳，当前无超期预警或待复核任务
-										</td>
-									</tr>
-								)}
-								{issues.map((iss) => {
-									const al = computeTaskAlert(iss);
-									const pct = getTaskProgressPct(iss);
-									return (
-										<tr key={iss.id} className="hover:bg-[#f8fafc]">
-											<td className="px-4 py-3 font-medium text-ink-2">
+			{tab === "rectifications" ? (
+				<div className="flex min-h-0 flex-1 flex-col">
+					<ReviewInbox />
+				</div>
+			) : (
+				<ScrollArea
+					className="flex-1"
+					viewportClassName="px-4 py-4 md:px-8 md:py-5"
+					aria-label="风险任务列表"
+				>
+					{/* 移动端卡片列表 */}
+					<div className="space-y-2.5 md:hidden">
+						{isLoading && (
+							<div className="rounded-xl border border-border bg-white py-10 text-center text-xs text-muted">
+								正在扫描项目风险…
+							</div>
+						)}
+						{!isLoading && issues.length === 0 && (
+							<div className="rounded-xl border border-border bg-white py-12 text-center text-xs text-muted">
+								管理范围内各项目运行平稳，当前无超期预警或待复核任务
+							</div>
+						)}
+						{issues.map((iss) => {
+							const al = computeTaskAlert(iss);
+							const pct = getTaskProgressPct(iss);
+							return (
+								<div
+									key={iss.id}
+									className="space-y-2 rounded-xl border border-border bg-white p-3.5 text-xs"
+								>
+									<div className="flex items-start justify-between gap-2">
+										<div className="min-w-0 flex-1">
+											<div className="text-[11px] font-medium text-muted">
 												{iss.form_title || "项目"}
-											</td>
-											<td className="px-3 py-3 font-semibold text-foreground">
+											</div>
+											<div className="mt-0.5 font-semibold text-foreground">
 												{getIssueDisplayTitle(iss)}
-											</td>
-											<td className="px-3 py-3 text-ink-2">
-												{iss.assignee_name || "未指派"}
-											</td>
-											<td className="num px-3 py-3 text-muted">
+											</div>
+										</div>
+										<span
+											className={cn(
+												"shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+												al.level === "overdue" || al.level === "red"
+													? "bg-st-rej-soft text-st-rej-fg"
+													: al.level === "yellow"
+														? "bg-st-part-soft text-st-part-fg"
+														: "bg-st-ok-soft text-st-ok-fg",
+											)}
+										>
+											{al.label}
+										</span>
+									</div>
+									<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+										<span className="text-muted">
+											{iss.assignee_name || "未指派"} · 截止{" "}
+											<span className="num">
 												{extractISODate(iss.due_at) || "—"}
-											</td>
-											<td className="px-3 py-3">
-												<span
-													className={cn(
-														"rounded-md px-2 py-0.5 font-medium",
-														al.level === "overdue" || al.level === "red"
-															? "bg-st-rej-soft text-st-rej-fg"
-															: al.level === "yellow"
-																? "bg-st-part-soft text-st-part-fg"
-																: "bg-st-ok-soft text-st-ok-fg",
-													)}
-												>
-													{al.label}
-												</span>
-											</td>
-											<td className="num px-3 py-3 font-bold">{pct}%</td>
-											<td className="px-4 py-3 text-right">
-												<Link
-													to="/admin/projects/$projectId"
-													params={{ projectId: iss.form_id }}
-													className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
-												>
-													处理
-													<ArrowRight className="size-3.5" />
-												</Link>
+											</span>{" "}
+											·{" "}
+											<strong className="num text-foreground">{pct}%</strong>
+										</span>
+										<Link
+											to="/admin/projects/$projectId"
+											params={{ projectId: iss.form_id }}
+											className="inline-flex items-center gap-1 font-semibold whitespace-nowrap text-brand"
+										>
+											去处理
+											<ArrowRight className="size-3.5" />
+										</Link>
+									</div>
+								</div>
+							);
+						})}
+					</div>
+
+					{/* 桌面端表格 */}
+					<div className="hidden overflow-hidden rounded-xl border border-border bg-white md:block">
+						<div className="overflow-x-auto">
+							<table className="w-full border-collapse text-left text-xs">
+								<thead>
+									<tr className="border-b border-border bg-paper text-muted">
+										<th className="px-4 py-2.5 font-semibold">所属项目</th>
+										<th className="px-3 py-2.5 font-semibold">任务名称</th>
+										<th className="px-3 py-2.5 font-semibold">负责人</th>
+										<th className="px-3 py-2.5 font-semibold">截止日期</th>
+										<th className="px-3 py-2.5 font-semibold">当前状态</th>
+										<th className="px-3 py-2.5 font-semibold">进度</th>
+										<th className="px-4 py-2.5 text-right font-semibold">
+											操作
+										</th>
+									</tr>
+								</thead>
+								<tbody className="divide-y divide-border">
+									{isLoading && (
+										<tr>
+											<td
+												colSpan={7}
+												className="py-10 text-center text-muted"
+											>
+												正在扫描项目风险…
 											</td>
 										</tr>
-									);
-								})}
-							</tbody>
-						</table>
+									)}
+									{!isLoading && issues.length === 0 && (
+										<tr>
+											<td
+												colSpan={7}
+												className="py-14 text-center text-muted"
+											>
+												管理范围内各项目运行平稳，当前无超期预警或待复核任务
+											</td>
+										</tr>
+									)}
+									{issues.map((iss) => {
+										const al = computeTaskAlert(iss);
+										const pct = getTaskProgressPct(iss);
+										return (
+											<tr key={iss.id} className="hover:bg-paper">
+												<td className="px-4 py-2.5 font-medium text-ink-2">
+													{iss.form_title || "项目"}
+												</td>
+												<td className="px-3 py-2.5 font-semibold text-foreground">
+													{getIssueDisplayTitle(iss)}
+												</td>
+												<td className="px-3 py-2.5 whitespace-nowrap text-ink-2">
+													{iss.assignee_name || "未指派"}
+												</td>
+												<td className="num px-3 py-2.5 whitespace-nowrap text-muted">
+													{extractISODate(iss.due_at) || "—"}
+												</td>
+												<td className="px-3 py-2.5 whitespace-nowrap">
+													<span
+														className={cn(
+															"rounded-md px-2 py-0.5 font-medium",
+															al.level === "overdue" ||
+																al.level === "red"
+																? "bg-st-rej-soft text-st-rej-fg"
+																: al.level === "yellow"
+																	? "bg-st-part-soft text-st-part-fg"
+																	: "bg-st-ok-soft text-st-ok-fg",
+														)}
+													>
+														{al.label}
+													</span>
+												</td>
+												<td className="num px-3 py-2.5 font-bold">
+													{pct}%
+												</td>
+												<td className="px-4 py-2.5 text-right whitespace-nowrap">
+													<Link
+														to="/admin/projects/$projectId"
+														params={{ projectId: iss.form_id }}
+														className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
+													>
+														处理
+														<ArrowRight className="size-3.5" />
+													</Link>
+												</td>
+											</tr>
+										);
+									})}
+								</tbody>
+							</table>
+						</div>
 					</div>
-				</div>
-			</ScrollArea>
+				</ScrollArea>
+			)}
 		</div>
 	);
 }

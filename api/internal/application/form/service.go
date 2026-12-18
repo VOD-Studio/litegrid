@@ -36,15 +36,17 @@ type CreateFormInput struct {
 	MaxItemsPerAssignee      int
 	MaxPhotosPerField        int
 	// DueDays 整改期限天数；0 表示不设期限
-	DueDays          int
-	StartDate        *time.Time
-	EndDate          *time.Time
-	WarnDaysBefore   *int
-	UrgentDaysBefore *int
-	AllowSelfJoin    *bool
-	RequireMemberPin *bool
-	Passcode         string
-	CreatedBy        uuid.UUID
+	DueDays            int
+	StartDate          *time.Time
+	EndDate            *time.Time
+	WarnDaysBefore     *int
+	UrgentDaysBefore   *int
+	AllowSelfJoin      *bool
+	RequireMemberPin   *bool
+	Passcode           string
+	ParentProjectID    *uuid.UUID
+	SyncProjectMembers *bool
+	CreatedBy          uuid.UUID
 }
 
 // CreateForm 创建新的整改表单或项目并生成高熵 Share Link 令牌。
@@ -59,6 +61,20 @@ func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.For
 	}
 	if !form.ValidFormKind(kind) {
 		return nil, shared.Validation("无效的类型")
+	}
+	var parentTitle string
+	if in.ParentProjectID != nil {
+		if kind != form.FormKindRectification {
+			return nil, shared.Validation("只有整改表单可以归属到项目")
+		}
+		parent, err := s.forms.GetFormByID(ctx, *in.ParentProjectID)
+		if err != nil {
+			return nil, shared.NotFound("所属项目")
+		}
+		if parent.Kind != form.FormKindProject {
+			return nil, shared.Validation("所属目标必须是项目")
+		}
+		parentTitle = parent.Title
 	}
 	mode := in.CollectionMode
 	if mode == "" {
@@ -141,12 +157,18 @@ func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.For
 		RequireMemberPin:         requireMemberPin,
 		ShareToken:               token,
 		PasscodeHash:             passcodeHash,
+		ParentProjectID:          in.ParentProjectID,
+		ParentProjectTitle:       parentTitle,
 		CreatedBy:                in.CreatedBy,
 		CreatedAt:                now,
 		UpdatedAt:                now,
 	}
 	if err := s.forms.CreateForm(ctx, f); err != nil {
 		return nil, err
+	}
+	// 项目内新建整改表单时默认自动带入项目成员名单（携带 user_id）
+	if f.ParentProjectID != nil && (in.SyncProjectMembers == nil || *in.SyncProjectMembers) {
+		_, _, _ = s.forms.SyncProjectMembersToForm(ctx, *f.ParentProjectID, f.ID)
 	}
 	return f, nil
 }
@@ -177,14 +199,16 @@ type UpdateFormInput struct {
 	MaxItemsPerAssignee      *int
 	MaxPhotosPerField        *int
 	// DueDays 整改期限天数；nil 表示不修改，0 表示取消期限
-	DueDays          *int
-	StartDate        *time.Time
-	EndDate          *time.Time
-	ClearDates       bool
-	WarnDaysBefore   *int
-	UrgentDaysBefore *int
-	AllowSelfJoin    *bool
-	RequireMemberPin *bool
+	DueDays            *int
+	StartDate          *time.Time
+	EndDate            *time.Time
+	ClearDates         bool
+	WarnDaysBefore     *int
+	UrgentDaysBefore   *int
+	AllowSelfJoin      *bool
+	RequireMemberPin   *bool
+	ParentProjectID    *uuid.UUID
+	ClearParentProject bool
 	// Passcode 为 nil 表示不修改；为空字符串表示清除口令；非空表示设置新口令（4-16 字符）
 	Passcode *string
 }
@@ -272,6 +296,23 @@ func (s *Service) UpdateForm(ctx context.Context, id uuid.UUID, in UpdateFormInp
 	if in.RequireMemberPin != nil {
 		f.RequireMemberPin = *in.RequireMemberPin
 	}
+	if in.ClearParentProject {
+		f.ParentProjectID = nil
+		f.ParentProjectTitle = ""
+	} else if in.ParentProjectID != nil {
+		if f.Kind != form.FormKindRectification {
+			return nil, shared.Validation("只有整改表单可以关联所属项目")
+		}
+		parent, err := s.forms.GetFormByID(ctx, *in.ParentProjectID)
+		if err != nil {
+			return nil, shared.NotFound("所属项目")
+		}
+		if parent.Kind != form.FormKindProject {
+			return nil, shared.Validation("所属目标必须是项目")
+		}
+		f.ParentProjectID = in.ParentProjectID
+		f.ParentProjectTitle = parent.Title
+	}
 	if in.Passcode != nil {
 		hash, err := hashOptionalPasscode(*in.Passcode)
 		if err != nil {
@@ -326,6 +367,8 @@ func (s *Service) DuplicateForm(ctx context.Context, sourceID uuid.UUID, in Dupl
 		DueDays:                  src.DueDays,
 		ShareToken:               token,
 		PasscodeHash:             "",
+		ParentProjectID:          src.ParentProjectID,
+		ParentProjectTitle:       src.ParentProjectTitle,
 		CreatedBy:                in.CreatedBy,
 		CreatedAt:                now,
 		UpdatedAt:                now,

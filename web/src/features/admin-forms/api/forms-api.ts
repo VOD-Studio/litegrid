@@ -64,6 +64,8 @@ export interface UpdateFormPayload {
 	/** 整改期限天数，0 表示不设期限 */
 	due_days?: number;
 	passcode?: string;
+	parent_project_id?: string | null;
+	clear_parent_project?: boolean;
 }
 
 /** 批量下发问题中的单条草稿项。 */
@@ -91,6 +93,41 @@ export function useAdminForms(q = "", status = "") {
 	});
 }
 
+/** 查询指定项目下的所有验收整改表单。 */
+export function useProjectRectificationForms(projectId: string) {
+	return useQuery({
+		queryKey: ["admin", "forms", "by-project", projectId] as const,
+		queryFn: async () => {
+			const params = new URLSearchParams({
+				kind: "rectification",
+				parent_project_id: projectId,
+			});
+			const res = await apiRequest<{ items: FormSummaryDTO[] }>(
+				`/api/v1/admin/forms?${params.toString()}`,
+			);
+			return res.items;
+		},
+		enabled: Boolean(projectId),
+	});
+}
+
+/** 从整改表单所属项目同步最新成员到该整改表单。 */
+export function useSyncProjectMembers(formId: string) {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: () =>
+			apiRequest<{ created: AssigneeDTO[]; skipped: number }>(
+				`/api/v1/admin/forms/${formId}/sync-project-members`,
+				{ method: "POST" },
+			),
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: formKeys.assignees(formId) });
+			void qc.invalidateQueries({ queryKey: formKeys.progress(formId) });
+			void qc.invalidateQueries({ queryKey: formKeys.all });
+		},
+	});
+}
+
 export function useAdminFormDetail(formId: string) {
 	return useQuery({
 		queryKey: formKeys.detail(formId),
@@ -113,6 +150,8 @@ export function useCreateForm() {
 			max_photos_per_field?: number;
 			due_days?: number;
 			passcode: string;
+			parent_project_id?: string | null;
+			sync_project_members?: boolean;
 		}) =>
 			apiRequest<FormDTO>("/api/v1/admin/forms", {
 				method: "POST",
@@ -120,6 +159,7 @@ export function useCreateForm() {
 			}),
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: formKeys.all });
+			void qc.invalidateQueries({ queryKey: ["admin", "projects"] });
 		},
 	});
 }
@@ -135,11 +175,12 @@ export function useUpdateForm(formId: string) {
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: formKeys.detail(formId) });
 			void qc.invalidateQueries({ queryKey: formKeys.all });
+			void qc.invalidateQueries({ queryKey: ["admin", "projects"] });
 		},
 	});
 }
 
-/** 按动态 formId 更新表单配置（用于表单列表行内快捷切换状态/编辑）。 */
+/** 按动态 formId 更新表单配置（用于表单列表行内快捷切换状态/编辑/归属项目）。 */
 export function useUpdateFormById() {
 	const qc = useQueryClient();
 	return useMutation({
@@ -151,6 +192,7 @@ export function useUpdateFormById() {
 		onSuccess: (_data, variables) => {
 			void qc.invalidateQueries({ queryKey: formKeys.detail(variables.formId) });
 			void qc.invalidateQueries({ queryKey: formKeys.all });
+			void qc.invalidateQueries({ queryKey: ["admin", "projects"] });
 		},
 	});
 }

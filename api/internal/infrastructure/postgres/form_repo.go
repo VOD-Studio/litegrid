@@ -31,48 +31,69 @@ func (r *FormRepository) CreateForm(ctx context.Context, f *form.Form) error {
 		warnDays = form.DefaultWarnDaysBefore
 		urgentDays = form.DefaultUrgentDaysBefore
 	}
-	_, err := r.pool.Exec(ctx, `
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return shared.Internal("开启创建表单事务失败", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	_, err = tx.Exec(ctx, `
 		INSERT INTO forms (
 			id, kind, collection_mode, title, description, status,
 			require_rectification_note, max_items_per_assignee, max_photos_per_field, due_days,
 			start_date, end_date, warn_days_before, urgent_days_before, allow_self_join, require_member_pin,
-			share_token, passcode_hash, created_by, created_at, updated_at
+			share_token, passcode_hash, parent_project_id, created_by, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
 	`, f.ID, string(f.Kind), string(f.CollectionMode), f.Title, f.Description, string(f.Status),
 		f.RequireRectificationNote, f.MaxItemsPerAssignee, f.EffectiveMaxPhotos(), f.DueDays,
 		f.StartDate, f.EndDate, warnDays, urgentDays, f.AllowSelfJoin, f.RequireMemberPin,
-		f.ShareToken, f.PasscodeHash, f.CreatedBy, f.CreatedAt, f.UpdatedAt)
+		f.ShareToken, f.PasscodeHash, f.ParentProjectID, f.CreatedBy, f.CreatedAt, f.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return shared.Conflict("分享令牌冲突，请重试")
 		}
 		return shared.Internal("创建表单失败", err)
 	}
+	if f.Kind == form.FormKindProject {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO project_admins (project_id, admin_id, created_at)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (project_id, admin_id) DO NOTHING
+		`, f.ID, f.CreatedBy, f.CreatedAt); err != nil {
+			return shared.Internal("授权项目创建者失败", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return shared.Internal("提交创建表单失败", err)
+	}
 	return nil
 }
 
 func (r *FormRepository) GetFormByID(ctx context.Context, id uuid.UUID) (*form.Form, error) {
-	return r.getForm(ctx, `WHERE id = $1`, id)
+	return r.getForm(ctx, `WHERE f.id = $1`, id)
 }
 
 func (r *FormRepository) GetFormByShareToken(ctx context.Context, token string) (*form.Form, error) {
-	return r.getForm(ctx, `WHERE share_token = $1`, token)
+	return r.getForm(ctx, `WHERE f.share_token = $1`, token)
 }
 
 func (r *FormRepository) getForm(ctx context.Context, where string, arg any) (*form.Form, error) {
 	var f form.Form
 	var kind, collectionMode, status string
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, kind, collection_mode, title, description, status,
-		       require_rectification_note, max_items_per_assignee, max_photos_per_field, due_days,
-		       start_date, end_date, warn_days_before, urgent_days_before, allow_self_join, require_member_pin,
-		       share_token, passcode_hash, created_by, created_at, updated_at
-		FROM forms `+where, arg).Scan(
+		SELECT f.id, f.kind, f.collection_mode, f.title, f.description, f.status,
+		       f.require_rectification_note, f.max_items_per_assignee, f.max_photos_per_field, f.due_days,
+		       f.start_date, f.end_date, f.warn_days_before, f.urgent_days_before, f.allow_self_join, f.require_member_pin,
+		       f.share_token, f.passcode_hash, f.parent_project_id, COALESCE(pp.title, ''),
+		       f.created_by, f.created_at, f.updated_at
+		FROM forms f
+		LEFT JOIN forms pp ON pp.id = f.parent_project_id
+		`+where, arg).Scan(
 		&f.ID, &kind, &collectionMode, &f.Title, &f.Description, &status,
 		&f.RequireRectificationNote, &f.MaxItemsPerAssignee, &f.MaxPhotosPerField, &f.DueDays,
 		&f.StartDate, &f.EndDate, &f.WarnDaysBefore, &f.UrgentDaysBefore, &f.AllowSelfJoin, &f.RequireMemberPin,
-		&f.ShareToken, &f.PasscodeHash,
+		&f.ShareToken, &f.PasscodeHash, &f.ParentProjectID, &f.ParentProjectTitle,
 		&f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -98,6 +119,21 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 		args = append(args, string(filter.Status))
 		conds = append(conds, fmt.Sprintf("f.status = $%d", len(args)))
 	}
+	if filter.ParentProjectID != nil {
+		args = append(args, *filter.ParentProjectID)
+		conds = append(conds, fmt.Sprintf("f.parent_project_id = $%d", len(args)))
+	} else if filter.UnassignedProjectOnly {
+		conds = append(conds, "f.kind = 'rectification' AND f.parent_project_id IS NULL")
+	}
+	if filter.ScopedAdminID != nil {
+		args = append(args, *filter.ScopedAdminID)
+		pIdx := len(args)
+		conds = append(conds, fmt.Sprintf(`(
+			(f.kind = 'project' AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $%d) OR f.created_by = $%d))
+			OR (f.kind = 'rectification' AND f.parent_project_id IS NOT NULL AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $%d) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $%d)))
+			OR (f.kind = 'rectification' AND f.parent_project_id IS NULL AND f.created_by = $%d)
+		)`, pIdx, pIdx, pIdx, pIdx, pIdx))
+	}
 	if q := strings.TrimSpace(filter.Query); q != "" {
 		args = append(args, "%"+q+"%")
 		conds = append(conds, fmt.Sprintf("(f.title ILIKE $%d OR f.description ILIKE $%d)", len(args), len(args)))
@@ -111,7 +147,8 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 		SELECT f.id, f.kind, f.collection_mode, f.title, f.description, f.status,
 		       f.require_rectification_note, f.max_items_per_assignee, f.max_photos_per_field, f.due_days,
 		       f.start_date, f.end_date, f.warn_days_before, f.urgent_days_before, f.allow_self_join, f.require_member_pin,
-		       f.share_token, f.passcode_hash, f.created_by, f.created_at, f.updated_at,
+		       f.share_token, f.passcode_hash, f.parent_project_id, COALESCE(pp.title, ''),
+		       f.created_by, f.created_at, f.updated_at,
 		       COALESCE(a.cnt, 0) AS assignee_count,
 		       COALESCE(i.submitted_assignee_cnt, 0) AS submitted_assignee_cnt,
 		       COALESCE(i.unassigned_cnt, 0) AS unassigned_cnt,
@@ -124,8 +161,16 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 		       COALESCE(i.avg_progress, 0) AS avg_progress,
 		       COALESCE(i.overdue_cnt, 0) AS overdue_cnt,
 		       COALESCE(i.red_cnt, 0) AS red_cnt,
-		       COALESCE(i.yellow_cnt, 0) AS yellow_cnt
+		       COALESCE(i.yellow_cnt, 0) AS yellow_cnt,
+		       COALESCE(rf.cnt, 0) AS rectification_form_cnt
 		FROM forms f
+		LEFT JOIN forms pp ON pp.id = f.parent_project_id
+		LEFT JOIN (
+			SELECT parent_project_id, COUNT(*) AS cnt
+			FROM forms
+			WHERE kind = 'rectification' AND parent_project_id IS NOT NULL
+			GROUP BY parent_project_id
+		) rf ON rf.parent_project_id = f.id
 		LEFT JOIN (
 			SELECT form_id, COUNT(*) AS cnt FROM assignees GROUP BY form_id
 		) a ON a.form_id = f.id
@@ -175,16 +220,17 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 		var f form.Form
 		var kind, collectionMode, status string
 		var assigneeCount, submittedAssigneeCount, unassignedCount, pending, partial, rectified, rejected, reviewCount int
-		var avgProgress, overdueCnt, redCnt, yellowCnt int
+		var avgProgress, overdueCnt, redCnt, yellowCnt, rectFormCnt int
 		var latestSubmitted *time.Time
 		if err := rows.Scan(
 			&f.ID, &kind, &collectionMode, &f.Title, &f.Description, &status,
 			&f.RequireRectificationNote, &f.MaxItemsPerAssignee, &f.MaxPhotosPerField, &f.DueDays,
 			&f.StartDate, &f.EndDate, &f.WarnDaysBefore, &f.UrgentDaysBefore, &f.AllowSelfJoin, &f.RequireMemberPin,
-			&f.ShareToken, &f.PasscodeHash, &f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
+			&f.ShareToken, &f.PasscodeHash, &f.ParentProjectID, &f.ParentProjectTitle,
+			&f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
 			&assigneeCount, &submittedAssigneeCount, &unassignedCount,
 			&pending, &partial, &rectified, &rejected, &latestSubmitted, &reviewCount,
-			&avgProgress, &overdueCnt, &redCnt, &yellowCnt,
+			&avgProgress, &overdueCnt, &redCnt, &yellowCnt, &rectFormCnt,
 		); err != nil {
 			return nil, shared.Internal("读取表单列表失败", err)
 		}
@@ -203,6 +249,7 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 			OverdueCount:           overdueCnt,
 			RedAlertCount:          redCnt,
 			YellowAlertCount:       yellowCnt,
+			RectificationFormCount: rectFormCnt,
 		})
 	}
 	return result, rows.Err()
@@ -215,13 +262,13 @@ func (r *FormRepository) UpdateForm(ctx context.Context, f *form.Form) error {
 		    require_rectification_note = $6, max_items_per_assignee = $7, max_photos_per_field = $8,
 		    share_token = $9, passcode_hash = $10, updated_at = $11, due_days = $12,
 		    start_date = $13, end_date = $14, warn_days_before = $15, urgent_days_before = $16,
-		    allow_self_join = $17, require_member_pin = $18
+		    allow_self_join = $17, require_member_pin = $18, parent_project_id = $19
 		WHERE id = $1
 	`, f.ID, string(f.CollectionMode), f.Title, f.Description, string(f.Status),
 		f.RequireRectificationNote, f.MaxItemsPerAssignee, f.EffectiveMaxPhotos(),
 		f.ShareToken, f.PasscodeHash, f.UpdatedAt, f.DueDays,
 		f.StartDate, f.EndDate, f.WarnDaysBefore, f.UrgentDaysBefore,
-		f.AllowSelfJoin, f.RequireMemberPin)
+		f.AllowSelfJoin, f.RequireMemberPin, f.ParentProjectID)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return shared.Conflict("分享令牌冲突，请重试")
@@ -257,12 +304,12 @@ func (r *FormRepository) DuplicateForm(ctx context.Context, sourceFormID uuid.UU
 		INSERT INTO forms (
 			id, kind, collection_mode, title, description, status,
 			require_rectification_note, max_items_per_assignee, max_photos_per_field, due_days,
-			share_token, passcode_hash, created_by, created_at, updated_at
+			share_token, passcode_hash, parent_project_id, created_by, created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 	`, newForm.ID, string(newForm.Kind), string(newForm.CollectionMode), newForm.Title, newForm.Description, string(newForm.Status),
 		newForm.RequireRectificationNote, newForm.MaxItemsPerAssignee, newForm.EffectiveMaxPhotos(), newForm.DueDays,
-		newForm.ShareToken, newForm.PasscodeHash, newForm.CreatedBy, newForm.CreatedAt, newForm.UpdatedAt); err != nil {
+		newForm.ShareToken, newForm.PasscodeHash, newForm.ParentProjectID, newForm.CreatedBy, newForm.CreatedAt, newForm.UpdatedAt); err != nil {
 		return shared.Internal("创建副本表单失败", err)
 	}
 
@@ -761,11 +808,29 @@ func (r *FormRepository) ListIssuesByForms(ctx context.Context, formIDs []uuid.U
 
 // ListReviewQueue 列出收集中表单里已提交、尚未确认的完全/部分整改，最早提交的排在前面。
 func (r *FormRepository) ListReviewQueue(ctx context.Context) ([]*form.Issue, error) {
+	return r.ListReviewQueueScoped(ctx, nil)
+}
+
+// ListReviewQueueScoped 按管理员管理范围列出待复核问题（scopedAdminID 为 nil 时返回全系统）。
+func (r *FormRepository) ListReviewQueueScoped(ctx context.Context, scopedAdminID *uuid.UUID) ([]*form.Issue, error) {
+	if scopedAdminID == nil {
+		return r.queryIssues(ctx, `
+			WHERE f.status = 'open'
+			  AND f.kind = 'rectification'
+			  AND i.status IN ('partial', 'rectified')
+			  AND rec.submitted_at IS NOT NULL
+			  AND rec.reviewed_at IS NULL`, nil, issueOrderSubmitted)
+	}
 	return r.queryIssues(ctx, `
 		WHERE f.status = 'open'
+		  AND f.kind = 'rectification'
 		  AND i.status IN ('partial', 'rectified')
 		  AND rec.submitted_at IS NOT NULL
-		  AND rec.reviewed_at IS NULL`, nil, issueOrderSubmitted)
+		  AND rec.reviewed_at IS NULL
+		  AND (
+		      (f.parent_project_id IS NOT NULL AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $1) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $1)))
+		      OR (f.parent_project_id IS NULL AND f.created_by = $1)
+		  )`, []any{*scopedAdminID}, issueOrderSubmitted)
 }
 
 // SetIssueDueAt 写入或清空单独设置的整改期限。

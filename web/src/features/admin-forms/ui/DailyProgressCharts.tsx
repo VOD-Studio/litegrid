@@ -30,12 +30,12 @@ const STATUS_COLORS = {
 	rejected: "#c8372d",
 	pending: "#dde2e9",
 	created: "#8a93a3",
-	rate: "#1f5bd8",
+	rate: "#4f46e5",
 } as const;
 
 /** 责任人占比 8 色循环色板（对齐 UED Reports.dc.html） */
 const ASSIGNEE_PALETTE = [
-	"#1f5bd8",
+	"#4f46e5",
 	"#14a3b8",
 	"#7c5cd6",
 	"#e0782e",
@@ -568,7 +568,7 @@ export function DailyProgressCharts({
 								orientation="right"
 								domain={[0, 100]}
 								unit="%"
-								tick={{ fontSize: 11, fill: "#1f5bd8" }}
+								tick={{ fontSize: 11, fill: "#4f46e5" }}
 								tickLine={false}
 								axisLine={false}
 								width={42}
@@ -806,8 +806,8 @@ export function DailyProgressCharts({
 							>
 								<defs>
 									<linearGradient id="lgCumRectGrad" x1="0" y1="0" x2="0" y2="1">
-										<stop offset="5%" stopColor="#1f5bd8" stopOpacity={0.22} />
-										<stop offset="95%" stopColor="#1f5bd8" stopOpacity={0.03} />
+										<stop offset="5%" stopColor="#4f46e5" stopOpacity={0.22} />
+										<stop offset="95%" stopColor="#4f46e5" stopOpacity={0.03} />
 									</linearGradient>
 								</defs>
 								<CartesianGrid
@@ -841,7 +841,7 @@ export function DailyProgressCharts({
 									type="monotone"
 									dataKey="cumulative_rectified"
 									name="累计完全整改"
-									stroke="#1f5bd8"
+									stroke="#4f46e5"
 									fill="url(#lgCumRectGrad)"
 									strokeWidth={2.4}
 								/>

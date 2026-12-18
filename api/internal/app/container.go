@@ -90,7 +90,7 @@ func NewContainer(ctx context.Context, cfg *config.Config) (*Container, error) {
 		FormHandler:   handler.NewFormHandler(formSvc, mediaSvc),
 		PublicHandler: handler.NewPublicHandler(pubSvc, mediaSvc, cfg.CookieSecure),
 		MemberHandler: handler.NewMemberHandler(formSvc, mediaSvc),
-		ExportHandler: handler.NewExportHandler(exportSvc),
+		ExportHandler: handler.NewExportHandler(exportSvc).WithFormService(formSvc),
 	})
 
 	return &Container{

@@ -252,8 +252,30 @@ erDiagram
 
 ---
 
-## 7. 二期规划（预留扩展）
+## 7. 项目中心化、分权管理与工程风改版（迁移 0007）
 
-以下能力按确认范围留作二期迭代，当前架构已预留扩展位：
+新增迁移 [0007_project_hierarchy_rbac.up.sql](../api/migrations/0007_project_hierarchy_rbac.up.sql) 与相应接口、界面升级：
+
+1. **项目层级组织（`forms.parent_project_id`）**：
+   - 每个项目（`kind='project'`）下既可发布工作任务，也可挂载多份验收整改表单（`kind='rectification', parent_project_id = project.id`）；
+   - 创建项目整改表单默认自动同步项目成员名单，表单工作台支持一键「同步项目成员」；历史独立整改表单可通过项目总览页折叠区一键归属到目标项目。
+2. **超级管理员与普通管理员分权（`project_admins`）**：
+   - `super_admin` 拥有全局所有项目权限及管理员账号/负责项目范围管理（`PUT /api/v1/admin/accounts/{id}/projects`、`DELETE /api/v1/admin/accounts/{id}`），且仅超级管理员可全局禁用或删除系统普通用户；
+   - `admin` 仅能访问 `project_admins` 授权范围或本人创建的项目及其下属整改表单，由中间件 `FormHandler.RequireFormAccess` 与 scoped 列表/报表/导出接口统一兜底隔离。
+3. **多项目成员关联、批量指派、任务转派与管理员进度填报**：
+   - 用户与项目多对多关联：`POST /api/v1/admin/forms/{formId}/members/add-users` 与 `PUT /api/v1/admin/users/{id}/projects`；
+   - `MultiTaskComposerSheet` 支持「批量指派给指定用户」与「逐行指定负责人」双模式；
+   - 单个/批量转派：`PATCH /api/v1/admin/forms/{formId}/issues/batch-reassign`，事务内自动向 `task_progress_logs` 写入 `【任务转派】` 审计记录；
+   - 管理员直接填报进度：`POST /api/v1/admin/forms/{formId}/issues/{issueId}/progress`；
+   - 登录成员端（`/my/projects/$projectId`）新增「项目整改」标签页，支持通过 `GET /api/v1/me/projects/{formId}/rectifications` 与 `POST /api/v1/me/rectifications/{rectFormId}/issues/{issueId}/submit` 免口令在线提交整改。
+4. **现代极简工程风 UI 与移动端适配**：
+   - 替换原无边框纸面风格为深石板灰固定侧栏（`#0f172a`）+ 1px 清晰边框 + 靛蓝主色（`#4f46e5`）；
+   - 重组管理侧栏为三大分组（工作概览 / 全部项目 / 组织与权限），全局统一导入（`FileInput`）与导出（`FileOutput`）图标语义，并为管理端与成员端补齐移动端抽屉导航与卡片列表布局。
+
+---
+
+## 8. 后续规划（预留扩展）
+
+以下能力按确认范围留作后续迭代，当前架构已预留扩展位：
 - **外部主动提醒推送**：基于后台定时协程，每日固定时段扫描 `overdue / red / yellow` 任务，通过企业微信 / 钉钉 / 飞书群机器人 Webhook 或邮件发送汇总提醒。
 - **成员多项目日历视图与资源负载统计**：基于 `assignees.user_id` 跨项目聚合个人排期密度。

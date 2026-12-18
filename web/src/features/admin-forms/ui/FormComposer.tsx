@@ -58,10 +58,17 @@ function randomPasscode() {
  * 一页完成的新建 / 继续设置表单：起名后即建草稿并自动保存名称、须知、规则与名单；
  * 问题在本页编辑，发布或存草稿时按 per_item 一次提交。右侧可展开真实填报页的实时预览。
  */
-export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
+export function FormComposer({
+	initialForm,
+	parentProjectId,
+}: {
+	initialForm?: FormDTO;
+	parentProjectId?: string;
+}) {
 	const navigate = useNavigate();
 	const [form, setForm] = useState<FormDTO | null>(initialForm ?? null);
 	const formId = form?.id ?? "";
+	const effectiveParentProjectId = initialForm?.parent_project_id ?? parentProjectId ?? null;
 
 	const [title, setTitle] = useState(initialForm?.title ?? "");
 	const [desc, setDesc] = useState(initialForm?.description ?? "");
@@ -95,7 +102,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 	const [expanded, setExpanded] = useState<string | null>(null);
 	const [issueInput, setIssueInput] = useState("");
 
-	// 起名后自动建草稿（只建一次）
+	// 起名后自动建草稿（只建一次）；若归属项目则后端自动带入项目成员名单
 	const creating = useRef(false);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 只由标题触发首次创建
 	useEffect(() => {
@@ -113,6 +120,8 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 					max_items_per_assignee: maxItems,
 					due_days: mode === "self_report" ? 0 : dueDays,
 					passcode: passOn ? passcode : "",
+					parent_project_id: effectiveParentProjectId,
+					sync_project_members: Boolean(effectiveParentProjectId),
 				});
 				setForm(created);
 				window.history.replaceState(null, "", `/admin/forms/${created.id}/setup`);
@@ -289,17 +298,35 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 
 	return (
 		<div className="flex h-dvh flex-col bg-paper">
-			<header className="flex h-16 shrink-0 items-center gap-3 pr-5 pl-[22px]">
-				<Link
-					to="/admin"
-					aria-label="返回整改表单"
-					className="flex size-[34px] items-center justify-center rounded-[9px] text-muted hover:bg-mist hover:text-foreground"
-				>
-					<ChevronLeft className="size-[18px]" />
-				</Link>
-				<LogoMark size={26} />
-				<span className="font-medium">{initialForm ? "继续设置表单" : "新建表单"}</span>
-				<span className="inline-flex w-[120px] items-center gap-1.5 text-[12.5px] text-muted">
+			<header className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b border-line bg-white px-4 py-2 md:px-6">
+				{effectiveParentProjectId ? (
+					<Link
+						to="/admin/projects/$projectId"
+						params={{ projectId: effectiveParentProjectId }}
+						aria-label="返回所属项目"
+						className="flex size-8 items-center justify-center rounded-md border border-line text-muted hover:bg-paper hover:text-foreground"
+					>
+						<ChevronLeft className="size-[18px]" />
+					</Link>
+				) : (
+					<Link
+						to="/admin"
+						aria-label="返回项目总览"
+						className="flex size-8 items-center justify-center rounded-md border border-line text-muted hover:bg-paper hover:text-foreground"
+					>
+						<ChevronLeft className="size-[18px]" />
+					</Link>
+				)}
+				<LogoMark size={24} />
+				<span className="font-semibold text-foreground">
+					{initialForm ? "继续设置整改表单" : "新建整改表单"}
+				</span>
+				{effectiveParentProjectId && (
+					<span className="hidden rounded bg-brand-soft px-2 py-0.5 text-[11.5px] font-medium text-brand sm:inline-block">
+						归属项目 · 自动同步项目成员
+					</span>
+				)}
+				<span className="inline-flex items-center gap-1.5 text-[12px] text-muted">
 					<span
 						className={cn(
 							"size-[7px] rounded-full",
@@ -309,7 +336,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 					{saving ? "正在保存…" : form ? "草稿已自动保存" : "起名后自动保存"}
 				</span>
 				<span className="flex-1" />
-				<span className="hidden min-w-[160px] text-right text-[13px] text-muted md:block">
+				<span className="hidden text-right text-[12.5px] text-muted md:block">
 					{missing.length ? `还差：${missing.join("、")}` : ""}
 				</span>
 				<button
@@ -317,18 +344,20 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 					onClick={() => setPreview((v) => !v)}
 					aria-pressed={preview}
 					className={cn(
-						"hidden h-9 items-center gap-2 rounded-[10px] px-3.5 font-medium transition-colors lg:inline-flex",
-						preview ? "bg-ink text-paper" : "bg-paper-2 text-ink-2 hover:bg-mist",
+						"hidden h-8 items-center gap-1.5 rounded-md border px-3 text-[13px] font-medium transition-colors lg:inline-flex",
+						preview
+							? "border-ink bg-ink text-white"
+							: "border-line bg-white text-ink-2 hover:bg-paper",
 					)}
 				>
-					<Smartphone className="size-4" />
+					<Smartphone className="size-3.5" />
 					预览填报页
 				</button>
 				{form && (
 					<button
 						type="button"
 						onClick={() => void saveDraft()}
-						className="h-9 rounded-[10px] px-3.5 font-medium text-ink-2 hover:bg-mist"
+						className="h-8 rounded-md border border-line bg-white px-3 text-[13px] font-medium text-ink-2 hover:bg-paper"
 					>
 						存为草稿
 					</button>
@@ -337,7 +366,7 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 					type="button"
 					onClick={() => void publish()}
 					disabled={!form || missing.length > 0 || uploading || batchIssues.isPending}
-					className="h-9 w-24 rounded-[10px] bg-brand font-medium text-white transition-colors hover:bg-brand-deep disabled:bg-mist-2 disabled:text-[#8792a2]"
+					className="h-8 rounded-md bg-brand px-4 text-[13px] font-medium text-white transition-colors hover:bg-brand-deep disabled:bg-mist-2 disabled:text-[#8792a2]"
 				>
 					{batchIssues.isPending || (updateForm.isPending && !saving)
 						? "发布中…"
@@ -345,9 +374,9 @@ export function FormComposer({ initialForm }: { initialForm?: FormDTO }) {
 				</button>
 			</header>
 
-			<div className="mx-2.5 mb-2.5 flex min-h-0 flex-1 overflow-hidden rounded-[18px] bg-white shadow-[var(--shadow-soft)]">
+			<div className="flex min-h-0 flex-1 overflow-hidden bg-white">
 				<ScrollArea className="flex-1" viewportClassName="p-0" aria-label="表单编辑区">
-					<div className="mx-auto max-w-[680px] px-6 pt-11 pb-24 md:px-10">
+					<div className="mx-auto max-w-[680px] px-4 pt-8 pb-24 sm:px-6 md:px-10">
 						<input
 							value={title}
 							onChange={(e) => setTitle(e.target.value)}

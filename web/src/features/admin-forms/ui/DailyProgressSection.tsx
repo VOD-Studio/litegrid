@@ -38,7 +38,7 @@ const PRESETS: Array<{
 ];
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"] as const;
-const FORM_DOT_COLORS = ["#1f5bd8", "#14a3b8", "#7c5cd6", "#e0782e", "#d6457a", "#5c8f2e"] as const;
+const FORM_DOT_COLORS = ["#4f46e5", "#0891b2", "#7c3aed", "#d97706", "#db2777", "#16a34a"] as const;
 
 const SUMMARY_SORT_HINTS: Record<SummarySortKey, string> = {
 	rate: "按个人完成率排序",
@@ -100,9 +100,9 @@ function hashColorIndex(text: string): number {
 }
 
 function matrixHeatTone(rect: number, part: number): { bg: string; fg: string } {
-	if (rect >= 3) return { bg: "#1f5bd8", fg: "#ffffff" };
-	if (rect === 2) return { bg: "#9dbbf2", fg: "#123a8c" };
-	if (rect === 1) return { bg: "#d3e1fa", fg: "#1747ae" };
+	if (rect >= 3) return { bg: "#4f46e5", fg: "#ffffff" };
+	if (rect === 2) return { bg: "#a5b4fc", fg: "#312e81" };
+	if (rect === 1) return { bg: "#e0e7ff", fg: "#3730a3" };
 	if (part > 0) return { bg: "var(--st-part-soft)", fg: "var(--st-part-fg)" };
 	return { bg: "#eef1f5", fg: "transparent" };
 }

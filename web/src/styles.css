@@ -3,10 +3,9 @@
 @import "./shared/ui/data-table/table.css";
 
 /*
- * Litegrid 主题（钴蓝·图纸）：只改令牌，不改 HeroUI 组件结构。
- * - 冷白底 + 白色纸面 + 蓝灰阶，层次靠色块与单档软阴影而非描边。
- * - 唯一强调色为钴蓝 #1f5bd8（白字对比度 5.9:1）；状态色另成一组且用图标形状区分。
- * - 字段为无边框色块，聚焦用内描边，避免在 overflow 容器里被裁切。
+ * Litegrid 主题（现代极简工程风 · Linear / Plane 风格）：
+ * - 清晰 1px 边框 + 深石板灰侧栏 + 靛蓝主色 #4f46e5 + 高密度专业表格与卡片。
+ * - 输入框采用白底 + 1px 清晰描边，聚焦呈现内侧靛蓝环，脱离无边框纸感风格。
  */
 @layer base {
 	:root,
@@ -16,70 +15,70 @@
 	[data-theme="default"] {
 		color-scheme: light;
 
-		--background: #f5f7fa;
-		--foreground: #0f1b2d;
-		--muted: #5b6577;
+		--background: #f8fafc;
+		--foreground: #0f172a;
+		--muted: #64748b;
 
 		--surface: #ffffff;
-		--surface-foreground: #0f1b2d;
-		--surface-secondary: #eef1f5;
-		--surface-tertiary: #e7ebf0;
+		--surface-foreground: #0f172a;
+		--surface-secondary: #f1f5f9;
+		--surface-tertiary: #e2e8f0;
 		--overlay: #ffffff;
-		--overlay-foreground: #0f1b2d;
+		--overlay-foreground: #0f172a;
 
-		--default: #e7ebf0;
-		--default-foreground: #2e3a4d;
+		--default: #f1f5f9;
+		--default-foreground: #334155;
 
-		--accent: #1f5bd8;
+		--accent: #4f46e5;
 		--accent-foreground: #ffffff;
-		--focus: #1f5bd8;
-		--link: #1f5bd8;
+		--focus: #4f46e5;
+		--link: #4f46e5;
 
-		--success: #23855a;
+		--success: #059669;
 		--success-foreground: #ffffff;
-		--warning: #c48a0a;
-		--warning-foreground: #0f1b2d;
-		--danger: #c8372d;
+		--warning: #d97706;
+		--warning-foreground: #0f172a;
+		--danger: #dc2626;
 		--danger-foreground: #ffffff;
 
-		--border: #dde2e9;
-		--separator: #e7ebf0;
+		--border: #e2e8f0;
+		--separator: #e2e8f0;
 		--segment: #ffffff;
-		--segment-foreground: #0f1b2d;
+		--segment-foreground: #0f172a;
 
-		--radius: 0.625rem;
-		--field-radius: 0.625rem;
-		--field-background: #eef1f5;
-		--field-foreground: #0f1b2d;
-		--field-placeholder: #8792a2;
-		--field-border: transparent;
-		--field-border-width: 0px;
-		--field-shadow: none;
+		--radius: 0.5rem;
+		--field-radius: 0.5rem;
+		--field-background: #ffffff;
+		--field-foreground: #0f172a;
+		--field-placeholder: #94a3b8;
+		--field-border: #cbd5e1;
+		--field-border-width: 1px;
+		--field-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
 		--field-focus: #ffffff;
 
-		/* 阴影规范对齐 violet：只有一档环境软阴影，浮层不加描边 */
-		--shadow-soft: 0 4px 24px rgb(0 0 0 / 0.05);
+		/* 工程风克制微阴影 + 清晰边框 */
+		--shadow-soft: 0 1px 3px rgb(15 23 42 / 0.06), 0 1px 2px rgb(15 23 42 / 0.04);
+		--shadow-popover: 0 10px 28px -6px rgb(15 23 42 / 0.14), 0 0 0 1px rgb(15 23 42 / 0.06);
 		--surface-shadow: var(--shadow-soft);
-		--overlay-shadow: var(--shadow-soft);
-		--backdrop: rgba(15, 27, 45, 0.28);
-		/* 纸色遮罩与半透明浮条令牌对齐 violet */
-		--scrim-paper: color-mix(in oklab, var(--background) 90%, transparent);
-		--scrim-blur: 20px;
-		--sheet-translucent: color-mix(in oklab, var(--surface) 90%, transparent);
+		--overlay-shadow: var(--shadow-popover);
+		--backdrop: rgba(15, 23, 42, 0.45);
+		--scrim-paper: color-mix(in oklab, var(--background) 92%, transparent);
+		--scrim-blur: 16px;
+		--sheet-translucent: color-mix(in oklab, var(--surface) 94%, transparent);
 
-		/* 业务状态色：完全整改 / 部分整改 / 驳回 / 待整改；-fg 为浅底上的文字色（≥ 4.5:1） */
-		--st-ok: #23855a;
-		--st-ok-soft: #e3f3ea;
-		--st-ok-fg: #17683f;
-		--st-part: #c48a0a;
-		--st-part-soft: #fbf0d5;
-		--st-part-fg: #7f5a00;
-		--st-rej: #c8372d;
-		--st-rej-soft: #fce9e7;
-		--st-rej-fg: #a82a21;
-		--st-pend: #8a93a3;
-		--st-pend-soft: #e7ebf0;
-		--st-pend-fg: #4f5869;
+		/* 业务状态色：已完成 / 进行中(部分) / 驳回(超期) / 未开始 */
+		--st-ok: #059669;
+		--st-ok-soft: #ecfdf5;
+		--st-ok-fg: #047857;
+		--st-part: #d97706;
+		--st-part-soft: #fffbeb;
+		--st-part-fg: #b45309;
+		--st-rej: #dc2626;
+		--st-rej-soft: #fef2f2;
+		--st-rej-fg: #b91c1c;
+		--st-pend: #64748b;
+		--st-pend-soft: #f1f5f9;
+		--st-pend-fg: #475569;
 	}
 
 	body {
@@ -103,21 +102,25 @@
 	.input:focus,
 	.textarea:focus {
 		background-color: #ffffff;
-		box-shadow: inset 0 0 0 1.5px var(--focus);
+		border-color: var(--focus);
+		box-shadow: inset 0 0 0 1px var(--focus);
 		outline: none;
 	}
 }
 
 @theme inline {
-	--color-paper: #f5f7fa;
-	--color-paper-2: #eef1f5;
-	--color-mist: #e7ebf0;
-	--color-mist-2: #dde2e9;
-	--color-brand: #1f5bd8;
-	--color-brand-deep: #1747ae;
-	--color-brand-soft: #e8effc;
-	--color-ink: #0f1b2d;
-	--color-ink-2: #2e3a4d;
+	--color-paper: #f8fafc;
+	--color-paper-2: #f1f5f9;
+	--color-mist: #e2e8f0;
+	--color-mist-2: #cbd5e1;
+	--color-brand: #4f46e5;
+	--color-brand-deep: #4338ca;
+	--color-brand-soft: #eef2ff;
+	--color-ink: #0f172a;
+	--color-ink-2: #334155;
+	--color-sidebar: #0f172a;
+	--color-sidebar-hover: #1e293b;
+	--color-sidebar-border: #1e293b;
 	--color-st-ok: var(--st-ok);
 	--color-st-ok-soft: var(--st-ok-soft);
 	--color-st-ok-fg: var(--st-ok-fg);
@@ -133,7 +136,7 @@
 	--font-display: Inter, "Noto Sans SC", -apple-system, "PingFang SC", sans-serif;
 	--font-num: Inter, -apple-system, "Segoe UI", sans-serif;
 	--font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-	--shadow-soft: 0 4px 24px rgb(0 0 0 / 0.05);
+	--shadow-soft: 0 1px 3px rgb(15 23 42 / 0.06), 0 1px 2px rgb(15 23 42 / 0.04);
 	--ease-spring: cubic-bezier(0.3, 1.25, 0.4, 1);
 	--ease-out-soft: cubic-bezier(0.2, 1, 0.25, 1);
 }
@@ -167,20 +170,23 @@
 		text-overflow: ellipsis;
 	}
 
-	/* 统一 HeroUI 按钮与卡片的外形：圆角矩形、描边按钮改为暖色块（不使用边框） */
+	/* 统一 HeroUI 按钮与卡片的外形：工程风利落小圆角 + 1px 清晰边界 */
 	.button {
-		border-radius: 10px;
+		border-radius: 8px;
+		white-space: nowrap;
 	}
 
 	.button--outline {
-		border-color: transparent;
-		--button-bg: var(--surface-secondary);
-		--button-bg-hover: var(--surface-tertiary);
-		--button-bg-pressed: var(--surface-tertiary);
+		border: 1px solid #cbd5e1;
+		--button-bg: #ffffff;
+		--button-bg-hover: #f8fafc;
+		--button-bg-pressed: #f1f5f9;
 	}
 
 	.card {
-		border-radius: 16px;
+		border-radius: 10px;
+		border: 1px solid var(--border);
+		box-shadow: var(--shadow-soft);
 	}
 }
 

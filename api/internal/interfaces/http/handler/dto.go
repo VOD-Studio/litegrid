@@ -12,18 +12,33 @@ import (
 	"litegrid-api/internal/domain/media"
 )
 
+// ProjectBriefDTO 项目简要信息（用于账号管理中展示负责/参与的项目）。
+type ProjectBriefDTO struct {
+	ID    uuid.UUID `json:"id"`
+	Title string    `json:"title"`
+}
+
+func ToProjectBriefDTOs(list []admin.ProjectBrief) []ProjectBriefDTO {
+	out := make([]ProjectBriefDTO, 0, len(list))
+	for _, p := range list {
+		out = append(out, ProjectBriefDTO{ID: p.ID, Title: p.Title})
+	}
+	return out
+}
+
 // AdminDTO 对外暴露的系统账号信息（不含密码哈希与明文 PIN）。
 type AdminDTO struct {
-	ID          uuid.UUID `json:"id"`
-	Username    string    `json:"username"`
-	DisplayName string    `json:"display_name"`
-	Department  string    `json:"department"`
-	Phone       string    `json:"phone"`
-	HasPin      bool      `json:"has_pin"`
-	Role        string    `json:"role"`
-	Disabled    bool      `json:"disabled"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          uuid.UUID         `json:"id"`
+	Username    string            `json:"username"`
+	DisplayName string            `json:"display_name"`
+	Department  string            `json:"department"`
+	Phone       string            `json:"phone"`
+	HasPin      bool              `json:"has_pin"`
+	Role        string            `json:"role"`
+	Disabled    bool              `json:"disabled"`
+	Projects    []ProjectBriefDTO `json:"projects,omitempty"`
+	CreatedAt   time.Time         `json:"created_at"`
+	UpdatedAt   time.Time         `json:"updated_at"`
 }
 
 func ToAdminDTO(a *admin.Admin) AdminDTO {
@@ -39,6 +54,12 @@ func ToAdminDTO(a *admin.Admin) AdminDTO {
 		CreatedAt:   a.CreatedAt,
 		UpdatedAt:   a.UpdatedAt,
 	}
+}
+
+func ToAdminDTOWithProjects(a *admin.Admin, projects []admin.ProjectBrief) AdminDTO {
+	dto := ToAdminDTO(a)
+	dto.Projects = ToProjectBriefDTOs(projects)
+	return dto
 }
 
 // ProgressDTO 派生整改进度统计；CompletionRate 分子仅计完全整改（Rectified），Partial 单独展示。
@@ -75,18 +96,20 @@ type FormDTO struct {
 	MaxItemsPerAssignee      int       `json:"max_items_per_assignee"`
 	MaxPhotosPerField        int       `json:"max_photos_per_field"`
 	// DueDays 整改期限天数：问题下发后多少天内完成，0 表示不设期限
-	DueDays          int        `json:"due_days"`
-	StartDate        *time.Time `json:"start_date"`
-	EndDate          *time.Time `json:"end_date"`
-	WarnDaysBefore   int        `json:"warn_days_before"`
-	UrgentDaysBefore int        `json:"urgent_days_before"`
-	AllowSelfJoin    bool       `json:"allow_self_join"`
-	RequireMemberPin bool       `json:"require_member_pin"`
-	ShareToken       string     `json:"share_token"`
-	HasPasscode      bool       `json:"has_passcode"`
-	CreatedBy        uuid.UUID  `json:"created_by"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	DueDays            int        `json:"due_days"`
+	StartDate          *time.Time `json:"start_date"`
+	EndDate            *time.Time `json:"end_date"`
+	WarnDaysBefore     int        `json:"warn_days_before"`
+	UrgentDaysBefore   int        `json:"urgent_days_before"`
+	AllowSelfJoin      bool       `json:"allow_self_join"`
+	RequireMemberPin   bool       `json:"require_member_pin"`
+	ShareToken         string     `json:"share_token"`
+	HasPasscode        bool       `json:"has_passcode"`
+	ParentProjectID    *uuid.UUID `json:"parent_project_id"`
+	ParentProjectTitle string     `json:"parent_project_title,omitempty"`
+	CreatedBy          uuid.UUID  `json:"created_by"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
 func ToFormDTO(f *form.Form) FormDTO {
@@ -109,6 +132,8 @@ func ToFormDTO(f *form.Form) FormDTO {
 		RequireMemberPin:         f.RequireMemberPin,
 		ShareToken:               f.ShareToken,
 		HasPasscode:              f.HasPasscode(),
+		ParentProjectID:          f.ParentProjectID,
+		ParentProjectTitle:       f.ParentProjectTitle,
 		CreatedBy:                f.CreatedBy,
 		CreatedAt:                f.CreatedAt,
 		UpdatedAt:                f.UpdatedAt,
@@ -125,10 +150,11 @@ type FormSummaryDTO struct {
 	// ReviewCount 已提交但管理员尚未确认的问题数
 	ReviewCount int `json:"review_count"`
 	// AverageProgress 项目子任务进度百分比算术平均（0-100）
-	AverageProgress  int `json:"average_progress"`
-	OverdueCount     int `json:"overdue_count"`
-	RedAlertCount    int `json:"red_alert_count"`
-	YellowAlertCount int `json:"yellow_alert_count"`
+	AverageProgress        int `json:"average_progress"`
+	OverdueCount           int `json:"overdue_count"`
+	RedAlertCount          int `json:"red_alert_count"`
+	YellowAlertCount       int `json:"yellow_alert_count"`
+	RectificationFormCount int `json:"rectification_form_count"`
 }
 
 func ToFormSummaryDTO(s *form.FormSummary) FormSummaryDTO {
@@ -144,6 +170,7 @@ func ToFormSummaryDTO(s *form.FormSummary) FormSummaryDTO {
 		OverdueCount:           s.OverdueCount,
 		RedAlertCount:          s.RedAlertCount,
 		YellowAlertCount:       s.YellowAlertCount,
+		RectificationFormCount: s.RectificationFormCount,
 	}
 }
 

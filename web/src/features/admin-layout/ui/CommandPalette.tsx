@@ -88,16 +88,30 @@ export function CommandPaletteProvider({
 		};
 		const actions: PaletteItem[] = [
 			{
+				key: "hub",
+				group: "操作",
+				label: "全部项目（项目总览）",
+				icon: <FolderKanban className="size-4" />,
+				run: go(() => void navigate({ to: "/admin" })),
+			},
+			{
 				key: "risk",
 				group: "操作",
-				label: "项目风险与待复核总览",
+				label: "待办与风险中心（任务预警与整改复核）",
 				icon: <AlertTriangle className="size-4" />,
 				run: go(() => void navigate({ to: "/admin/projects/risk" })),
 			},
 			{
+				key: "reports",
+				group: "操作",
+				label: "报表与导出",
+				icon: <BarChart3 className="size-4" />,
+				run: go(() => void navigate({ to: "/admin/reports" })),
+			},
+			{
 				key: "users",
 				group: "操作",
-				label: "用户管理（普通成员账号）",
+				label: "用户管理（项目成员与账号）",
 				icon: <Users className="size-4" />,
 				run: go(() => void navigate({ to: "/admin/users" })),
 			},
@@ -111,23 +125,16 @@ export function CommandPaletteProvider({
 			{
 				key: "review",
 				group: "操作",
-				label: "去复核新提交的整改",
+				label: "复核新提交的整改",
 				icon: <Inbox className="size-4" />,
 				run: go(() => void navigate({ to: "/admin/review" })),
-			},
-			{
-				key: "reports",
-				group: "操作",
-				label: "查看每日进度与导出",
-				icon: <BarChart3 className="size-4" />,
-				run: go(() => void navigate({ to: "/admin/reports" })),
 			},
 		];
 		if (isSuperAdmin) {
 			actions.push({
 				key: "accounts",
 				group: "操作",
-				label: "管理员账号",
+				label: "管理员与权限管理",
 				icon: <ShieldCheck className="size-4" />,
 				run: go(() => void navigate({ to: "/admin/accounts" })),
 			});

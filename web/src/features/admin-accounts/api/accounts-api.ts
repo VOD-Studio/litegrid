@@ -1,4 +1,4 @@
-import type { AdminDTO } from "@entities/admin/model/types";
+import type { AdminDTO, ProjectBriefDTO } from "@entities/admin/model/types";
 import { apiRequest } from "@shared/api/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CreateAccountValues } from "../model/schema";
@@ -21,7 +21,13 @@ export function useAdminAccounts(enabled = true) {
 export function useCreateAccount() {
 	const qc = useQueryClient();
 	return useMutation({
-		mutationFn: (body: CreateAccountValues) =>
+		mutationFn: (
+			body: CreateAccountValues & {
+				department?: string;
+				phone?: string;
+				project_ids?: string[];
+			},
+		) =>
 			apiRequest<AdminDTO>("/api/v1/admin/accounts", {
 				method: "POST",
 				body: JSON.stringify(body),
@@ -38,17 +44,48 @@ export function useUpdateAccount() {
 		mutationFn: (input: {
 			id: string;
 			display_name?: string;
+			department?: string;
+			phone?: string;
+			role?: "admin" | "super_admin";
 			disabled?: boolean;
 			new_password?: string;
-		}) =>
-			apiRequest<AdminDTO>(`/api/v1/admin/accounts/${input.id}`, {
+			project_ids?: string[];
+			set_projects?: boolean;
+		}) => {
+			const { id, ...patch } = input;
+			return apiRequest<AdminDTO>(`/api/v1/admin/accounts/${id}`, {
 				method: "PATCH",
-				body: JSON.stringify({
-					display_name: input.display_name,
-					disabled: input.disabled,
-					new_password: input.new_password,
-				}),
-			}),
+				body: JSON.stringify(patch),
+			});
+		},
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: accountKeys.list() });
+		},
+	});
+}
+
+export function useSetAccountProjects() {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (input: { id: string; project_ids: string[] }) =>
+			apiRequest<{ projects: ProjectBriefDTO[] }>(
+				`/api/v1/admin/accounts/${input.id}/projects`,
+				{
+					method: "PUT",
+					body: JSON.stringify({ project_ids: input.project_ids }),
+				},
+			),
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: accountKeys.list() });
+		},
+	});
+}
+
+export function useDeleteAccount() {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (id: string) =>
+			apiRequest<void>(`/api/v1/admin/accounts/${id}`, { method: "DELETE" }),
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: accountKeys.list() });
 		},
