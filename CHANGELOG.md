@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.1](https://github.com/VOD-Studio/litegrid/compare/v0.6.0...v0.6.1) (2026-12-18)
+
+
+### 修复
+
+* **api:** 限制仅超级管理员可删除项目 ([70b5fbb](https://github.com/VOD-Studio/litegrid/commit/70b5fbbd2d9c890fae7e0dc743787cd10869d255))
+* **deploy:** 禁用 Nginx 对 index.html 与 SPA 路由的浏览器缓存 ([ab9e294](https://github.com/VOD-Studio/litegrid/commit/ab9e29479c8e20933dd261f96881893b50fd80b2))
+* **web-admin:** 仅对超级管理员展示删除项目按钮 ([2f23b08](https://github.com/VOD-Studio/litegrid/commit/2f23b086a48c9d999bd16e8af86bc3ddda6efa4d))
+* 限制仅超级管理员可删除项目并禁用 Nginx HTML 缓存 ([579ff48](https://github.com/VOD-Studio/litegrid/commit/579ff48ca4b54d9e1561503874374a8f2b505536))
+
 ## [0.6.0](https://github.com/VOD-Studio/litegrid/compare/v0.5.0...v0.6.0) (2026-12-18)
 
 
