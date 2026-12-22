@@ -14,11 +14,11 @@ import (
 	"litegrid-api/internal/domain/shared"
 )
 
-// DuplicateProject 复制项目及其成员、子任务，重置进度为 0%，并支持按 shiftDays 顺延所有任务起止时间。
+// DuplicateProject 复制工作及其成员、子任务，重置进度为 0%，并支持按 shiftDays 顺延所有任务起止时间。
 func (r *FormRepository) DuplicateProject(ctx context.Context, sourceFormID uuid.UUID, newForm *form.Form, copyAssignees, copyIssues bool, shiftDays int) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return shared.Internal("开启复制项目事务失败", err)
+		return shared.Internal("开启复制工作事务失败", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
@@ -34,7 +34,7 @@ func (r *FormRepository) DuplicateProject(ctx context.Context, sourceFormID uuid
 		newForm.RequireRectificationNote, newForm.MaxItemsPerAssignee, newForm.EffectiveMaxPhotos(), newForm.DueDays,
 		newForm.StartDate, newForm.EndDate, newForm.WarnDaysBefore, newForm.UrgentDaysBefore, newForm.AllowSelfJoin, newForm.RequireMemberPin,
 		newForm.ShareToken, newForm.PasscodeHash, newForm.CreatedBy, newForm.CreatedAt, newForm.UpdatedAt); err != nil {
-		return shared.Internal("创建项目副本失败", err)
+		return shared.Internal("创建工作副本失败", err)
 	}
 	if newForm.Kind == form.FormKindProject {
 		if _, err := tx.Exec(ctx, `
@@ -42,7 +42,7 @@ func (r *FormRepository) DuplicateProject(ctx context.Context, sourceFormID uuid
 			VALUES ($1, $2, $3)
 			ON CONFLICT (project_id, admin_id) DO NOTHING
 		`, newForm.ID, newForm.CreatedBy, newForm.CreatedAt); err != nil {
-			return shared.Internal("授权项目副本创建者失败", err)
+			return shared.Internal("授权工作副本创建者失败", err)
 		}
 	}
 
@@ -62,14 +62,14 @@ func (r *FormRepository) DuplicateProject(ctx context.Context, sourceFormID uuid
 			WHERE form_id = $1 ORDER BY sort_order ASC, created_at ASC
 		`, sourceFormID)
 		if err != nil {
-			return shared.Internal("读取原项目成员失败", err)
+			return shared.Internal("读取原工作成员失败", err)
 		}
 		var list []srcAssignee
 		for rows.Next() {
 			var it srcAssignee
 			if err := rows.Scan(&it.id, &it.userID, &it.name, &it.label, &it.phone, &it.pinCode, &it.sortOrder); err != nil {
 				rows.Close()
-				return shared.Internal("扫描原项目成员失败", err)
+				return shared.Internal("扫描原工作成员失败", err)
 			}
 			list = append(list, it)
 		}
@@ -81,7 +81,7 @@ func (r *FormRepository) DuplicateProject(ctx context.Context, sourceFormID uuid
 				INSERT INTO assignees (id, form_id, user_id, name, label, phone, pin_code, sort_order, created_at)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			`, newID, newForm.ID, it.userID, it.name, it.label, it.phone, it.pinCode, it.sortOrder, newForm.CreatedAt); err != nil {
-				return shared.Internal("复制项目成员失败", err)
+				return shared.Internal("复制工作成员失败", err)
 			}
 		}
 	}
@@ -102,14 +102,14 @@ func (r *FormRepository) DuplicateProject(ctx context.Context, sourceFormID uuid
 			FROM issues WHERE form_id = $1 ORDER BY sort_order ASC, created_at ASC
 		`, sourceFormID)
 		if err != nil {
-			return shared.Internal("读取原项目任务失败", err)
+			return shared.Internal("读取原工作任务失败", err)
 		}
 		var list []srcIssue
 		for rows.Next() {
 			var it srcIssue
 			if err := rows.Scan(&it.assigneeID, &it.title, &it.description, &it.sortOrder, &it.startAt, &it.dueAt, &it.warnDaysBefore, &it.urgentDaysBefore); err != nil {
 				rows.Close()
-				return shared.Internal("扫描原项目任务失败", err)
+				return shared.Internal("扫描原工作任务失败", err)
 			}
 			list = append(list, it)
 		}
@@ -146,7 +146,7 @@ func (r *FormRepository) DuplicateProject(ctx context.Context, sourceFormID uuid
 				VALUES ($1, $2, $3, $4, $5, 'pending', $6, 'admin', $7, $8, $9, $10, 0, $11, $12)
 			`, newIssueID, newForm.ID, mappedAssignee, it.title, it.description, it.sortOrder,
 				nextStart, nextDue, it.warnDaysBefore, it.urgentDaysBefore, newForm.CreatedAt, newForm.UpdatedAt); err != nil {
-				return shared.Internal("复制项目任务失败", err)
+				return shared.Internal("复制工作任务失败", err)
 			}
 			if err := insertIssueEvent(ctx, tx, newForm.ID, newIssueID, mappedAssignee, "created", "", newForm.CreatedAt); err != nil {
 				return err
@@ -155,12 +155,12 @@ func (r *FormRepository) DuplicateProject(ctx context.Context, sourceFormID uuid
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return shared.Internal("提交复制项目事务失败", err)
+		return shared.Internal("提交复制工作事务失败", err)
 	}
 	return nil
 }
 
-// ListFormSummariesByUserID 返回当前登录普通用户实际参与的全部项目摘要及个人进度（按 user_id 或姓名关联）。
+// ListFormSummariesByUserID 返回当前登录普通用户实际参与的全部工作摘要及个人进度（按 user_id 或姓名关联）。
 func (r *FormRepository) ListFormSummariesByUserID(ctx context.Context, userID uuid.UUID) ([]*form.FormSummary, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT f.id, f.kind, f.collection_mode, f.title, f.description, f.status,
@@ -198,7 +198,7 @@ func (r *FormRepository) ListFormSummariesByUserID(ctx context.Context, userID u
 		ORDER BY f.updated_at DESC, f.created_at DESC
 	`, userID)
 	if err != nil {
-		return nil, shared.Internal("查询用户项目列表失败", err)
+		return nil, shared.Internal("查询用户工作列表失败", err)
 	}
 	defer rows.Close()
 
@@ -214,7 +214,7 @@ func (r *FormRepository) ListFormSummariesByUserID(ctx context.Context, userID u
 			&f.ShareToken, &f.PasscodeHash, &f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
 			&pending, &partial, &rectified, &rejected, &avgProgress,
 		); err != nil {
-			return nil, shared.Internal("读取用户项目列表失败", err)
+			return nil, shared.Internal("读取用户工作列表失败", err)
 		}
 		f.Kind = form.FormKind(kind)
 		f.CollectionMode = form.CollectionMode(collectionMode)
@@ -228,7 +228,7 @@ func (r *FormRepository) ListFormSummariesByUserID(ctx context.Context, userID u
 	return result, rows.Err()
 }
 
-// ListIssuesByUserID 查询登录普通用户跨全部项目或指定项目下负责的全部任务（按 user_id 或姓名关联）。
+// ListIssuesByUserID 查询登录普通用户跨全部工作或指定工作下负责的全部任务（按 user_id 或姓名关联）。
 func (r *FormRepository) ListIssuesByUserID(ctx context.Context, userID uuid.UUID, formID *uuid.UUID) ([]*form.Issue, error) {
 	const memberCond = `a.id IS NOT NULL AND (a.user_id = $1 OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = (SELECT BTRIM(display_name) FROM admins WHERE id = $1)))`
 	if formID != nil {
@@ -237,7 +237,7 @@ func (r *FormRepository) ListIssuesByUserID(ctx context.Context, userID uuid.UUI
 	return r.queryIssues(ctx, `WHERE `+memberCond+` AND f.kind = 'project' AND f.status != 'draft'`, []any{userID}, `ORDER BY (i.progress_pct >= 100 AND i.status != 'rejected') ASC, i.due_at ASC NULLS LAST, i.created_at DESC`)
 }
 
-// ListProjectRiskIssues 返回全系统开放项目中的超期/预警任务与待复核任务。
+// ListProjectRiskIssues 返回全系统开放工作中的超期/预警任务与待复核任务。
 func (r *FormRepository) ListProjectRiskIssues(ctx context.Context) ([]*form.Issue, error) {
 	return r.queryIssues(ctx, `
 		WHERE f.kind = 'project'
@@ -251,7 +251,7 @@ func (r *FormRepository) ListProjectRiskIssues(ctx context.Context) ([]*form.Iss
 	`, nil, `ORDER BY i.due_at ASC NULLS LAST, i.updated_at DESC`)
 }
 
-// FindOrCreateProjectMemberForUser 根据登录用户 ID 查找或自动绑定/创建项目成员记录。
+// FindOrCreateProjectMemberForUser 根据登录用户 ID 查找或自动绑定/创建工作成员记录。
 func (r *FormRepository) FindOrCreateProjectMemberForUser(ctx context.Context, formID, userID uuid.UUID, name, label, phone, pinCode string) (*form.Assignee, error) {
 	var a form.Assignee
 	err := r.pool.QueryRow(ctx, `
@@ -263,10 +263,10 @@ func (r *FormRepository) FindOrCreateProjectMemberForUser(ctx context.Context, f
 		return &a, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return nil, shared.Internal("查询项目成员绑定失败", err)
+		return nil, shared.Internal("查询工作成员绑定失败", err)
 	}
 
-	// 若同项目下存在同姓名尚未绑定的成员，则自动绑定 user_id
+	// 若同工作下存在同姓名尚未绑定的成员，则自动绑定 user_id
 	err = r.pool.QueryRow(ctx, `
 		UPDATE assignees
 		SET user_id = $3
@@ -545,7 +545,7 @@ func (r *FormRepository) RejectTaskProgress(ctx context.Context, formID, issueID
 	return r.GetIssueByID(ctx, formID, issueID)
 }
 
-// CanAdminAccessForm 检查普通管理员是否有权访问指定项目或整改表单。
+// CanAdminAccessForm 检查普通管理员是否有权访问指定工作或整改表单。
 func (r *FormRepository) CanAdminAccessForm(ctx context.Context, adminID, formID uuid.UUID) (bool, error) {
 	var allowed bool
 	err := r.pool.QueryRow(ctx, `
@@ -560,12 +560,12 @@ func (r *FormRepository) CanAdminAccessForm(ctx context.Context, adminID, formID
 		)
 	`, adminID, formID).Scan(&allowed)
 	if err != nil {
-		return false, shared.Internal("校验项目权限失败", err)
+		return false, shared.Internal("校验工作权限失败", err)
 	}
 	return allowed, nil
 }
 
-// ListAccessibleFormIDs 返回普通管理员管理范围内的全部表单与项目 ID 列表。
+// ListAccessibleFormIDs 返回普通管理员管理范围内的全部表单与工作 ID 列表。
 func (r *FormRepository) ListAccessibleFormIDs(ctx context.Context, adminID uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT f.id
@@ -589,7 +589,7 @@ func (r *FormRepository) ListAccessibleFormIDs(ctx context.Context, adminID uuid
 	return ids, rows.Err()
 }
 
-// AddProjectAdmin 为项目添加管理员授权（幂等）。
+// AddProjectAdmin 为工作添加管理员授权（幂等）。
 func (r *FormRepository) AddProjectAdmin(ctx context.Context, projectID, adminID uuid.UUID) error {
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO project_admins (project_id, admin_id)
@@ -597,12 +597,12 @@ func (r *FormRepository) AddProjectAdmin(ctx context.Context, projectID, adminID
 		ON CONFLICT (project_id, admin_id) DO NOTHING
 	`, projectID, adminID)
 	if err != nil {
-		return shared.Internal("授权项目管理员失败", err)
+		return shared.Internal("授权工作管理员失败", err)
 	}
 	return nil
 }
 
-// ListProjectRiskIssuesScoped 返回指定管理员范围内的开放项目超期/预警与待复核任务（scopedAdminID 为 nil 返回全系统）。
+// ListProjectRiskIssuesScoped 返回指定管理员范围内的开放工作超期/预警与待复核任务（scopedAdminID 为 nil 返回全系统）。
 func (r *FormRepository) ListProjectRiskIssuesScoped(ctx context.Context, scopedAdminID *uuid.UUID) ([]*form.Issue, error) {
 	if scopedAdminID == nil {
 		return r.ListProjectRiskIssues(ctx)
@@ -620,7 +620,7 @@ func (r *FormRepository) ListProjectRiskIssuesScoped(ctx context.Context, scoped
 	`, []any{*scopedAdminID}, `ORDER BY i.due_at ASC NULLS LAST, i.updated_at DESC`)
 }
 
-// FindAssigneeByUserID 查找用户在指定表单/项目中的成员记录。
+// FindAssigneeByUserID 查找用户在指定表单/工作中的成员记录。
 func (r *FormRepository) FindAssigneeByUserID(ctx context.Context, formID, userID uuid.UUID) (*form.Assignee, error) {
 	var a form.Assignee
 	err := r.pool.QueryRow(ctx, `
@@ -630,7 +630,7 @@ func (r *FormRepository) FindAssigneeByUserID(ctx context.Context, formID, userI
 		LIMIT 1
 	`, formID, userID).Scan(&a.ID, &a.FormID, &a.UserID, &a.Name, &a.Label, &a.Phone, &a.PinCode, &a.SortOrder, &a.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, shared.NotFound("项目成员")
+		return nil, shared.NotFound("工作成员")
 	}
 	if err != nil {
 		return nil, shared.Internal("查询成员记录失败", err)
@@ -677,7 +677,7 @@ func (r *FormRepository) FindMemberUserIDByNameOrPhone(ctx context.Context, name
 	return nil, nil
 }
 
-// AddUsersToProject 将一批系统用户直接加入项目成员列表（幂等绑定已有同名成员或新增）。
+// AddUsersToProject 将一批系统用户直接加入工作成员列表（幂等绑定已有同名成员或新增）。
 func (r *FormRepository) AddUsersToProject(ctx context.Context, projectID uuid.UUID, userIDs []uuid.UUID) ([]*form.Assignee, int, error) {
 	if len(userIDs) == 0 {
 		return []*form.Assignee{}, 0, nil
@@ -726,8 +726,8 @@ func (r *FormRepository) AddUsersToProject(ctx context.Context, projectID uuid.U
 	return created, skipped, nil
 }
 
-// SetUserProjects 在允许操作的项目集合内同步某普通用户的多项目参与关系。
-// allowedProjectIDs 为 nil 表示超级管理员，可同步全部项目。
+// SetUserProjects 在允许操作的工作集合内同步某普通用户的多工作参与关系。
+// allowedProjectIDs 为 nil 表示超级管理员，可同步全部工作。
 func (r *FormRepository) SetUserProjects(ctx context.Context, userID uuid.UUID, desiredProjectIDs []uuid.UUID, allowedProjectIDs []uuid.UUID) error {
 	var name, dept, phone, pin string
 	err := r.pool.QueryRow(ctx, `
@@ -755,7 +755,7 @@ func (r *FormRepository) SetUserProjects(ctx context.Context, userID uuid.UUID, 
 		desiredSet[pid] = struct{}{}
 	}
 
-	// 查询用户当前参与的所有项目
+	// 查询用户当前参与的所有工作
 	rows, err := r.pool.Query(ctx, `
 		SELECT a.id, a.form_id
 		FROM assignees a
@@ -763,7 +763,7 @@ func (r *FormRepository) SetUserProjects(ctx context.Context, userID uuid.UUID, 
 		WHERE a.user_id = $1 AND f.kind = 'project'
 	`, userID)
 	if err != nil {
-		return shared.Internal("查询用户当前项目失败", err)
+		return shared.Internal("查询用户当前工作失败", err)
 	}
 	type curEntry struct {
 		assigneeID uuid.UUID
@@ -775,14 +775,14 @@ func (r *FormRepository) SetUserProjects(ctx context.Context, userID uuid.UUID, 
 		var c curEntry
 		if err := rows.Scan(&c.assigneeID, &c.projectID); err != nil {
 			rows.Close()
-			return shared.Internal("读取用户当前项目失败", err)
+			return shared.Internal("读取用户当前工作失败", err)
 		}
 		current = append(current, c)
 		currentSet[c.projectID] = struct{}{}
 	}
 	rows.Close()
 
-	// 移除在允许范围内但不在目标集合中的项目成员关联（若该成员名下仍有任务，将其任务改为未指派再移除成员）
+	// 移除在允许范围内但不在目标集合中的工作成员关联（若该成员名下仍有任务，将其任务改为未指派再移除成员）
 	for _, c := range current {
 		if _, want := desiredSet[c.projectID]; want {
 			continue
@@ -796,7 +796,7 @@ func (r *FormRepository) SetUserProjects(ctx context.Context, userID uuid.UUID, 
 		_, _ = r.pool.Exec(ctx, `DELETE FROM assignees WHERE id = $1`, c.assigneeID)
 	}
 
-	// 添加新勾选的项目
+	// 添加新勾选的工作
 	for pid := range desiredSet {
 		if _, exists := currentSet[pid]; exists {
 			continue
@@ -808,7 +808,7 @@ func (r *FormRepository) SetUserProjects(ctx context.Context, userID uuid.UUID, 
 	return nil
 }
 
-// SyncProjectMembersToForm 将所属项目的全部成员名单（含 user_id）同步到指定整改表单。
+// SyncProjectMembersToForm 将所属工作的全部成员名单（含 user_id）同步到指定整改表单。
 func (r *FormRepository) SyncProjectMembersToForm(ctx context.Context, projectID, rectFormID uuid.UUID) ([]*form.Assignee, int, error) {
 	srcList, err := r.ListAssignees(ctx, projectID)
 	if err != nil {
@@ -833,7 +833,7 @@ func (r *FormRepository) SyncProjectMembersToForm(ctx context.Context, projectID
 	return r.CreateAssigneesBatch(ctx, rectFormID, items)
 }
 
-// BatchReassignIssues 在单事务内将一批任务转派给指定项目成员（或设为未指派），并自动写入转派审计日志。
+// BatchReassignIssues 在单事务内将一批任务转派给指定工作成员（或设为未指派），并自动写入转派审计日志。
 func (r *FormRepository) BatchReassignIssues(
 	ctx context.Context,
 	formID uuid.UUID,
@@ -940,7 +940,7 @@ func (r *FormRepository) BatchReassignIssues(
 	return updated, nil
 }
 
-// ListMemberProjectRectifications 返回登录用户在某项目下需要参与的整改表单及其个人名下整改问题。
+// ListMemberProjectRectifications 返回登录用户在某工作下需要参与的整改表单及其个人名下整改问题。
 func (r *FormRepository) ListMemberProjectRectifications(ctx context.Context, userID, projectID uuid.UUID) ([]*form.MemberRectificationForm, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT f.id, f.kind, f.collection_mode, f.title, f.description, f.status,
@@ -956,7 +956,7 @@ func (r *FormRepository) ListMemberProjectRectifications(ctx context.Context, us
 		ORDER BY f.updated_at DESC, f.created_at DESC
 	`, projectID)
 	if err != nil {
-		return nil, shared.Internal("查询项目整改表单失败", err)
+		return nil, shared.Internal("查询工作整改表单失败", err)
 	}
 	defer rows.Close()
 
@@ -971,7 +971,7 @@ func (r *FormRepository) ListMemberProjectRectifications(ctx context.Context, us
 			&f.ShareToken, &f.PasscodeHash, &f.ParentProjectID, &f.ParentProjectTitle,
 			&f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
 		); err != nil {
-			return nil, shared.Internal("读取项目整改表单失败", err)
+			return nil, shared.Internal("读取工作整改表单失败", err)
 		}
 		f.Kind = form.FormKind(kind)
 		f.CollectionMode = form.CollectionMode(collectionMode)

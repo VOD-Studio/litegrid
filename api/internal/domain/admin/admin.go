@@ -61,11 +61,11 @@ type Session struct {
 	CreatedAt time.Time
 }
 
-// ProjectBrief 账号关联的项目简要信息（用于管理员负责范围与普通用户参与项目展示）。
+// ProjectBrief 账号关联的工作简要信息（用于管理员负责范围与普通用户参与工作展示）。
 type ProjectBrief struct {
-	// ID 项目唯一标识
+	// ID 工作唯一标识
 	ID uuid.UUID
-	// Title 项目标题
+	// Title 工作标题
 	Title string
 }
 

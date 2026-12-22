@@ -65,7 +65,7 @@ func main() {
 		existingByTitle[s.Form.Title] = s
 	}
 
-	// 1. 示范项目任务看板（带起止时间、自定义红黄预警、普通用户账号与进度日志）
+	// 1. 示范工作任务看板（带起止时间、自定义红黄预警、普通用户账号与进度日志）
 	const projTitle = "智慧园区二期弱电与门禁改造"
 	var demoProj *form.Form
 	if found, ok := existingByTitle[projTitle]; ok {
@@ -114,10 +114,10 @@ func main() {
 					},
 				})
 			}
-			// 示范项目管理员账号：仅授权管理上述示范项目
+			// 示范工作管理员账号：仅授权管理上述示范工作
 			if opsAdmin, createErr := container.AuthService.CreateAdmin(ctx, appauth.CreateAdminInput{
 				Username:    "ops_admin",
-				DisplayName: "项目经理·王明",
+				DisplayName: "工作管理员·王明",
 				Department:  "工程管理部",
 				Password:    "123456",
 				Role:        admin.RoleAdmin,
@@ -127,7 +127,7 @@ func main() {
 		}
 	}
 
-	// 2. 主示范整改表单（归属示范项目，管理员统一配置问题并下发给责任人，免口令方便直接体验）
+	// 2. 主示范整改表单（归属示范工作，管理员统一配置问题并下发给责任人，免口令方便直接体验）
 	const mainTitle = "12 月消防安全隐患整改"
 	var mainForm *form.Form
 	if found, ok := existingByTitle[mainTitle]; ok {
@@ -247,9 +247,9 @@ func main() {
 		fmt.Printf("- 移动端分享链接: http://localhost:5173/f/%s\n", mainForm.ShareToken)
 	}
 	if demoProj != nil {
-		fmt.Printf("- 示范项目看板: http://localhost:5173/admin/projects/%s\n", demoProj.ID)
-		fmt.Printf("- 项目扫码分享链接（口令 2026）: http://localhost:5173/p/%s\n", demoProj.ShareToken)
+		fmt.Printf("- 示范工作看板: http://localhost:5173/admin/projects/%s\n", demoProj.ID)
+		fmt.Printf("- 工作扫码分享链接（口令 2026）: http://localhost:5173/p/%s\n", demoProj.ShareToken)
 		fmt.Printf("- 示范普通用户账号: linchen / suqing / zhouming (默认密码 123456)\n")
-		fmt.Printf("- 示范项目管理员账号: ops_admin (默认密码 123456)\n")
+		fmt.Printf("- 示范工作管理员账号: ops_admin (默认密码 123456)\n")
 	}
 }

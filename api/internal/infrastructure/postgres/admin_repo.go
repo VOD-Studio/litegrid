@@ -280,14 +280,14 @@ func (r *AdminRepository) ListManagedProjectsMap(ctx context.Context, adminIDs [
 		ORDER BY f.updated_at DESC, f.title ASC
 	`, adminIDs)
 	if err != nil {
-		return nil, shared.Internal("查询管理员项目范围失败", err)
+		return nil, shared.Internal("查询管理员工作范围失败", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var aid uuid.UUID
 		var p admin.ProjectBrief
 		if err := rows.Scan(&aid, &p.ID, &p.Title); err != nil {
-			return nil, shared.Internal("读取管理员项目范围失败", err)
+			return nil, shared.Internal("读取管理员工作范围失败", err)
 		}
 		out[aid] = append(out[aid], p)
 	}
@@ -297,12 +297,12 @@ func (r *AdminRepository) ListManagedProjectsMap(ctx context.Context, adminIDs [
 func (r *AdminRepository) SetAdminManagedProjects(ctx context.Context, adminID uuid.UUID, projectIDs []uuid.UUID) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return shared.Internal("开启更新管理员项目范围事务失败", err)
+		return shared.Internal("开启更新管理员工作范围事务失败", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	if _, err := tx.Exec(ctx, `DELETE FROM project_admins WHERE admin_id = $1`, adminID); err != nil {
-		return shared.Internal("清空管理员旧项目范围失败", err)
+		return shared.Internal("清空管理员旧工作范围失败", err)
 	}
 	seen := make(map[uuid.UUID]struct{}, len(projectIDs))
 	for _, pid := range projectIDs {
@@ -315,11 +315,11 @@ func (r *AdminRepository) SetAdminManagedProjects(ctx context.Context, adminID u
 			SELECT id, $2 FROM forms WHERE id = $1 AND kind = 'project'
 			ON CONFLICT (project_id, admin_id) DO NOTHING
 		`, pid, adminID); err != nil {
-			return shared.Internal("写入管理员项目授权失败", err)
+			return shared.Internal("写入管理员工作授权失败", err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return shared.Internal("提交管理员项目授权失败", err)
+		return shared.Internal("提交管理员工作授权失败", err)
 	}
 	return nil
 }
@@ -341,14 +341,14 @@ func (r *AdminRepository) ListMemberProjectsMap(ctx context.Context, userIDs []u
 		ORDER BY f.title ASC
 	`, userIDs)
 	if err != nil {
-		return nil, shared.Internal("查询用户参与项目失败", err)
+		return nil, shared.Internal("查询用户参与工作失败", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var uid uuid.UUID
 		var p admin.ProjectBrief
 		if err := rows.Scan(&uid, &p.ID, &p.Title); err != nil {
-			return nil, shared.Internal("读取用户参与项目失败", err)
+			return nil, shared.Internal("读取用户参与工作失败", err)
 		}
 		out[uid] = append(out[uid], p)
 	}

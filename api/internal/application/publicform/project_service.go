@@ -19,14 +19,14 @@ type JoinProjectInput struct {
 	PinCode string
 }
 
-// JoinProject 允许用户在开启 allow_self_join 的项目中自助加入成员名单（若姓名+标签已存在则直接返回既有成员）。
+// JoinProject 允许用户在开启 allow_self_join 的工作中自助加入成员名单（若姓名+标签已存在则直接返回既有成员）。
 func (s *Service) JoinProject(ctx context.Context, shareToken, scopeCookie string, in JoinProjectInput) (*form.Assignee, error) {
 	f, err := s.AuthorizePublicAccess(ctx, shareToken, scopeCookie, false)
 	if err != nil {
 		return nil, err
 	}
 	if !f.AllowSelfJoin {
-		return nil, shared.Forbidden("该项目已关闭扫码自主加入，请联系管理员添加到名单")
+		return nil, shared.Forbidden("该工作已关闭扫码自主加入，请联系管理员添加到名单")
 	}
 	name := strings.TrimSpace(in.Name)
 	label := strings.TrimSpace(in.Label)
@@ -64,7 +64,7 @@ func (s *Service) JoinProject(ctx context.Context, shareToken, scopeCookie strin
 	return created[0], nil
 }
 
-// VerifyMemberPin 当项目开启防误点轻校验时，校验成员 PIN 码或手机号后 4 位。
+// VerifyMemberPin 当工作开启防误点轻校验时，校验成员 PIN 码或手机号后 4 位。
 func (s *Service) VerifyMemberPin(ctx context.Context, shareToken, scopeCookie string, assigneeID uuid.UUID, pin string) error {
 	f, err := s.AuthorizePublicAccess(ctx, shareToken, scopeCookie, true)
 	if err != nil {
@@ -125,7 +125,7 @@ func (s *Service) CreateAssigneeTasksBatch(ctx context.Context, shareToken, scop
 			return nil, err
 		}
 		if len(it.PhotoIDs) > f.EffectiveMaxPhotos() {
-			return nil, shared.Validation("说明图片数量超出项目上限")
+			return nil, shared.Validation("说明图片数量超出工作上限")
 		}
 		if err := form.ValidateTaskSchedule(it.StartAt, it.DueAt); err != nil {
 			return nil, err

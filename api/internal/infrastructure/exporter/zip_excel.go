@@ -193,7 +193,7 @@ func (e *ZipExcelExporter) BuildToStorage(
 	styles := newWorkbookStyles(wb)
 
 	if in.Form != nil && in.Form.Kind == form.FormKindProject {
-		projSheet := "项目任务进度表"
+		projSheet := "工作任务进度表"
 		_, _ = wb.NewSheet(projSheet)
 		fillProjectProgressSheet(wb, projSheet, in.Form, in.Issues, styles)
 	}

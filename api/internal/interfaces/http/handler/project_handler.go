@@ -16,7 +16,7 @@ import (
 	"litegrid-api/internal/middleware"
 )
 
-// ListProjectRiskOverview 返回当前管理员管理范围内开放项目的超期/预警及待复核任务列表。
+// ListProjectRiskOverview 返回当前管理员管理范围内开放工作的超期/预警及待复核任务列表。
 func (h *FormHandler) ListProjectRiskOverview(w http.ResponseWriter, r *http.Request) {
 	actor := middleware.CurrentAdmin(r.Context())
 	issues, err := h.formSvc.ListProjectRiskIssuesScoped(r.Context(), actor)
@@ -39,7 +39,7 @@ type batchScheduleRequest struct {
 
 // BatchUpdateSchedule 管理员批量设置多条任务的计划起止时间。
 func (h *FormHandler) BatchUpdateSchedule(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -63,7 +63,7 @@ type batchDeleteIssuesRequest struct {
 
 // BatchDeleteIssues 管理员批量删除多条任务。
 func (h *FormHandler) BatchDeleteIssues(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -83,7 +83,7 @@ func (h *FormHandler) BatchDeleteIssues(w http.ResponseWriter, r *http.Request) 
 
 // ListTaskProgressLogs 查看任务的历史进度填报时间线。
 func (h *FormHandler) ListTaskProgressLogs(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -111,9 +111,9 @@ type rejectTaskRequest struct {
 	RollbackPct *int   `json:"rollback_pct" validate:"omitempty,min=0,max=100"`
 }
 
-// RejectTaskProgress 管理员驳回项目任务进度（支持可选回退进度百分比）。
+// RejectTaskProgress 管理员驳回工作任务进度（支持可选回退进度百分比）。
 func (h *FormHandler) RejectTaskProgress(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -162,9 +162,9 @@ func (h *FormHandler) DownloadMembersTemplateXLSX(w http.ResponseWriter, r *http
 	_, _ = w.Write(data)
 }
 
-// ImportTasksXLSX 上传标准 .xlsx 文件批量导入项目任务。
+// ImportTasksXLSX 上传标准 .xlsx 文件批量导入工作任务。
 func (h *FormHandler) ImportTasksXLSX(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -198,9 +198,9 @@ func (h *FormHandler) ImportTasksXLSX(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ImportMembersXLSX 上传标准 .xlsx 文件批量导入项目成员。
+// ImportMembersXLSX 上传标准 .xlsx 文件批量导入工作成员。
 func (h *FormHandler) ImportMembersXLSX(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -248,9 +248,9 @@ type duplicateProjectRequest struct {
 	ShiftStartDate *time.Time `json:"shift_start_date"`
 }
 
-// DuplicateProject 复制项目模板并按新的起始日期自动顺延任务排期、清零进度。
+// DuplicateProject 复制工作模板并按新的起始日期自动顺延任务排期、清零进度。
 func (h *FormHandler) DuplicateProject(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -292,7 +292,7 @@ type batchReassignRequest struct {
 
 // BatchReassignIssues 管理员单个或批量转派任务，自动写入转派历史审计记录。
 func (h *FormHandler) BatchReassignIssues(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -313,7 +313,7 @@ func (h *FormHandler) BatchReassignIssues(w http.ResponseWriter, r *http.Request
 
 // SubmitAdminTaskProgress 管理员直接或代为填报任务进度百分比、说明与现场照片。
 func (h *FormHandler) SubmitAdminTaskProgress(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -337,7 +337,7 @@ func (h *FormHandler) SubmitAdminTaskProgress(w http.ResponseWriter, r *http.Req
 	response.WriteJSON(w, http.StatusOK, ToIssueDTO(iss, adminMediaPrefix(formID)))
 }
 
-// SyncProjectMembers 将整改表单所属项目的最新成员名单同步到该整改表单。
+// SyncProjectMembers 将整改表单所属工作的最新成员名单同步到该整改表单。
 func (h *FormHandler) SyncProjectMembers(w http.ResponseWriter, r *http.Request) {
 	formID, err := parseUUIDParam(r, "formId", "表单 ID")
 	if err != nil {
@@ -360,9 +360,9 @@ type addUsersToProjectRequest struct {
 	UserIDs []uuid.UUID `json:"user_ids" validate:"required,min=1,max=200"`
 }
 
-// AddProjectMembersFromUsers 从系统普通用户库批量拉入项目成员。
+// AddProjectMembersFromUsers 从系统普通用户库批量拉入工作成员。
 func (h *FormHandler) AddProjectMembersFromUsers(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -384,7 +384,7 @@ func (h *FormHandler) AddProjectMembersFromUsers(w http.ResponseWriter, r *http.
 	response.WriteJSON(w, http.StatusCreated, map[string]any{"created": dtos, "skipped": skipped})
 }
 
-// SetUserProjects 在当前管理员管理范围内更新某普通用户参与的项目列表。
+// SetUserProjects 在当前管理员管理范围内更新某普通用户参与的工作列表。
 func (h *FormHandler) SetUserProjects(w http.ResponseWriter, r *http.Request) {
 	userID, err := parseUUIDParam(r, "id", "用户 ID")
 	if err != nil {
@@ -411,13 +411,13 @@ type quickAddProjectUserRequest struct {
 	Password    string `json:"password" validate:"omitempty,min=6,max=128"`
 }
 
-// QuickAddProjectUser 管理员在指派任务时一步新增（或复用）普通用户并直接加入当前项目成员列表。
+// QuickAddProjectUser 管理员在指派任务时一步新增（或复用）普通用户并直接加入当前工作成员列表。
 func (h *FormHandler) QuickAddProjectUser(w http.ResponseWriter, r *http.Request) {
 	if h.authSvc == nil {
 		response.RespondError(w, r, shared.Internal("用户服务未初始化", nil))
 		return
 	}
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return

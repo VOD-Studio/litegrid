@@ -14,7 +14,7 @@ import (
 	"litegrid-api/internal/domain/shared"
 )
 
-// PublicFormMeta 分享链接对外公开的表单/项目基础信息（不含口令哈希与内部创建人）。
+// PublicFormMeta 分享链接对外公开的表单/工作基础信息（不含口令哈希与内部创建人）。
 type PublicFormMeta struct {
 	ID                       uuid.UUID
 	Kind                     form.FormKind

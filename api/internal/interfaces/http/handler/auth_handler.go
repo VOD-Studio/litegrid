@@ -257,7 +257,7 @@ func (h *AuthHandler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 // ============================================================
-// 系统普通用户管理（管理员可查看/新增/编辑/配置项目；禁用或删除全局账号仅限超级管理员）
+// 系统普通用户管理（管理员可查看/新增/编辑/配置工作；禁用或删除全局账号仅限超级管理员）
 // ============================================================
 
 func (h *AuthHandler) ListUsers(w http.ResponseWriter, r *http.Request) {

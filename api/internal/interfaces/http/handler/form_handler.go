@@ -39,7 +39,7 @@ func NewFormHandler(formSvc *appform.Service, mediaSvc *appmedia.Service) *FormH
 	}
 }
 
-// WithAuthService 注入认证与用户服务，用于指派任务时快捷新增系统用户并加入项目。
+// WithAuthService 注入认证与用户服务，用于指派任务时快捷新增系统用户并加入工作。
 func (h *FormHandler) WithAuthService(authSvc *appauth.Service) *FormHandler {
 	h.authSvc = authSvc
 	return h
@@ -49,7 +49,7 @@ func adminMediaPrefix(formID uuid.UUID) string {
 	return fmt.Sprintf("/api/v1/admin/forms/%s/media", formID.String())
 }
 
-// RequireFormAccess 路由级权限中间件：拦截无权访问指定项目或表单的普通管理员。
+// RequireFormAccess 路由级权限中间件：拦截无权访问指定工作或表单的普通管理员。
 func (h *FormHandler) RequireFormAccess(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		actor := middleware.CurrentAdmin(r.Context())
@@ -89,7 +89,7 @@ func (h *FormHandler) ListForms(w http.ResponseWriter, r *http.Request) {
 	if rawParent := strings.TrimSpace(r.URL.Query().Get("parent_project_id")); rawParent != "" {
 		id, err := uuid.Parse(rawParent)
 		if err != nil {
-			response.RespondError(w, r, shared.BadRequest("无效的所属项目 ID"))
+			response.RespondError(w, r, shared.BadRequest("无效的所属工作 ID"))
 			return
 		}
 		parentProjectID = &id
@@ -303,7 +303,7 @@ func (h *FormHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := middleware.CurrentAdmin(r.Context())
 	if f.Kind == form.FormKindProject && (actor == nil || (actor.Role != admin.RoleSuperAdmin && f.CreatedBy != actor.ID)) {
-		response.RespondError(w, r, shared.Forbidden("仅超级管理员或项目创建者可删除该项目"))
+		response.RespondError(w, r, shared.Forbidden("仅超级管理员或工作创建者可删除该工作"))
 		return
 	}
 	if err := h.formSvc.DeleteForm(r.Context(), formID); err != nil {
@@ -564,7 +564,7 @@ func (h *FormHandler) GetGlobalDailyProgress(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		if len(allowed) == 0 {
-			// 无授权项目时传入一个不存在的占位 ID 返回空报表
+			// 无授权工作时传入一个不存在的占位 ID 返回空报表
 			formIDs = []uuid.UUID{uuid.Nil}
 		} else if len(formIDs) == 0 {
 			formIDs = allowed
@@ -716,6 +716,7 @@ type batchIssueItemRequest struct {
 	PhotoIDs         []uuid.UUID `json:"photo_ids" validate:"max=9"`
 	TargetScope      string      `json:"target_scope" validate:"omitempty,oneof=all selected unassigned"`
 	AssigneeIDs      []uuid.UUID `json:"assignee_ids"`
+	UserIDs          []uuid.UUID `json:"user_ids"`
 	StartAt          *time.Time  `json:"start_at"`
 	DueAt            *time.Time  `json:"due_at"`
 	WarnDaysBefore   *int        `json:"warn_days_before" validate:"omitempty,min=0,max=180"`
@@ -725,6 +726,7 @@ type batchIssueItemRequest struct {
 type createIssuesBatchRequest struct {
 	TargetScope      string                  `json:"target_scope" validate:"omitempty,oneof=all selected unassigned per_item"`
 	AssigneeIDs      []uuid.UUID             `json:"assignee_ids"`
+	UserIDs          []uuid.UUID             `json:"user_ids"`
 	NewAssigneeName  string                  `json:"new_assignee_name" validate:"max=64"`
 	NewAssigneeLabel string                  `json:"new_assignee_label" validate:"max=64"`
 	Issues           []batchIssueItemRequest `json:"issues" validate:"required,min=1,max=200,dive"`
@@ -749,6 +751,7 @@ func (h *FormHandler) CreateIssuesBatch(w http.ResponseWriter, r *http.Request) 
 			PhotoIDs:         it.PhotoIDs,
 			TargetScope:      it.TargetScope,
 			AssigneeIDs:      it.AssigneeIDs,
+			UserIDs:          it.UserIDs,
 			StartAt:          it.StartAt,
 			DueAt:            it.DueAt,
 			WarnDaysBefore:   it.WarnDaysBefore,
@@ -763,6 +766,7 @@ func (h *FormHandler) CreateIssuesBatch(w http.ResponseWriter, r *http.Request) 
 	res, err := h.formSvc.CreateIssuesBatch(r.Context(), formID, appform.CreateIssuesBatchInput{
 		TargetScope:      scope,
 		AssigneeIDs:      req.AssigneeIDs,
+		UserIDs:          req.UserIDs,
 		NewAssigneeName:  req.NewAssigneeName,
 		NewAssigneeLabel: req.NewAssigneeLabel,
 		Issues:           items,
