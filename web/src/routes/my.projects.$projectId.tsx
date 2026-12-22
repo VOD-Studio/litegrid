@@ -28,7 +28,7 @@ import { cn } from "@shared/lib/cn";
 import { MobilePhotoUploader, type UploadedPhotoItem } from "@shared/ui/MobilePhotoUploader";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Sheet } from "@shared/ui/Sheet";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
 	AlertCircle,
 	Calendar,
@@ -43,7 +43,21 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+type MemberProjectTab = "list" | "gantt" | "rectifications";
+
+interface MemberProjectSearch {
+	task?: string;
+	tab?: MemberProjectTab;
+}
+
 export const Route = createFileRoute("/my/projects/$projectId")({
+	validateSearch: (search: Record<string, unknown>): MemberProjectSearch => ({
+		task: typeof search.task === "string" && search.task ? search.task : undefined,
+		tab:
+			search.tab === "list" || search.tab === "gantt" || search.tab === "rectifications"
+				? (search.tab as MemberProjectTab)
+				: undefined,
+	}),
 	component: MemberProjectBoardPage,
 });
 
@@ -54,16 +68,17 @@ const STATUS_BADGE = {
 	rejected: ["已驳回", "bg-st-rej-soft text-st-rej-fg"],
 } as const;
 
-type MemberProjectTab = "list" | "gantt" | "rectifications";
-
 /**
  * 普通用户单个项目工作看板：
  * - 三标签页：「任务清单」 / 「甘特图」 / 「项目整改」；
+ * - 支持左侧项目任务树点击直达单条任务详情抽屉；
  * - 支持移动端卡片视图与桌面端高密度工程表格；
  * - 「项目整改」支持直接查看该项目下所有验收整改表单并在线上传照片提交整改（无需分享口令）。
  */
 function MemberProjectBoardPage() {
 	const { projectId } = Route.useParams();
+	const routeSearch = Route.useSearch();
+	const navigate = useNavigate();
 	const { data: me } = useMe();
 	const { data: projects = [] } = useMyProjects();
 	const { data: tasks = [], isLoading } = useMyTasks(projectId);
@@ -75,16 +90,36 @@ function MemberProjectBoardPage() {
 	const submitProgress = useSubmitMyTaskProgress(projectId);
 	const submitRect = useSubmitMyRectification(projectId);
 
-	const [tab, setTab] = useState<MemberProjectTab>("list");
+	const [tab, setTab] = useState<MemberProjectTab>(routeSearch.tab ?? "list");
 	const [statusFilter, setStatusFilter] = useState<TaskCompletionFilter>("all");
 	const [search, setSearch] = useState("");
-	const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+	const [activeTaskId, setActiveTaskId] = useState<string | null>(routeSearch.task ?? null);
 	const [addOpen, setAddOpen] = useState(false);
 	const [editingTask, setEditingTask] = useState<IssueDTO | null>(null);
 	const [activeRectTarget, setActiveRectTarget] = useState<{
 		form: FormDTO;
 		issue: IssueDTO;
 	} | null>(null);
+
+	useEffect(() => {
+		setActiveTaskId(routeSearch.task ?? null);
+	}, [routeSearch.task]);
+
+	useEffect(() => {
+		if (routeSearch.tab) setTab(routeSearch.tab);
+	}, [routeSearch.tab]);
+
+	const closeTaskDrawer = () => {
+		setActiveTaskId(null);
+		if (routeSearch.task) {
+			void navigate({
+				to: "/my/projects/$projectId",
+				params: { projectId },
+				search: { task: undefined, tab: routeSearch.tab },
+				replace: true,
+			});
+		}
+	};
 
 	const project = projects.find((p) => p.id === projectId);
 	const activeTask = useMemo(
@@ -694,7 +729,7 @@ function MemberProjectBoardPage() {
 			<TaskProgressDrawer
 				task={activeTask}
 				open={Boolean(activeTask)}
-				onClose={() => setActiveTaskId(null)}
+				onClose={closeTaskDrawer}
 				viewerRole="member"
 				uploadUrl={uploadUrl}
 				logs={logs}
@@ -703,7 +738,7 @@ function MemberProjectBoardPage() {
 				onEdit={(t) => setEditingTask(t)}
 				onDelete={async (t) => {
 					await deleteSelfTask.mutateAsync(t.id);
-					setActiveTaskId(null);
+					closeTaskDrawer();
 					toast.success("已删除自建任务");
 				}}
 				onSubmitProgress={async (pct, note, photoIds) => {

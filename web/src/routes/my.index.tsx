@@ -8,6 +8,7 @@ import {
 	type TaskCompletionFilter,
 } from "@entities/project/model/deadline";
 import {
+	useMyProjects,
 	useMyTaskLogs,
 	useMyTasks,
 	useSubmitMyTaskProgress,
@@ -34,10 +35,11 @@ const STATUS_BADGE = {
 
 /**
  * 普通用户「我的全部待办」（跨所有参与项目）：
- * - 现代工程风页眉 + 桌面高密度表格 + 移动端卡片列表，避免窄屏按钮与文字挤压；
+ * - 现代工程风页眉 + 4 项个人工作指标卡 + 桌面高密度表格 + 移动端卡片列表；
  * - 支持按完成状态筛选（全部 / 未开始 / 进行中 / 已完成 / 已驳回）与甘特图切换。
  */
 function MyAllTasksPage() {
+	const { data: projects = [] } = useMyProjects();
 	const { data: tasks = [], isLoading } = useMyTasks();
 	const [view, setView] = useState<"list" | "gantt">("list");
 	const [statusFilter, setStatusFilter] = useState<TaskCompletionFilter>("all");
@@ -51,10 +53,17 @@ function MyAllTasksPage() {
 		activeTask?.id ?? null,
 	);
 
-	const counts = useMemo(() => {
+	const { counts, riskCount } = useMemo(() => {
 		const c = { all: tasks.length, pending: 0, in_progress: 0, completed: 0, rejected: 0 };
-		for (const t of tasks) c[getTaskCompletionState(t)]++;
-		return c;
+		let risk = 0;
+		for (const t of tasks) {
+			c[getTaskCompletionState(t)]++;
+			const lv = computeTaskAlert(t).level;
+			if (lv === "overdue" || lv === "red" || lv === "yellow" || t.status === "rejected") {
+				risk++;
+			}
+		}
+		return { counts: c, riskCount: risk };
 	}, [tasks]);
 
 	const filtered = useMemo(() => {
@@ -72,6 +81,7 @@ function MyAllTasksPage() {
 	}, [tasks, statusFilter, search]);
 
 	const avg = computeAverageProgress(tasks);
+	const activeTodoCount = counts.pending + counts.in_progress + counts.rejected;
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
@@ -82,18 +92,53 @@ function MyAllTasksPage() {
 							我的全部待办
 						</h1>
 						<p className="mt-1 text-xs text-muted">
-							汇总您在所有参与项目中的子任务，点击即可填报进度百分比与现场照片。
+							汇总您参与的所有项目及扫码关联任务，点击任意任务即可填报进度百分比与现场照片。
 						</p>
 					</div>
-					<div className="flex items-center gap-3 rounded-lg border border-line bg-paper px-3.5 py-2">
-						<span className="text-xs text-muted">平均进度</span>
-						<div className="h-2 w-24 overflow-hidden rounded-full bg-mist">
-							<div
-								className="h-full rounded-full bg-brand"
-								style={{ width: `${avg}%` }}
-							/>
+				</div>
+
+				{/* 个人工作概览 4 项指标卡 */}
+				<div className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+					<div className="rounded-xl border border-line bg-paper px-3.5 py-3">
+						<div className="text-[11px] font-medium text-muted">参与项目数</div>
+						<div className="num mt-1 text-2xl font-bold text-foreground">
+							{projects.length}
 						</div>
-						<span className="num text-sm font-bold text-brand">{avg}%</span>
+					</div>
+					<div className="rounded-xl border border-line bg-paper px-3.5 py-3">
+						<div className="text-[11px] font-medium text-muted">进行中 / 待办</div>
+						<div className="mt-1 flex items-baseline gap-2">
+							<span className="num text-2xl font-bold text-foreground">
+								{activeTodoCount}
+							</span>
+							<span className="num text-[11px] text-muted">共 {counts.all} 项</span>
+						</div>
+					</div>
+					<div className="rounded-xl border border-line bg-paper px-3.5 py-3">
+						<div className="text-[11px] font-medium text-muted">超期 / 预警 / 驳回</div>
+						<div
+							className={cn(
+								"num mt-1 text-2xl font-bold",
+								riskCount > 0 ? "text-st-rej" : "text-foreground",
+							)}
+						>
+							{riskCount}
+						</div>
+					</div>
+					<div className="rounded-xl border border-line bg-paper px-3.5 py-3">
+						<div className="text-[11px] font-medium text-muted">个人平均进度</div>
+						<div className="mt-1 flex items-center gap-2.5">
+							<span className="num text-2xl font-bold text-brand">{avg}%</span>
+							<div className="h-2 flex-1 overflow-hidden rounded-full bg-mist">
+								<div
+									className={cn(
+										"h-full rounded-full transition-[width] duration-300",
+										avg >= 100 ? "bg-st-ok" : "bg-brand",
+									)}
+									style={{ width: `${avg}%` }}
+								/>
+							</div>
+						</div>
 					</div>
 				</div>
 			</header>

@@ -245,6 +245,72 @@ describe("MultiTaskComposerSheet", () => {
 		expect(items[0].start_at).toBeTruthy();
 		expect(items[0].due_at).toBeTruthy();
 	});
+
+	it("allows creating and auto-selecting a new user inline when project has no assignees", async () => {
+		const onSubmit = vi.fn().mockResolvedValue(undefined);
+		const onQuickAddUser = vi.fn().mockResolvedValue({
+			id: "a-new",
+			form_id: "p-1",
+			name: "陈默",
+			label: "实施组",
+			display_name: "陈默（实施组）",
+			sort_order: 1,
+			created_at: "2026-12-22T00:00:00Z",
+		} satisfies AssigneeDTO);
+
+		render(
+			<MultiTaskComposerSheet
+				open
+				onClose={vi.fn()}
+				mode="admin"
+				uploadUrl="/api/v1/admin/forms/p-1/media"
+				assignees={[]}
+				onQuickAddUser={onQuickAddUser}
+				onSubmit={onSubmit}
+			/>,
+		);
+
+		// 先填写一条任务，验证新增用户过程中草稿不会丢失
+		const taskInput = screen.getByPlaceholderText("任务名称 *");
+		fireEvent.change(taskInput, { target: { value: "现场设备通电测试" } });
+
+		// 在空目标用户下拉框中选择「＋ 新增用户…」
+		const targetSelect = screen.getByLabelText("目标负责人") as HTMLSelectElement;
+		fireEvent.change(targetSelect, { target: { value: "__create_new_user__" } });
+
+		fireEvent.change(screen.getByLabelText("新增用户姓名"), { target: { value: "陈默" } });
+		fireEvent.change(screen.getByLabelText("新增用户手机号"), {
+			target: { value: "13900139000" },
+		});
+		fireEvent.change(screen.getByLabelText("新增用户部门"), { target: { value: "实施组" } });
+		fireEvent.click(screen.getByRole("button", { name: "保存并选中" }));
+
+		await waitFor(() => {
+			expect(onQuickAddUser).toHaveBeenCalledWith({
+				display_name: "陈默",
+				phone: "13900139000",
+				department: "实施组",
+				password: "",
+			});
+		});
+
+		// 新增后自动回选该用户且草稿任务仍在，直接一键指派
+		await waitFor(() => {
+			expect(targetSelect.value).toBe("a-new");
+		});
+		expect(screen.getByDisplayValue("现场设备通电测试")).toBeTruthy();
+
+		fireEvent.click(screen.getByRole("button", { name: /一键指派 1 条任务/ }));
+		await waitFor(() => {
+			expect(onSubmit).toHaveBeenCalledTimes(1);
+		});
+		expect(onSubmit.mock.calls[0][0][0]).toEqual(
+			expect.objectContaining({
+				title: "现场设备通电测试",
+				assignee_id: "a-new",
+			}),
+		);
+	});
 });
 
 describe("ProjectGanttChart", () => {

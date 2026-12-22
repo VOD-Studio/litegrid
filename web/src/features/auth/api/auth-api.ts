@@ -44,3 +44,13 @@ export function useLogout() {
 		},
 	});
 }
+
+export function useChangeMyPassword() {
+	return useMutation({
+		mutationFn: (body: { old_password: string; new_password: string }) =>
+			apiRequest<void>("/api/v1/auth/change-password", {
+				method: "POST",
+				body: JSON.stringify(body),
+			}),
+	});
+}

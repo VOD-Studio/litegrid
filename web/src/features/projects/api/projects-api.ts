@@ -108,6 +108,22 @@ export function useUpdateProject(projectId: string) {
 	});
 }
 
+export function useUpdateProjectById() {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: ({ projectId, ...body }: { projectId: string } & ProjectUpdatePayload) =>
+			apiRequest<FormDTO>(`/api/v1/admin/forms/${projectId}`, {
+				method: "PATCH",
+				body: JSON.stringify(body),
+			}),
+		onSuccess: (_data, vars) => {
+			void qc.invalidateQueries({ queryKey: formKeys.detail(vars.projectId) });
+			void qc.invalidateQueries({ queryKey: projectKeys.all });
+			void qc.invalidateQueries({ queryKey: formKeys.all });
+		},
+	});
+}
+
 export function useDuplicateProject() {
 	const qc = useQueryClient();
 	return useMutation({
@@ -330,7 +346,7 @@ export function useCreateAdminUser() {
 	const qc = useQueryClient();
 	return useMutation({
 		mutationFn: (body: {
-			username: string;
+			username?: string;
 			display_name: string;
 			department?: string;
 			phone?: string;
@@ -343,6 +359,30 @@ export function useCreateAdminUser() {
 			}),
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: projectKeys.users() });
+		},
+	});
+}
+
+export function useQuickAddProjectUser(projectId: string) {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: (body: {
+			display_name: string;
+			phone?: string;
+			department?: string;
+			password?: string;
+		}) =>
+			apiRequest<{ assignee: AssigneeDTO; user: AdminDTO; reused: boolean }>(
+				`/api/v1/admin/forms/${projectId}/members/quick-user`,
+				{
+					method: "POST",
+					body: JSON.stringify(body),
+				},
+			),
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: ["admin", "forms", projectId] });
+			void qc.invalidateQueries({ queryKey: projectKeys.users() });
+			void qc.invalidateQueries({ queryKey: projectKeys.all });
 		},
 	});
 }

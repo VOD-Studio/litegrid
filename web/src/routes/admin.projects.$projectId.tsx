@@ -35,6 +35,7 @@ import {
 	useDuplicateProject,
 	useImportMembersXlsx,
 	useImportTasksXlsx,
+	useQuickAddProjectUser,
 	useRejectTaskProgress,
 	useUpdateProject,
 	useUpdateProjectTask,
@@ -78,15 +79,34 @@ import {
 	Trash2,
 	UserPlus,
 	Users,
+	X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+type AdminProjectTab = "gantt" | "list" | "rectifications" | "members";
+
+interface AdminProjectSearch {
+	assignee?: string;
+	task?: string;
+	tab?: AdminProjectTab;
+}
+
 export const Route = createFileRoute("/admin/projects/$projectId")({
+	validateSearch: (search: Record<string, unknown>): AdminProjectSearch => ({
+		assignee:
+			typeof search.assignee === "string" && search.assignee ? search.assignee : undefined,
+		task: typeof search.task === "string" && search.task ? search.task : undefined,
+		tab:
+			search.tab === "gantt" ||
+			search.tab === "list" ||
+			search.tab === "rectifications" ||
+			search.tab === "members"
+				? (search.tab as AdminProjectTab)
+				: undefined,
+	}),
 	component: AdminProjectWorkspacePage,
 });
-
-type AdminProjectTab = "gantt" | "list" | "rectifications" | "members";
 
 const ALERT_BADGE: Record<TaskAlertLevel, string> = {
 	overdue: "border border-rose-200 bg-st-rej-soft text-st-rej-fg",
@@ -101,12 +121,14 @@ const UNDO_MS = 5000;
 /**
  * 管理员项目工作台（现代工程风 + 移动端卡片适配）：
  * - 以项目为单元整合 4 个核心视图：甘特图 / 任务清单 / 整改表单 / 项目成员；
+ * - 支持左侧项目树直达指定成员视角（甘特图/任务清单联动筛选）与直达单条任务详情抽屉；
  * - 任务清单支持单个与批量转派（自动留痕）、批量排期、批量删除与管理员直接填报进度；
  * - 整改表单标签页可直接在本项目内发布验收整改表单（自动带入项目成员）；
  * - 项目成员标签页支持从系统用户库直接多选拉入成员并批量指派多条任务。
  */
 function AdminProjectWorkspacePage() {
 	const { projectId } = Route.useParams();
+	const routeSearch = Route.useSearch();
 	const navigate = useNavigate();
 	const { data: me } = useMe();
 	const isSuper = me?.role === "super_admin";
@@ -137,17 +159,18 @@ function AdminProjectWorkspacePage() {
 	const batchPasteAssignees = useBatchPasteAssignees(projectId);
 	const importMembersXlsx = useImportMembersXlsx(projectId);
 	const addUsersToProject = useAddUsersToProject(projectId);
+	const quickAddProjectUser = useQuickAddProjectUser(projectId);
 	const deleteAssignee = useDeleteAssignee(projectId);
 
-	const [tab, setTab] = useState<AdminProjectTab>("gantt");
+	const [tab, setTab] = useState<AdminProjectTab>(routeSearch.tab ?? "gantt");
 	const [alertFilter, setAlertFilter] = useState<"all" | TaskAlertLevel>("all");
-	const [assigneeFilter, setAssigneeFilter] = useState("all");
+	const [assigneeFilter, setAssigneeFilter] = useState(routeSearch.assignee ?? "all");
 	const [search, setSearch] = useState("");
 	const [groupByMember, setGroupByMember] = useState(false);
 	const [selectedIds, setSelectedIds] = useState<string[]>([]);
 	const [hiddenIds, setHiddenIds] = useState<Record<string, boolean>>({});
 
-	const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+	const [activeTaskId, setActiveTaskId] = useState<string | null>(routeSearch.task ?? null);
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [duplicateOpen, setDuplicateOpen] = useState(false);
 	const [shareOpen, setShareOpen] = useState(false);
@@ -168,6 +191,53 @@ function AdminProjectWorkspacePage() {
 	const [addUsersOpen, setAddUsersOpen] = useState(false);
 	const [quickMemberName, setQuickMemberName] = useState("");
 	const [quickMemberDept, setQuickMemberDept] = useState("");
+
+	// 同步左侧树点击带来的 URL 参数（切换成员 / 直达具体任务详情）
+	useEffect(() => {
+		const nextAssignee = routeSearch.assignee ?? "all";
+		setAssigneeFilter(nextAssignee);
+		if (routeSearch.assignee) {
+			setTab((prev) => (prev === "rectifications" || prev === "members" ? "gantt" : prev));
+		}
+	}, [routeSearch.assignee]);
+
+	useEffect(() => {
+		setActiveTaskId(routeSearch.task ?? null);
+	}, [routeSearch.task]);
+
+	useEffect(() => {
+		if (routeSearch.tab) setTab(routeSearch.tab);
+	}, [routeSearch.tab]);
+
+	const syncAssigneeFilter = (next: string) => {
+		setAssigneeFilter(next);
+		void navigate({
+			to: "/admin/projects/$projectId",
+			params: { projectId },
+			search: {
+				assignee: next === "all" ? undefined : next,
+				task: routeSearch.task,
+				tab: routeSearch.tab,
+			},
+			replace: true,
+		});
+	};
+
+	const closeTaskDrawer = () => {
+		setActiveTaskId(null);
+		if (routeSearch.task) {
+			void navigate({
+				to: "/admin/projects/$projectId",
+				params: { projectId },
+				search: {
+					assignee: routeSearch.assignee,
+					task: undefined,
+					tab: routeSearch.tab,
+				},
+				replace: true,
+			});
+		}
+	};
 
 	const project = detail?.form;
 	const warnDays = project?.warn_days_before ?? 5;
@@ -235,17 +305,47 @@ function AdminProjectWorkspacePage() {
 		[assignees],
 	);
 
+	const focusedMemberSummary = useMemo(() => {
+		if (assigneeFilter === "all") return null;
+		const memberObj =
+			assigneeFilter === "unassigned"
+				? null
+				: (assignees.find((a) => a.id === assigneeFilter) ?? null);
+		const memberTasks = visiblePool.filter((t) =>
+			assigneeFilter === "unassigned"
+				? t.assignee_id === null
+				: t.assignee_id === assigneeFilter,
+		);
+		let completed = 0;
+		let risk = 0;
+		for (const t of memberTasks) {
+			const lv = computeTaskAlert(t, warnDays, urgentDays).level;
+			if (lv === "completed") completed++;
+			if (lv === "overdue" || lv === "red" || t.status === "rejected") risk++;
+		}
+		return {
+			id: assigneeFilter,
+			name: assigneeFilter === "unassigned" ? "暂未指派" : (memberObj?.name ?? "项目成员"),
+			department: memberObj?.label ?? "",
+			total: memberTasks.length,
+			completed,
+			risk,
+			avg: computeAverageProgress(memberTasks),
+		};
+	}, [assigneeFilter, assignees, visiblePool, warnDays, urgentDays]);
+
 	if (isLoading || !project) {
 		return <PageSkeleton variant="workspace" label="正在打开项目工作台" />;
 	}
 
+	const canDeleteProject = isSuper || project.created_by === me?.id;
 	const uploadUrl = `/api/v1/admin/forms/${project.id}/media`;
 	const allFilteredChecked =
 		filteredTasks.length > 0 && filteredTasks.every((t) => selectedIds.includes(t.id));
 
 	const removeTaskWithUndo = (t: IssueDTO) => {
 		setHiddenIds((h) => ({ ...h, [t.id]: true }));
-		setActiveTaskId(null);
+		closeTaskDrawer();
 		setSelectedIds((prev) => prev.filter((id) => id !== t.id));
 		let undone = false;
 		const timer = setTimeout(() => {
@@ -315,11 +415,11 @@ function AdminProjectWorkspacePage() {
 								<Copy className="size-3" />
 								复制
 							</button>
-							{isSuper && (
+							{canDeleteProject && (
 								<button
 									type="button"
 									aria-label="删除项目"
-									title="仅超级管理员可删除项目"
+									title="删除项目"
 									onClick={async () => {
 										if (
 											!window.confirm(
@@ -387,7 +487,15 @@ function AdminProjectWorkspacePage() {
 						</Link>
 						<button
 							type="button"
-							onClick={() => setMultiAssign({ open: true })}
+							onClick={() =>
+								setMultiAssign({
+									open: true,
+									defaultAssigneeId:
+										assigneeFilter !== "all" && assigneeFilter !== "unassigned"
+											? assigneeFilter
+											: undefined,
+								})
+							}
 							className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3.5 text-xs font-semibold whitespace-nowrap text-white shadow-xs hover:bg-brand-deep"
 						>
 							<Plus className="size-4" />
@@ -465,6 +573,75 @@ function AdminProjectWorkspacePage() {
 				viewportClassName="px-4 py-4 md:px-8 md:py-5 space-y-4"
 				aria-label="项目工作台内容"
 			>
+				{/* 左侧项目树选中具体成员时，展示成员工作进度聚焦横幅 */}
+				{focusedMemberSummary && (tab === "gantt" || tab === "list") && (
+					<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-brand-soft/65 px-4 py-3 text-xs">
+						<div className="flex min-w-0 items-center gap-3">
+							<span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand text-sm font-bold text-white">
+								{focusedMemberSummary.name.slice(0, 1)}
+							</span>
+							<div className="min-w-0">
+								<div className="flex flex-wrap items-center gap-2">
+									<span className="text-sm font-bold text-foreground">
+										{focusedMemberSummary.name}
+									</span>
+									{focusedMemberSummary.department && (
+										<span className="rounded border border-indigo-200 bg-white px-1.5 py-0.5 text-[11px] font-medium text-muted">
+											{focusedMemberSummary.department}
+										</span>
+									)}
+									<span className="text-muted">的个人工作进度视图</span>
+								</div>
+								<div className="mt-1 flex flex-wrap items-center gap-3 text-muted">
+									<span>
+										任务{" "}
+										<strong className="num text-foreground">
+											{focusedMemberSummary.completed}/
+											{focusedMemberSummary.total}
+										</strong>{" "}
+										已完成
+									</span>
+									<span>
+										个人平均进度{" "}
+										<strong className="num text-brand-deep">
+											{focusedMemberSummary.avg}%
+										</strong>
+									</span>
+									{focusedMemberSummary.risk > 0 && (
+										<span className="font-semibold text-st-rej-fg">
+											超期/预警 {focusedMemberSummary.risk} 项
+										</span>
+									)}
+								</div>
+							</div>
+						</div>
+						<div className="flex flex-wrap items-center gap-2">
+							{focusedMemberSummary.id !== "unassigned" && (
+								<button
+									type="button"
+									onClick={() =>
+										setMultiAssign({
+											open: true,
+											defaultAssigneeId: focusedMemberSummary.id,
+										})
+									}
+									className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand px-3 font-semibold whitespace-nowrap text-white hover:bg-brand-deep"
+								>
+									<Plus className="size-3.5" />给 TA 指派任务
+								</button>
+							)}
+							<button
+								type="button"
+								onClick={() => syncAssigneeFilter("all")}
+								className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 font-medium whitespace-nowrap text-ink-2 hover:bg-paper-2"
+							>
+								<X className="size-3.5" />
+								查看全部成员
+							</button>
+						</div>
+					</div>
+				)}
+
 				{/* 甘特图与任务清单共享预警筛选与搜索栏 */}
 				{(tab === "gantt" || tab === "list") && (
 					<div className="space-y-3 rounded-xl border border-border bg-white p-3.5">
@@ -525,7 +702,7 @@ function AdminProjectWorkspacePage() {
 								<select
 									aria-label="按成员筛选"
 									value={assigneeFilter}
-									onChange={(e) => setAssigneeFilter(e.target.value)}
+									onChange={(e) => syncAssigneeFilter(e.target.value)}
 									className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-foreground outline-none focus:border-brand"
 								>
 									<option value="all">全部成员</option>
@@ -1366,7 +1543,7 @@ function AdminProjectWorkspacePage() {
 			<TaskProgressDrawer
 				task={activeTask}
 				open={Boolean(activeTask)}
-				onClose={() => setActiveTaskId(null)}
+				onClose={closeTaskDrawer}
 				viewerRole="admin"
 				uploadUrl={uploadUrl}
 				projectWarnDays={warnDays}
@@ -1408,7 +1585,7 @@ function AdminProjectWorkspacePage() {
 				}}
 			/>
 
-			{/* 多任务指派抽屉（支持单人批量指派与逐行指定） */}
+			{/* 多任务指派抽屉（支持单人批量指派、逐行指定与原地新增用户） */}
 			<MultiTaskComposerSheet
 				open={multiAssign.open}
 				onClose={() => setMultiAssign({ open: false })}
@@ -1419,6 +1596,15 @@ function AdminProjectWorkspacePage() {
 				projectWarnDays={warnDays}
 				projectUrgentDays={urgentDays}
 				submitting={createTasksBatch.isPending}
+				onQuickAddUser={async (payload) => {
+					const res = await quickAddProjectUser.mutateAsync(payload);
+					toast.success(
+						res.reused
+							? `已将已有用户「${res.assignee.name}」加入本项目并选中`
+							: `已新增用户「${res.assignee.name}」并加入本项目`,
+					);
+					return res.assignee;
+				}}
 				onSubmit={async (items) => {
 					const res = await createTasksBatch.mutateAsync(
 						items.map((it) => ({
