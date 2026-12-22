@@ -11,7 +11,7 @@ import (
 	"litegrid-api/internal/domain/shared"
 )
 
-// FormKind 表单/项目类型：rectification（问题整改）或 project（项目任务看板）。
+// FormKind 表单/工作类型：rectification（问题整改）或 project（工作任务看板）。
 type FormKind string
 
 const (
@@ -105,9 +105,9 @@ type Form struct {
 	MaxPhotosPerField int
 	// DueDays 整改期限：问题下发后多少天内完成；0 表示不设期限
 	DueDays int
-	// StartDate 项目计划开始日期（kind=project 时使用）
+	// StartDate 工作计划开始日期（kind=project 时使用）
 	StartDate *time.Time
-	// EndDate 项目计划结束日期（kind=project 时使用）
+	// EndDate 工作计划结束日期（kind=project 时使用）
 	EndDate *time.Time
 	// WarnDaysBefore 黄色截止预警天数（默认 5 天）
 	WarnDaysBefore int
@@ -121,9 +121,9 @@ type Form struct {
 	ShareToken string
 	// PasscodeHash 可选访问口令 bcrypt 哈希；为空表示免口令
 	PasscodeHash string
-	// ParentProjectID 所属项目 ID（仅 kind=rectification 时可指向 kind=project 的父项目）
+	// ParentProjectID 所属工作 ID（仅 kind=rectification 时可指向 kind=project 的父工作）
 	ParentProjectID *uuid.UUID
-	// ParentProjectTitle 所属项目标题（读取视图回填，便于面包屑展示）
+	// ParentProjectTitle 所属工作标题（读取视图回填，便于面包屑展示）
 	ParentProjectTitle string
 	// CreatedBy 创建该表单的管理员 ID
 	CreatedBy uuid.UUID
@@ -173,7 +173,7 @@ func (f *Form) CanAcceptPublicSubmission() error {
 type Assignee struct {
 	// ID 责任人唯一标识
 	ID uuid.UUID
-	// FormID 所属表单/项目 ID
+	// FormID 所属表单/工作 ID
 	FormID uuid.UUID
 	// UserID 可选关联的系统普通用户 ID
 	UserID *uuid.UUID
@@ -243,13 +243,13 @@ type Issue struct {
 	StartAt *time.Time
 	// CreatedByRole 任务创建者角色：admin（管理员指派）或 member（普通用户自建）
 	CreatedByRole string
-	// WarnDaysBefore 单任务独立黄色预警天数；nil 表示继承项目默认
+	// WarnDaysBefore 单任务独立黄色预警天数；nil 表示继承工作默认
 	WarnDaysBefore *int
-	// UrgentDaysBefore 单任务独立红色预警天数；nil 表示继承项目默认
+	// UrgentDaysBefore 单任务独立红色预警天数；nil 表示继承工作默认
 	UrgentDaysBefore *int
-	// EffectiveWarnDays 生效的黄色预警天数（回填自单任务覆写或项目默认）
+	// EffectiveWarnDays 生效的黄色预警天数（回填自单任务覆写或工作默认）
 	EffectiveWarnDays int
-	// EffectiveUrgentDays 生效的红色预警天数（回填自单任务覆写或项目默认）
+	// EffectiveUrgentDays 生效的红色预警天数（回填自单任务覆写或工作默认）
 	EffectiveUrgentDays int
 	// ProgressPct 任务完成进度百分比（0-100）
 	ProgressPct int
@@ -448,7 +448,7 @@ type FormSummary struct {
 	LatestSubmittedAt *time.Time
 	// ReviewCount 已提交整改但管理员尚未确认的问题数（待复核）
 	ReviewCount int
-	// AverageProgress 项目所有子任务进度百分比的算术平均（0-100）
+	// AverageProgress 工作所有子任务进度百分比的算术平均（0-100）
 	AverageProgress int
 	// OverdueCount 已超期且未完成 100% 的任务数
 	OverdueCount int
@@ -456,7 +456,7 @@ type FormSummary struct {
 	RedAlertCount int
 	// YellowAlertCount 处于黄色预警的任务数
 	YellowAlertCount int
-	// RectificationFormCount 项目关联的验收整改表单数量（仅 kind=project 有效）
+	// RectificationFormCount 工作关联的验收整改表单数量（仅 kind=project 有效）
 	RectificationFormCount int
 }
 
@@ -666,7 +666,7 @@ type AssigneeProgress struct {
 	LatestSubmittedAt *time.Time
 }
 
-// MemberRectificationForm 登录普通用户在某项目下需要处理的整改表单及其个人问题列表。
+// MemberRectificationForm 登录普通用户在某工作下需要处理的整改表单及其个人问题列表。
 type MemberRectificationForm struct {
 	// Form 整改表单实体
 	Form *Form
@@ -676,7 +676,7 @@ type MemberRectificationForm struct {
 	Issues []*Issue
 }
 
-// FormListFilter 后台表单/项目列表筛选条件。
+// FormListFilter 后台表单/工作列表筛选条件。
 type FormListFilter struct {
 	// Kind 可选按类型筛选（rectification / project）；空表示全部
 	Kind FormKind
@@ -684,11 +684,11 @@ type FormListFilter struct {
 	Query string
 	// Status 按表单状态筛选
 	Status FormStatus
-	// ParentProjectID 仅查询归属于指定项目的整改表单
+	// ParentProjectID 仅查询归属于指定工作的整改表单
 	ParentProjectID *uuid.UUID
-	// UnassignedProjectOnly 仅查询未归属任何项目的历史整改表单（parent_project_id IS NULL）
+	// UnassignedProjectOnly 仅查询未归属任何工作的历史整改表单（parent_project_id IS NULL）
 	UnassignedProjectOnly bool
-	// ScopedAdminID 非 nil 时仅返回该普通管理员管理范围内的项目及关联表单
+	// ScopedAdminID 非 nil 时仅返回该普通管理员管理范围内的工作及关联表单
 	ScopedAdminID *uuid.UUID
 }
 

@@ -31,7 +31,7 @@ func validateOptionalAlertOverride(f *form.Form, warnOverride, urgentOverride *i
 	return form.ValidateAlertThresholds(w, u)
 }
 
-// DuplicateProjectInput 复制项目并按新起始日期自动顺延排期的输入。
+// DuplicateProjectInput 复制工作并按新起始日期自动顺延排期的输入。
 type DuplicateProjectInput struct {
 	Title          string
 	CopyAssignees  bool
@@ -40,7 +40,7 @@ type DuplicateProjectInput struct {
 	CreatedBy      uuid.UUID
 }
 
-// DuplicateProject 复制项目模板，重置子任务进度为 0%，并支持按新的起始日期顺延所有任务起止时间。
+// DuplicateProject 复制工作模板，重置子任务进度为 0%，并支持按新的起始日期顺延所有任务起止时间。
 func (s *Service) DuplicateProject(ctx context.Context, sourceID uuid.UUID, in DuplicateProjectInput) (*form.Form, error) {
 	src, err := s.forms.GetFormByID(ctx, sourceID)
 	if err != nil {
@@ -152,7 +152,7 @@ func (s *Service) RejectTaskProgress(ctx context.Context, formID, issueID uuid.U
 	return s.forms.RejectTaskProgress(ctx, formID, issueID, strings.TrimSpace(reason), rollbackPct, time.Now().UTC())
 }
 
-// ListProjectRiskIssues 返回全系统开放项目的超期/预警与待复核任务列表。
+// ListProjectRiskIssues 返回全系统开放工作的超期/预警与待复核任务列表。
 func (s *Service) ListProjectRiskIssues(ctx context.Context) ([]*form.Issue, error) {
 	return s.forms.ListProjectRiskIssues(ctx)
 }
@@ -327,7 +327,7 @@ func looksLikePhone(s string) bool {
 	return digits >= 7
 }
 
-// ImportParsedTasks 将解析后的任务行批量写入项目，按姓名自动匹配或创建成员。
+// ImportParsedTasks 将解析后的任务行批量写入工作，按姓名自动匹配或创建成员。
 func (s *Service) ImportParsedTasks(ctx context.Context, formID uuid.UUID, rows []ParsedTaskImportRow) (*CreateIssuesBatchResult, error) {
 	if _, err := s.forms.GetFormByID(ctx, formID); err != nil {
 		return nil, err
@@ -509,7 +509,7 @@ func (s *Service) SubmitMemberTaskProgress(ctx context.Context, user *admin.Admi
 		return nil, err
 	}
 	if len(photoIDs) > f.EffectiveMaxPhotos() {
-		return nil, shared.Validation("单次上传照片数量超出项目上限")
+		return nil, shared.Validation("单次上传照片数量超出工作上限")
 	}
 	if err := s.media.VerifyBelongsToForm(ctx, formID, photoIDs); err != nil {
 		return nil, err
@@ -541,7 +541,7 @@ func (s *Service) SubmitMemberTaskProgress(ctx context.Context, user *admin.Admi
 	return s.forms.RecordTaskProgress(ctx, entry, photoIDs, form.StatusForProgress(progressPct))
 }
 
-// EnsureProjectMemberForUser 确保指定系统用户已加入该项目并返回其项目成员记录。
+// EnsureProjectMemberForUser 确保指定系统用户已加入该工作并返回其工作成员记录。
 func (s *Service) EnsureProjectMemberForUser(ctx context.Context, projectID uuid.UUID, user *admin.Admin) (*form.Assignee, error) {
 	if _, err := s.forms.GetFormByID(ctx, projectID); err != nil {
 		return nil, err
@@ -550,10 +550,10 @@ func (s *Service) EnsureProjectMemberForUser(ctx context.Context, projectID uuid
 }
 
 // ============================================================
-// 项目权限隔离（RBAC）、任务转派、管理员填报进度、成员同步与登录用户项目整改
+// 工作权限隔离（RBAC）、任务转派、管理员填报进度、成员同步与登录用户工作整改
 // ============================================================
 
-// EnsureFormAccess 校验管理员对指定项目或表单的访问权限（超级管理员放行全系统）。
+// EnsureFormAccess 校验管理员对指定工作或表单的访问权限（超级管理员放行全系统）。
 func (s *Service) EnsureFormAccess(ctx context.Context, actor *admin.Admin, formID uuid.UUID) error {
 	if actor == nil {
 		return shared.Unauthorized("请先登录")
@@ -566,12 +566,12 @@ func (s *Service) EnsureFormAccess(ctx context.Context, actor *admin.Admin, form
 		return err
 	}
 	if !allowed {
-		return shared.Forbidden("您没有该项目或表单的管理权限")
+		return shared.Forbidden("您没有该工作或表单的管理权限")
 	}
 	return nil
 }
 
-// ListAccessibleFormIDs 返回管理员可访问的全部表单/项目 ID；超级管理员返回 nil 表示无限制。
+// ListAccessibleFormIDs 返回管理员可访问的全部表单/工作 ID；超级管理员返回 nil 表示无限制。
 func (s *Service) ListAccessibleFormIDs(ctx context.Context, actor *admin.Admin) ([]uuid.UUID, error) {
 	if actor == nil || actor.Role == admin.RoleSuperAdmin {
 		return nil, nil
@@ -579,7 +579,7 @@ func (s *Service) ListAccessibleFormIDs(ctx context.Context, actor *admin.Admin)
 	return s.forms.ListAccessibleFormIDs(ctx, actor.ID)
 }
 
-// ListProjectRiskIssuesScoped 按管理员权限范围返回开放项目的超期/预警与待复核任务。
+// ListProjectRiskIssuesScoped 按管理员权限范围返回开放工作的超期/预警与待复核任务。
 func (s *Service) ListProjectRiskIssuesScoped(ctx context.Context, actor *admin.Admin) ([]*form.Issue, error) {
 	if actor == nil || actor.Role == admin.RoleSuperAdmin {
 		return s.forms.ListProjectRiskIssuesScoped(ctx, nil)
@@ -625,7 +625,7 @@ func (s *Service) SubmitAdminTaskProgress(ctx context.Context, actor *admin.Admi
 		return nil, err
 	}
 	if len(photoIDs) > f.EffectiveMaxPhotos() {
-		return nil, shared.Validation("单次上传照片数量超出项目上限")
+		return nil, shared.Validation("单次上传照片数量超出工作上限")
 	}
 	if err := s.media.VerifyBelongsToForm(ctx, formID, photoIDs); err != nil {
 		return nil, err
@@ -655,19 +655,19 @@ func (s *Service) SubmitAdminTaskProgress(ctx context.Context, actor *admin.Admi
 	return s.forms.RecordTaskProgress(ctx, entry, photoIDs, form.StatusForProgress(progressPct))
 }
 
-// SyncProjectMembersToForm 将整改表单所属项目的最新成员同步到该整改表单。
+// SyncProjectMembersToForm 将整改表单所属工作的最新成员同步到该整改表单。
 func (s *Service) SyncProjectMembersToForm(ctx context.Context, rectFormID uuid.UUID) ([]*form.Assignee, int, error) {
 	f, err := s.forms.GetFormByID(ctx, rectFormID)
 	if err != nil {
 		return nil, 0, err
 	}
 	if f.ParentProjectID == nil {
-		return nil, 0, shared.Validation("该整改表单尚未关联所属项目")
+		return nil, 0, shared.Validation("该整改表单尚未关联所属工作")
 	}
 	return s.forms.SyncProjectMembersToForm(ctx, *f.ParentProjectID, f.ID)
 }
 
-// AddUsersToProject 从系统普通用户库批量拉人进入指定项目。
+// AddUsersToProject 从系统普通用户库批量拉人进入指定工作。
 func (s *Service) AddUsersToProject(ctx context.Context, projectID uuid.UUID, userIDs []uuid.UUID) ([]*form.Assignee, int, error) {
 	if _, err := s.forms.GetFormByID(ctx, projectID); err != nil {
 		return nil, 0, err
@@ -678,7 +678,7 @@ func (s *Service) AddUsersToProject(ctx context.Context, projectID uuid.UUID, us
 	return s.forms.AddUsersToProject(ctx, projectID, userIDs)
 }
 
-// SetUserProjects 在当前管理员有权管理的项目范围内更新指定普通用户的参与项目列表。
+// SetUserProjects 在当前管理员有权管理的工作范围内更新指定普通用户的参与工作列表。
 func (s *Service) SetUserProjects(ctx context.Context, actor *admin.Admin, userID uuid.UUID, desiredProjectIDs []uuid.UUID) error {
 	var allowed []uuid.UUID
 	if actor != nil && actor.Role != admin.RoleSuperAdmin {
@@ -697,12 +697,12 @@ func (s *Service) SetUserProjects(ctx context.Context, actor *admin.Admin, userI
 	return s.forms.SetUserProjects(ctx, userID, desiredProjectIDs, allowed)
 }
 
-// ListMemberProjectRectifications 返回登录用户在某项目下需要参与的整改表单与个人名下问题。
+// ListMemberProjectRectifications 返回登录用户在某工作下需要参与的整改表单与个人名下问题。
 func (s *Service) ListMemberProjectRectifications(ctx context.Context, userID, projectID uuid.UUID) ([]*form.MemberRectificationForm, error) {
 	return s.forms.ListMemberProjectRectifications(ctx, userID, projectID)
 }
 
-// SubmitMemberRectification 登录普通用户在个人工作台直接提交指定项目整改问题的整改反馈（无需分享口令）。
+// SubmitMemberRectification 登录普通用户在个人工作台直接提交指定工作整改问题的整改反馈（无需分享口令）。
 func (s *Service) SubmitMemberRectification(
 	ctx context.Context,
 	user *admin.Admin,

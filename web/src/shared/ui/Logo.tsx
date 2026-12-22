@@ -1,6 +1,6 @@
 import { cn } from "@shared/lib/cn";
 
-/** 品牌标志：靛蓝圆角矩形内的 2×2 工程栅格，右下一格为对勾，寓意「项目交付与整改闭环」。 */
+/** 品牌标志：靛蓝圆角矩形内的 2×2 工程栅格，右下一格为对勾，寓意「工作交付与整改闭环」。 */
 export function LogoMark({ size = 28, className }: { size?: number; className?: string }) {
 	return (
 		<svg

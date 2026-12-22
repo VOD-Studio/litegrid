@@ -85,7 +85,7 @@ func NewRouter(d *Deps) chi.Router {
 		v1.Route("/admin", func(adm chi.Router) {
 			adm.Use(middleware.AdminAuth(d.AuthService))
 
-			// 超级管理员账号管理（含项目范围授权与删除）
+			// 超级管理员账号管理（含工作范围授权与删除）
 			adm.Route("/accounts", func(acc chi.Router) {
 				acc.Use(middleware.SuperAdminOnly)
 				acc.Get("/", d.AuthHandler.ListAccounts)
@@ -95,7 +95,7 @@ func NewRouter(d *Deps) chi.Router {
 				acc.Delete("/{id}", d.AuthHandler.DeleteAccount)
 			})
 
-			// 管理员：系统普通用户管理（CRUD + 多项目绑定 + 批量导入文本/Excel）
+			// 管理员：系统普通用户管理（CRUD + 多工作绑定 + 批量导入文本/Excel）
 			adm.Route("/users", func(usr chi.Router) {
 				usr.Get("/", d.AuthHandler.ListUsers)
 				usr.Post("/", d.AuthHandler.CreateUser)
@@ -110,7 +110,7 @@ func NewRouter(d *Deps) chi.Router {
 			adm.Get("/templates/tasks.xlsx", d.FormHandler.DownloadTasksTemplateXLSX)
 			adm.Get("/templates/members.xlsx", d.FormHandler.DownloadMembersTemplateXLSX)
 
-			// 跨项目风险预警与待复核总览（按管理员范围过滤）
+			// 跨工作风险预警与待复核总览（按管理员范围过滤）
 			adm.Get("/projects/risk-overview", d.FormHandler.ListProjectRiskOverview)
 
 			// 跨表单待复核队列（按管理员范围过滤）
@@ -128,7 +128,7 @@ func NewRouter(d *Deps) chi.Router {
 				ex.Get("/{jobId}/download", d.ExportHandler.DownloadGlobalExport)
 			})
 
-			// 表单、项目、名单、问题、进度、图片与异步导出
+			// 表单、工作、名单、问题、进度、图片与异步导出
 			adm.Route("/forms", func(fr chi.Router) {
 				fr.Get("/", d.FormHandler.ListForms)
 				fr.Post("/", d.FormHandler.CreateForm)

@@ -170,7 +170,7 @@ function AdminFormWorkspacePage() {
 			<header className="shrink-0 border-b border-border bg-white px-4 pt-4 pb-3.5 md:px-8 md:pt-5">
 				<div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
 					<Link to="/admin" className="hover:text-foreground">
-						项目总览
+						工作总览
 					</Link>
 					{form.parent_project_id && (
 						<>
@@ -180,7 +180,7 @@ function AdminFormWorkspacePage() {
 								params={{ projectId: form.parent_project_id }}
 								className="max-w-[200px] truncate font-medium text-brand hover:underline"
 							>
-								{form.parent_project_title || "所属项目"}
+								{form.parent_project_title || "所属工作"}
 							</Link>
 						</>
 					)}
@@ -204,7 +204,7 @@ function AdminFormWorkspacePage() {
 										const res = await syncProjectMembers.mutateAsync();
 										toast.success(
 											res.created.length > 0
-												? `已从所属项目同步 ${res.created.length} 位成员`
+												? `已从所属工作同步 ${res.created.length} 位成员`
 												: "成员名单已是最新",
 										);
 									} catch (err) {
@@ -221,7 +221,7 @@ function AdminFormWorkspacePage() {
 										syncProjectMembers.isPending && "animate-spin",
 									)}
 								/>
-								同步项目成员
+								同步工作成员
 							</button>
 						)}
 						<button

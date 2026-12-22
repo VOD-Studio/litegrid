@@ -16,7 +16,7 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import type { ProjectCreatePayload, ProjectUpdatePayload } from "../api/projects-api";
 
-/* ===================== 1. 新建 / 编辑项目弹窗 ===================== */
+/* ===================== 1. 新建 / 编辑工作弹窗 ===================== */
 
 export function ProjectFormModal({
 	open,
@@ -72,8 +72,8 @@ export function ProjectFormModal({
 
 	const handleSubmit = async (e: FormEvent) => {
 		e.preventDefault();
-		if (!title.trim()) return toast.error("请输入项目名称");
-		if (endDate < startDate) return toast.error("项目结束日期不能早于开始日期");
+		if (!title.trim()) return toast.error("请输入工作名称");
+		if (endDate < startDate) return toast.error("工作结束日期不能早于开始日期");
 		if (urgentDays > warnDays) return toast.error("红色预警天数不能大于黄色预警天数");
 		const payload: ProjectCreatePayload & ProjectUpdatePayload = {
 			title: title.trim(),
@@ -95,14 +95,14 @@ export function ProjectFormModal({
 		<Sheet
 			open={open}
 			onClose={onClose}
-			ariaLabel={editing ? "项目设置" : "新建大项目"}
+			ariaLabel={editing ? "工作设置" : "新建工作"}
 			side="center"
 			width={500}
 			className="p-0"
 		>
 			<div className="flex items-center justify-between border-b border-[#e7ebf0] px-6 py-4">
 				<h3 className="font-display text-lg font-semibold">
-					{editing ? "项目设置与截止提醒规则" : "新建大项目"}
+					{editing ? "工作设置与截止提醒规则" : "新建工作"}
 				</h3>
 				<button
 					type="button"
@@ -114,7 +114,7 @@ export function ProjectFormModal({
 			</div>
 			<form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5 p-6 text-xs">
 				<label className="block space-y-1">
-					<span className="font-semibold">项目名称 *</span>
+					<span className="font-semibold">工作名称 *</span>
 					<input
 						type="text"
 						required
@@ -125,12 +125,12 @@ export function ProjectFormModal({
 					/>
 				</label>
 				<label className="block space-y-1">
-					<span className="font-semibold">项目简介</span>
+					<span className="font-semibold">工作简介</span>
 					<textarea
 						rows={2}
 						value={description}
 						onChange={(e) => setDescription(e.target.value)}
-						placeholder="简述项目范围与交付目标"
+						placeholder="简述工作范围与交付目标"
 						className="w-full resize-none rounded-xl bg-paper-2 p-2.5 outline-none focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--focus)]"
 					/>
 				</label>
@@ -707,7 +707,7 @@ export function ProjectShareModal({
 		<Sheet
 			open={open}
 			onClose={onClose}
-			ariaLabel="发布与分享项目"
+			ariaLabel="发布与分享工作"
 			side="center"
 			width={480}
 			className="p-0"
@@ -754,7 +754,7 @@ export function ProjectShareModal({
 						/>
 						<button
 							type="button"
-							onClick={() => copyText(shareUrl, "项目分享链接")}
+							onClick={() => copyText(shareUrl, "工作分享链接")}
 							className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-brand px-3.5 font-semibold text-white"
 						>
 							<Copy className="size-3.5" />
@@ -835,7 +835,7 @@ export function ProjectShareModal({
 	);
 }
 
-/* ===================== 6. 一键复制项目（自动顺延排期）弹窗 ===================== */
+/* ===================== 6. 一键复制工作（自动顺延排期）弹窗 ===================== */
 
 export function DuplicateProjectModal({
 	open,
@@ -864,13 +864,13 @@ export function DuplicateProjectModal({
 		<Sheet
 			open={open}
 			onClose={onClose}
-			ariaLabel="复制项目模板"
+			ariaLabel="复制工作模板"
 			side="center"
 			width={440}
 			className="p-0"
 		>
 			<div className="flex items-center justify-between border-b border-[#e7ebf0] px-6 py-4">
-				<h3 className="font-display text-lg font-semibold">复制项目为新项目</h3>
+				<h3 className="font-display text-lg font-semibold">复制工作为新工作</h3>
 				<button
 					type="button"
 					onClick={onClose}
@@ -893,7 +893,7 @@ export function DuplicateProjectModal({
 					将复制所有成员与子任务（进度自动清零），并根据新的起始日期自动顺延所有任务的起止时间。
 				</p>
 				<label className="block space-y-1">
-					<span className="font-semibold">新项目名称 *</span>
+					<span className="font-semibold">新工作名称 *</span>
 					<input
 						type="text"
 						required
@@ -903,7 +903,7 @@ export function DuplicateProjectModal({
 					/>
 				</label>
 				<label className="block space-y-1">
-					<span className="font-semibold">新项目起始日期（自动顺延全部子任务排期）</span>
+					<span className="font-semibold">新工作起始日期（自动顺延全部子任务排期）</span>
 					<input
 						type="date"
 						value={shiftStart}
@@ -1139,7 +1139,7 @@ export function EditSingleTaskModal({
 				{mode === "admin" && (
 					<div className="space-y-2 rounded-xl bg-paper p-3">
 						<div className="font-semibold">
-							独立截止提醒（留空继承项目默认：前 {projectWarnDays} 天黄 / 前{" "}
+							独立截止提醒（留空继承工作默认：前 {projectWarnDays} 天黄 / 前{" "}
 							{projectUrgentDays} 天红）
 						</div>
 						<div className="grid grid-cols-2 gap-3">

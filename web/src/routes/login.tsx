@@ -75,7 +75,7 @@ function LoginPage() {
 					登录工作台
 				</h1>
 				<p className="mt-1 text-xs leading-relaxed text-muted">
-					项目任务排期、甘特图协同与验收整改闭环平台
+					工作任务排期、甘特图协同与验收整改闭环平台
 				</p>
 
 				<div className="lg-collapse" data-open={Boolean(error)}>

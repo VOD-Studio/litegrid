@@ -69,11 +69,11 @@ const STATUS_BADGE = {
 } as const;
 
 /**
- * 普通用户单个项目工作看板：
- * - 三标签页：「任务清单」 / 「甘特图」 / 「项目整改」；
- * - 支持左侧项目任务树点击直达单条任务详情抽屉；
+ * 普通用户单个工作看板：
+ * - 三标签页：「任务清单」 / 「甘特图」 / 「工作整改」；
+ * - 支持左侧工作任务树点击直达单条任务详情抽屉；
  * - 支持移动端卡片视图与桌面端高密度工程表格；
- * - 「项目整改」支持直接查看该项目下所有验收整改表单并在线上传照片提交整改（无需分享口令）。
+ * - 「工作整改」支持直接查看该工作下所有验收整改表单并在线上传照片提交整改（无需分享口令）。
  */
 function MemberProjectBoardPage() {
 	const { projectId } = Route.useParams();
@@ -169,7 +169,7 @@ function MemberProjectBoardPage() {
 					<div className="min-w-0">
 						<div className="flex items-center gap-2">
 							<span className="rounded bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand-deep">
-								项目工作台
+								工作台
 							</span>
 							{project?.start_date && project?.end_date && (
 								<span className="num text-[11.5px] text-muted">
@@ -179,7 +179,7 @@ function MemberProjectBoardPage() {
 							)}
 						</div>
 						<h1 className="mt-1 truncate font-display text-[20px] font-semibold text-foreground md:text-[22px]">
-							{project?.title || "项目看板"}
+							{project?.title || "工作看板"}
 						</h1>
 					</div>
 
@@ -213,7 +213,7 @@ function MemberProjectBoardPage() {
 							{ id: "gantt", label: "甘特图", icon: GanttChartSquare, badge: 0 },
 							{
 								id: "rectifications",
-								label: "项目整改",
+								label: "工作整改",
 								icon: ClipboardCheck,
 								badge: pendingRectCount,
 								alert: pendingRectCount > 0,
@@ -259,7 +259,7 @@ function MemberProjectBoardPage() {
 			<ScrollArea
 				className="flex-1"
 				viewportClassName="p-4 md:px-7 md:py-5 space-y-4"
-				aria-label="项目个人看板"
+				aria-label="工作个人看板"
 			>
 				{tab !== "rectifications" && (
 					<>
@@ -567,22 +567,22 @@ function MemberProjectBoardPage() {
 					</>
 				)}
 
-				{/* 项目整改标签页 */}
+				{/* 工作整改标签页 */}
 				{tab === "rectifications" && (
 					<div className="space-y-4">
 						{rectLoading && (
 							<div className="rounded-lg border border-line bg-white py-12 text-center text-xs text-muted">
-								正在加载项目验收整改单…
+								正在加载工作验收整改单…
 							</div>
 						)}
 						{!rectLoading && rectForms.length === 0 && (
 							<div className="rounded-lg border border-line bg-white px-6 py-12 text-center">
 								<ClipboardCheck className="mx-auto size-9 text-slate-300" />
 								<p className="mt-2.5 text-sm font-medium text-foreground">
-									当前项目暂无需要您处理的整改表单
+									当前工作暂无需要您处理的整改表单
 								</p>
 								<p className="mt-1 text-xs text-muted">
-									管理员在项目中发布验收整改单并指派给您后，会直接出现在这里，无需输入口令即可在线填报。
+									管理员在工作中发布验收整改单并指派给您后，会直接出现在这里，无需输入口令即可在线填报。
 								</p>
 							</div>
 						)}

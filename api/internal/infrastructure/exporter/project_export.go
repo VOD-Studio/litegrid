@@ -17,8 +17,8 @@ func fillProjectProgressSheet(wb *excelize.File, sheet string, f *form.Form, iss
 	}
 	avgPct := form.ComputeAverageProgress(pcts)
 
-	_ = wb.SetCellValue(sheet, "A1", fmt.Sprintf("项目名称：%s", f.Title))
-	_ = wb.SetCellValue(sheet, "D1", fmt.Sprintf("项目整体进度（算术平均）：%d%%", avgPct))
+	_ = wb.SetCellValue(sheet, "A1", fmt.Sprintf("工作名称：%s", f.Title))
+	_ = wb.SetCellValue(sheet, "D1", fmt.Sprintf("工作整体进度（算术平均）：%d%%", avgPct))
 	_ = wb.SetCellValue(sheet, "G1", fmt.Sprintf("提醒规则：前 %d 天黄 / 前 %d 天红", f.WarnDaysBefore, f.UrgentDaysBefore))
 	_ = wb.SetCellStyle(sheet, "A1", "I1", styles.sectionTitle)
 	_ = wb.SetRowHeight(sheet, 1, 24)

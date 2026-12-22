@@ -34,9 +34,9 @@ export const Route = createFileRoute("/admin/accounts")({
 });
 
 /**
- * 超级管理员专属：管理员角色与项目管理范围配置中心。
- * - 超级管理员可查看全系统项目并管理所有管理员账号；
- * - 普通管理员仅可访问与管理其被分配（或自建）的项目及其下的任务与整改表单。
+ * 超级管理员专属：管理员角色与工作管理范围配置中心。
+ * - 超级管理员可查看全系统工作并管理所有管理员账号；
+ * - 普通管理员仅可访问与管理其被分配（或自建）的工作及其下的任务与整改表单。
  */
 function AdminAccountsPage() {
 	const { data: me } = useMe();
@@ -58,7 +58,7 @@ function AdminAccountsPage() {
 		return (
 			<PageShell title="管理员管理">
 				<div className="rounded-xl border border-border bg-white py-16 text-center text-sm text-muted">
-					仅超级管理员可查看和管理管理员角色及项目范围。
+					仅超级管理员可查看和管理管理员角色及工作范围。
 				</div>
 			</PageShell>
 		);
@@ -82,7 +82,7 @@ function AdminAccountsPage() {
 	return (
 		<PageShell
 			title="管理员管理"
-			description="超级管理员拥有全部项目与管理员账号权限；普通项目管理员仅负责管理其授权范围内的项目及关联整改表单。"
+			description="超级管理员拥有全部工作与管理员账号权限；普通工作管理员仅负责管理其授权范围内的工作及关联整改表单。"
 			action={
 				<button
 					type="button"
@@ -131,7 +131,7 @@ function AdminAccountsPage() {
 												{isTargetSuper && (
 													<ShieldCheck className="size-3" />
 												)}
-												{isTargetSuper ? "超级管理员" : "项目管理员"}
+												{isTargetSuper ? "超级管理员" : "工作管理员"}
 											</span>
 											{isSelf && (
 												<span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-muted">
@@ -150,11 +150,11 @@ function AdminAccountsPage() {
 											<span className="text-muted">管理范围：</span>
 											{isTargetSuper ? (
 												<span className="rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
-													全部项目与系统管理员权限
+													全部工作与系统管理员权限
 												</span>
 											) : (acc.projects?.length ?? 0) === 0 ? (
 												<span className="text-[11px] text-amber-700">
-													暂未分配项目（仅可管理其自建项目）
+													暂未分配工作（仅可管理其自建工作）
 												</span>
 											) : (
 												(acc.projects ?? []).map((p) => (
@@ -182,7 +182,7 @@ function AdminAccountsPage() {
 												className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-soft px-2.5 text-xs font-semibold whitespace-nowrap text-brand-deep hover:bg-indigo-100"
 											>
 												<FolderKanban className="size-3.5" />
-												分配项目
+												分配工作
 											</button>
 										)}
 										<button
@@ -316,8 +316,8 @@ function AdminAccountsPage() {
 			<ProjectScopeModal
 				open={Boolean(scopeTarget)}
 				onClose={() => setScopeTarget(null)}
-				title={`为「${scopeTarget?.display_name ?? ""}」分配负责项目`}
-				description="勾选后的项目及其下的任务、整改表单、报表与导出均纳入该管理员管理范围。"
+				title={`为「${scopeTarget?.display_name ?? ""}」分配负责工作`}
+				description="勾选后的工作及其下的任务、整改表单、报表与导出均纳入该管理员管理范围。"
 				projects={allProjects}
 				initialSelectedIds={(scopeTarget?.projects ?? []).map((p) => p.id)}
 				submitting={setAccountProjects.isPending}
@@ -327,7 +327,7 @@ function AdminAccountsPage() {
 						id: scopeTarget.id,
 						project_ids: projectIds,
 					});
-					toast.success(`已更新「${scopeTarget.display_name}」负责的项目范围`);
+					toast.success(`已更新「${scopeTarget.display_name}」负责的工作范围`);
 					setScopeTarget(null);
 				}}
 			/>
@@ -485,8 +485,8 @@ function AdminAccountFormModal({
 					<div className="grid grid-cols-2 gap-2">
 						{(
 							[
-								["admin", "项目管理员", "仅管理分配范围内的项目"],
-								["super_admin", "超级管理员", "拥有全部项目与管理员权限"],
+								["admin", "工作管理员", "仅管理分配范围内的工作"],
+								["super_admin", "超级管理员", "拥有全部工作与管理员权限"],
 							] as const
 						).map(([val, lbl, hint]) => (
 							<button
@@ -511,7 +511,7 @@ function AdminAccountFormModal({
 				{role === "admin" && allProjects.length > 0 && (
 					<div className="space-y-1.5">
 						<span className="font-semibold">
-							负责的项目范围（已选 {projectIds.length} 个）
+							负责的工作范围（已选 {projectIds.length} 个）
 						</span>
 						<div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-border bg-paper p-2">
 							{allProjects.map((p) => {

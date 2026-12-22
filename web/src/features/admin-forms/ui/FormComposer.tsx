@@ -102,7 +102,7 @@ export function FormComposer({
 	const [expanded, setExpanded] = useState<string | null>(null);
 	const [issueInput, setIssueInput] = useState("");
 
-	// 起名后自动建草稿（只建一次）；若归属项目则后端自动带入项目成员名单
+	// 起名后自动建草稿（只建一次）；若归属工作则后端自动带入工作成员名单
 	const creating = useRef(false);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 只由标题触发首次创建
 	useEffect(() => {
@@ -303,7 +303,7 @@ export function FormComposer({
 					<Link
 						to="/admin/projects/$projectId"
 						params={{ projectId: effectiveParentProjectId }}
-						aria-label="返回所属项目"
+						aria-label="返回所属工作"
 						className="flex size-8 items-center justify-center rounded-md border border-line text-muted hover:bg-paper hover:text-foreground"
 					>
 						<ChevronLeft className="size-[18px]" />
@@ -311,7 +311,7 @@ export function FormComposer({
 				) : (
 					<Link
 						to="/admin"
-						aria-label="返回项目总览"
+						aria-label="返回工作总览"
 						className="flex size-8 items-center justify-center rounded-md border border-line text-muted hover:bg-paper hover:text-foreground"
 					>
 						<ChevronLeft className="size-[18px]" />
@@ -323,7 +323,7 @@ export function FormComposer({
 				</span>
 				{effectiveParentProjectId && (
 					<span className="hidden rounded bg-brand-soft px-2 py-0.5 text-[11.5px] font-medium text-brand sm:inline-block">
-						归属项目 · 自动同步项目成员
+						归属工作 · 自动同步工作成员
 					</span>
 				)}
 				<span className="inline-flex items-center gap-1.5 text-[12px] text-muted">

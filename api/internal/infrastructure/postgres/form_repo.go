@@ -61,7 +61,7 @@ func (r *FormRepository) CreateForm(ctx context.Context, f *form.Form) error {
 			VALUES ($1, $2, $3)
 			ON CONFLICT (project_id, admin_id) DO NOTHING
 		`, f.ID, f.CreatedBy, f.CreatedAt); err != nil {
-			return shared.Internal("授权项目创建者失败", err)
+			return shared.Internal("授权工作创建者失败", err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {

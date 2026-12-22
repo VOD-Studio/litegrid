@@ -34,7 +34,7 @@ func NewExportHandler(exportSvc *appexport.Service) *ExportHandler {
 	}
 }
 
-// WithFormService 注入表单服务以在跨表单全局导出时校验普通管理员的项目范围权限。
+// WithFormService 注入表单服务以在跨表单全局导出时校验普通管理员的工作范围权限。
 func (h *ExportHandler) WithFormService(formSvc *appform.Service) *ExportHandler {
 	h.formSvc = formSvc
 	return h

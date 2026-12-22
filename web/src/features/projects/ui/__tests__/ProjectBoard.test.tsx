@@ -1,3 +1,4 @@
+import type { AdminDTO } from "@entities/admin/model/types";
 import type { AssigneeDTO, IssueDTO, TaskProgressLogDTO } from "@entities/form/model/types";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -212,9 +213,10 @@ describe("MultiTaskComposerSheet", () => {
 			/>,
 		);
 
-		// 默认处于「批量指派给指定用户」模式，切换目标成员为苏晴（a-2）
-		const targetSelect = screen.getByLabelText("目标负责人") as HTMLSelectElement;
-		fireEvent.change(targetSelect, { target: { value: "a-2" } });
+		// 默认处于「批量指派给指定用户」模式，下拉选择目标成员苏晴（a-2）
+		const targetBtn = screen.getByRole("button", { name: "目标负责人" });
+		fireEvent.click(targetBtn);
+		fireEvent.click(screen.getByRole("option", { name: /苏晴/ }));
 
 		const quickInput = screen.getByPlaceholderText(/输入任务标题按回车连加/);
 
@@ -246,7 +248,7 @@ describe("MultiTaskComposerSheet", () => {
 		expect(items[0].due_at).toBeTruthy();
 	});
 
-	it("allows creating and auto-selecting a new user inline when project has no assignees", async () => {
+	it("allows searching and creating a new user inline when work has no assignees", async () => {
 		const onSubmit = vi.fn().mockResolvedValue(undefined);
 		const onQuickAddUser = vi.fn().mockResolvedValue({
 			id: "a-new",
@@ -274,11 +276,13 @@ describe("MultiTaskComposerSheet", () => {
 		const taskInput = screen.getByPlaceholderText("任务名称 *");
 		fireEvent.change(taskInput, { target: { value: "现场设备通电测试" } });
 
-		// 在空目标用户下拉框中选择「＋ 新增用户…」
-		const targetSelect = screen.getByLabelText("目标负责人") as HTMLSelectElement;
-		fireEvent.change(targetSelect, { target: { value: "__create_new_user__" } });
+		// 打开目标用户下拉框，搜索未命中的姓名并点击「新增用户「陈默」」自动带入姓名
+		const targetBtn = screen.getByRole("button", { name: "目标负责人" });
+		fireEvent.click(targetBtn);
+		fireEvent.change(screen.getByLabelText("搜索目标用户"), { target: { value: "陈默" } });
+		fireEvent.click(screen.getByRole("button", { name: /新增用户「陈默」/ }));
 
-		fireEvent.change(screen.getByLabelText("新增用户姓名"), { target: { value: "陈默" } });
+		expect((screen.getByLabelText("新增用户姓名") as HTMLInputElement).value).toBe("陈默");
 		fireEvent.change(screen.getByLabelText("新增用户手机号"), {
 			target: { value: "13900139000" },
 		});
@@ -296,7 +300,7 @@ describe("MultiTaskComposerSheet", () => {
 
 		// 新增后自动回选该用户且草稿任务仍在，直接一键指派
 		await waitFor(() => {
-			expect(targetSelect.value).toBe("a-new");
+			expect(targetBtn.textContent).toContain("陈默（实施组）");
 		});
 		expect(screen.getByDisplayValue("现场设备通电测试")).toBeTruthy();
 
@@ -308,6 +312,63 @@ describe("MultiTaskComposerSheet", () => {
 			expect.objectContaining({
 				title: "现场设备通电测试",
 				assignee_id: "a-new",
+			}),
+		);
+	});
+
+	it("allows searching and assigning tasks to any admin user from systemUsers", async () => {
+		const onSubmit = vi.fn().mockResolvedValue(undefined);
+		const systemUsers: AdminDTO[] = [
+			{
+				id: "u-zhou",
+				username: "u_zhou",
+				display_name: "周明",
+				phone: "13800138888",
+				department: "测试组",
+				role: "member",
+				disabled: false,
+				created_at: "2026-12-01T00:00:00Z",
+				updated_at: "2026-12-01T00:00:00Z",
+			},
+		];
+
+		render(
+			<MultiTaskComposerSheet
+				open
+				onClose={vi.fn()}
+				mode="admin"
+				uploadUrl="/api/v1/admin/forms/p-1/media"
+				assignees={sampleAssignees}
+				systemUsers={systemUsers}
+				defaultAssigneeId="a-1"
+				onSubmit={onSubmit}
+			/>,
+		);
+
+		const targetBtn = screen.getByRole("button", { name: "目标负责人" });
+		fireEvent.click(targetBtn);
+
+		// 按手机号搜索「用户管理」中尚未加入本工作的用户
+		fireEvent.change(screen.getByLabelText("搜索目标用户"), { target: { value: "138888" } });
+		const zhouOption = screen.getByRole("option", { name: /周明/ });
+		expect(zhouOption.textContent).toContain("用户库");
+		fireEvent.click(zhouOption);
+
+		expect(targetBtn.textContent).toContain("周明（测试组）");
+
+		const taskInput = screen.getByPlaceholderText("任务名称 *");
+		fireEvent.change(taskInput, { target: { value: "回归验收测试" } });
+
+		fireEvent.click(screen.getByRole("button", { name: /一键指派 1 条任务/ }));
+
+		await waitFor(() => {
+			expect(onSubmit).toHaveBeenCalledTimes(1);
+		});
+		expect(onSubmit.mock.calls[0][0][0]).toEqual(
+			expect.objectContaining({
+				title: "回归验收测试",
+				assignee_id: null,
+				assignee_user_id: "u-zhou",
 			}),
 		);
 	});

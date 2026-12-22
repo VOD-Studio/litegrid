@@ -21,10 +21,10 @@ export interface ProgressDTO {
 	state: ProgressState;
 }
 
-/** 表单/项目类型 */
+/** 表单/工作类型 */
 export type FormKind = "rectification" | "project";
 
-/** 表单/项目实体 */
+/** 表单/工作实体 */
 export interface FormDTO {
 	id: string;
 	kind: FormKind;
@@ -37,13 +37,13 @@ export interface FormDTO {
 	max_photos_per_field: number;
 	/** 整改期限：问题下发后多少天内完成，0 表示不设期限 */
 	due_days: number;
-	/** 项目计划开始日期（kind=project） */
+	/** 工作计划开始日期（kind=project） */
 	start_date?: string | null;
-	/** 项目计划结束日期（kind=project） */
+	/** 工作计划结束日期（kind=project） */
 	end_date?: string | null;
-	/** 项目默认黄色预警天数 */
+	/** 工作默认黄色预警天数 */
 	warn_days_before?: number;
-	/** 项目默认红色预警天数 */
+	/** 工作默认红色预警天数 */
 	urgent_days_before?: number;
 	/** 是否允许普通用户扫码自助加入任务组 */
 	allow_self_join?: boolean;
@@ -51,16 +51,16 @@ export interface FormDTO {
 	require_member_pin?: boolean;
 	share_token: string;
 	has_passcode: boolean;
-	/** 所属项目 ID（仅整改表单可关联到具体项目） */
+	/** 所属工作 ID（仅整改表单可关联到具体工作） */
 	parent_project_id?: string | null;
-	/** 所属项目标题（面包屑展示） */
+	/** 所属工作标题（面包屑展示） */
 	parent_project_title?: string;
 	created_by: string;
 	created_at: string;
 	updated_at: string;
 }
 
-/** 后台表单/项目列表项（含进度、未指派数与预警汇总） */
+/** 后台表单/工作列表项（含进度、未指派数与预警汇总） */
 export interface FormSummaryDTO extends FormDTO {
 	assignee_count: number;
 	submitted_assignee_count: number;
@@ -69,12 +69,12 @@ export interface FormSummaryDTO extends FormDTO {
 	latest_submitted_at: string | null;
 	/** 已提交整改、管理员尚未确认的问题数（待复核） */
 	review_count: number;
-	/** 项目所有子任务进度百分比算术平均（0-100） */
+	/** 工作所有子任务进度百分比算术平均（0-100） */
 	average_progress?: number;
 	overdue_count?: number;
 	red_alert_count?: number;
 	yellow_alert_count?: number;
-	/** 项目下发布的验收整改表单数 */
+	/** 工作下发布的验收整改表单数 */
 	rectification_form_count?: number;
 }
 
@@ -202,7 +202,7 @@ export interface DailyProgressReportDTO {
 	due_stats: DueStatsDTO;
 }
 
-/** 责任人/项目成员实体 */
+/** 责任人/工作成员实体 */
 export interface AssigneeDTO {
 	id: string;
 	form_id: string;
@@ -267,9 +267,9 @@ export interface IssueDTO {
 	start_at?: string | null;
 	/** 创建来源角色：admin（管理员指派）或 member（成员自建） */
 	created_by_role?: "admin" | "member";
-	/** 单任务独立黄色预警天数；null 表示继承项目默认 */
+	/** 单任务独立黄色预警天数；null 表示继承工作默认 */
 	warn_days_before?: number | null;
-	/** 单任务独立红色预警天数；null 表示继承项目默认 */
+	/** 单任务独立红色预警天数；null 表示继承工作默认 */
 	urgent_days_before?: number | null;
 	/** 生效的黄色预警天数 */
 	effective_warn_days?: number;
@@ -344,7 +344,7 @@ export interface ExportJobDTO {
 	completed_at: string | null;
 }
 
-/** 公开分享链接表单/项目元信息 */
+/** 公开分享链接表单/工作元信息 */
 export interface PublicFormMetaDTO {
 	id: string;
 	kind?: FormKind;

@@ -229,7 +229,7 @@ export function TaskProgressDrawer({
 									<span className="text-muted">截止提醒规则</span>
 									<span className="num font-semibold text-foreground">
 										前 {warnDays} 天黄 / 前 {urgentDays} 天红
-										{overridden ? "（单任务独立设置）" : "（继承项目默认）"}
+										{overridden ? "（单任务独立设置）" : "（继承工作默认）"}
 									</span>
 								</div>
 							)}

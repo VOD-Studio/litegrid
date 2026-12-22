@@ -135,24 +135,24 @@ func (s *Service) ListMembers(ctx context.Context) ([]*admin.Admin, error) {
 	return s.repo.ListByRole(ctx, admin.RoleMember)
 }
 
-// ListManagedProjectsMap 批量查询各管理员负责的项目列表。
+// ListManagedProjectsMap 批量查询各管理员负责的工作列表。
 func (s *Service) ListManagedProjectsMap(ctx context.Context, adminIDs []uuid.UUID) (map[uuid.UUID][]admin.ProjectBrief, error) {
 	return s.repo.ListManagedProjectsMap(ctx, adminIDs)
 }
 
-// SetAdminManagedProjects 为指定管理员设置其负责的项目列表（仅超级管理员调用）。
+// SetAdminManagedProjects 为指定管理员设置其负责的工作列表（仅超级管理员调用）。
 func (s *Service) SetAdminManagedProjects(ctx context.Context, targetID uuid.UUID, projectIDs []uuid.UUID) error {
 	target, err := s.repo.GetByID(ctx, targetID)
 	if err != nil {
 		return err
 	}
 	if !target.Role.IsAdminRole() {
-		return shared.Validation("只能为管理员账号分配项目管理范围")
+		return shared.Validation("只能为管理员账号分配工作管理范围")
 	}
 	return s.repo.SetAdminManagedProjects(ctx, targetID, projectIDs)
 }
 
-// ListMemberProjectsMap 批量查询各普通用户参与的项目列表。
+// ListMemberProjectsMap 批量查询各普通用户参与的工作列表。
 func (s *Service) ListMemberProjectsMap(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]admin.ProjectBrief, error) {
 	return s.repo.ListMemberProjectsMap(ctx, userIDs)
 }

@@ -50,9 +50,9 @@ export const Route = createFileRoute("/my")({
 });
 
 /**
- * 普通用户统一登录工作台壳（深石板灰工程风 + 二级项目任务树 + 自助改密 + 移动端抽屉）：
+ * 普通用户统一登录工作台壳（深石板灰工程风 + 二级工作任务树 + 自助改密 + 移动端抽屉）：
  * - 左侧「工作概览」常驻「我的全部待办」；
- * - 左侧「我的项目」仅展示当前用户实际参与的项目（含按姓名自动关联的扫码任务项目），支持展开直达单条任务详情；
+ * - 左侧「我的工作」仅展示当前用户实际参与的工作（含按姓名自动关联的扫码任务工作），支持展开直达单条任务详情；
  * - 底部支持查看个人手机号、自助修改登录密码与退出登录。
  */
 function MemberLayout() {
@@ -104,7 +104,7 @@ function MemberLayout() {
 		};
 	}, [projects, allMyTasks, projQuery]);
 
-	// 打开某个项目时自动展开其任务列表
+	// 打开某个工作时自动展开其任务列表
 	useEffect(() => {
 		const active = projects.find((p) => pathname === `/my/projects/${p.id}`);
 		if (active) {
@@ -181,7 +181,7 @@ function MemberLayout() {
 			<div className="mt-4 flex min-h-0 flex-1 flex-col border-t border-slate-800/80 px-3 pt-3">
 				<div className="mb-2 flex items-center gap-1.5 px-2 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
 					<FolderKanban className="size-3.5 text-indigo-400" />
-					<span>我的项目 ({filteredProjects.length})</span>
+					<span>我的工作 ({filteredProjects.length})</span>
 				</div>
 
 				<label className="relative mb-2 block">
@@ -190,8 +190,8 @@ function MemberLayout() {
 						type="text"
 						value={projQuery}
 						onChange={(e) => setProjQuery(e.target.value)}
-						placeholder="搜索项目或任务名…"
-						aria-label="搜索项目或任务"
+						placeholder="搜索工作或任务名…"
+						aria-label="搜索工作或任务"
 						className="h-8 w-full rounded-lg border border-slate-800 bg-slate-900/90 pr-2.5 pl-8 text-xs text-slate-100 outline-none placeholder:text-slate-500 focus:border-indigo-500"
 					/>
 				</label>
@@ -200,13 +200,13 @@ function MemberLayout() {
 					className="min-h-0 flex-1"
 					fadeColor="#0f172a"
 					viewportClassName="flex flex-col gap-0.5 pb-3"
-					aria-label="我的项目列表"
+					aria-label="我的工作列表"
 				>
 					{filteredProjects.length === 0 && (
 						<div className="px-2 py-6 text-center text-xs text-slate-500">
 							{projects.length === 0
-								? "暂未参与任何项目（扫码加入或由管理员添加后自动显示）"
-								: "无匹配项目或任务"}
+								? "暂未参与任何工作（扫码加入或由管理员添加后自动显示）"
+								: "无匹配工作或任务"}
 						</div>
 					)}
 					{filteredProjects.map((p) => {
@@ -248,8 +248,8 @@ function MemberLayout() {
 										}
 										aria-label={
 											isExpanded
-												? `收起项目任务：${p.title}`
-												: `展开项目任务：${p.title}`
+												? `收起工作任务：${p.title}`
+												: `展开工作任务：${p.title}`
 										}
 										aria-expanded={isExpanded}
 										className="flex size-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-700 hover:text-white"
@@ -288,7 +288,7 @@ function MemberLayout() {
 									<div className="ml-3.5 space-y-0.5 border-l border-slate-800 pl-2">
 										{visibleTasks.length === 0 ? (
 											<div className="py-1 pl-1.5 text-[11px] text-slate-500">
-												该项目下暂无任务
+												该工作下暂无任务
 											</div>
 										) : (
 											visibleTasks.map((t) => {
@@ -397,7 +397,7 @@ function MemberLayout() {
 				<button
 					type="button"
 					onClick={() => setMobileDrawerOpen(true)}
-					aria-label="打开项目与菜单"
+					aria-label="打开工作与菜单"
 					className="flex size-9 shrink-0 items-center justify-center rounded-md text-slate-300 hover:bg-slate-800 hover:text-white"
 				>
 					<Menu className="size-5" />

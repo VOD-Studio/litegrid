@@ -28,7 +28,7 @@ export const projectKeys = {
 };
 
 // ============================================================
-// 管理员：项目管理 CRUD、批量排期、批量导入、风险总览
+// 管理员：工作管理 CRUD、批量排期、批量导入、风险总览
 // ============================================================
 
 export function useAdminProjects(q = "") {
@@ -168,6 +168,7 @@ export interface AdminBatchTaskDraft {
 	photo_ids: string[];
 	target_scope: "selected" | "all" | "unassigned";
 	assignee_ids?: string[];
+	user_ids?: string[];
 	start_at?: string | null;
 	due_at?: string | null;
 	warn_days_before?: number | null;
@@ -185,6 +186,7 @@ export function useCreateProjectTasksBatch(projectId: string) {
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: ["admin", "forms", projectId] });
 			void qc.invalidateQueries({ queryKey: projectKeys.all });
+			void qc.invalidateQueries({ queryKey: projectKeys.users() });
 			void qc.invalidateQueries({ queryKey: projectKeys.riskOverview() });
 		},
 	});
@@ -503,7 +505,7 @@ export function useAdminSubmitTaskProgress(projectId: string) {
 	});
 }
 
-/** 从系统普通用户库批量拉入项目成员。 */
+/** 从系统普通用户库批量拉入工作成员。 */
 export function useAddUsersToProject(projectId: string) {
 	const qc = useQueryClient();
 	return useMutation({
@@ -523,7 +525,7 @@ export function useAddUsersToProject(projectId: string) {
 	});
 }
 
-/** 在当前管理员管理范围内更新普通用户的多项目参与列表。 */
+/** 在当前管理员管理范围内更新普通用户的多工作参与列表。 */
 export function useSetUserProjects() {
 	const qc = useQueryClient();
 	return useMutation({
@@ -571,7 +573,7 @@ export function useMyTasks(formId?: string) {
 	});
 }
 
-/** 查询登录用户在某项目下需处理的验收整改表单及个人问题项。 */
+/** 查询登录用户在某工作下需处理的验收整改表单及个人问题项。 */
 export function useMyProjectRectifications(projectId: string) {
 	return useQuery({
 		queryKey: ["me", "projects", projectId, "rectifications"] as const,
@@ -585,7 +587,7 @@ export function useMyProjectRectifications(projectId: string) {
 	});
 }
 
-/** 登录普通用户在线提交指定项目整改问题的整改反馈（无需分享口令）。 */
+/** 登录普通用户在线提交指定工作整改问题的整改反馈（无需分享口令）。 */
 export function useSubmitMyRectification(projectId: string) {
 	const qc = useQueryClient();
 	return useMutation({
@@ -708,7 +710,7 @@ export function useMyTaskLogs(projectId: string, issueId: string | null) {
 }
 
 // ============================================================
-// 免登录二维码 / 分享链接项目接口（/api/v1/public/forms/:token/*）
+// 免登录二维码 / 分享链接工作接口（/api/v1/public/forms/:token/*）
 // ============================================================
 
 export function useJoinPublicProject(token: string) {

@@ -41,7 +41,7 @@ type DeadlineAlert struct {
 type TaskProgressLog struct {
 	// ID 日志唯一标识
 	ID uuid.UUID
-	// FormID 所属项目 ID
+	// FormID 所属工作 ID
 	FormID uuid.UUID
 	// IssueID 所属任务 ID
 	IssueID uuid.UUID

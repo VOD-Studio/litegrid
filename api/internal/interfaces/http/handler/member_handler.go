@@ -55,7 +55,7 @@ func (h *MemberHandler) ListMyTasks(w http.ResponseWriter, r *http.Request) {
 	if raw := r.URL.Query().Get("form_id"); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
-			response.RespondError(w, r, shared.BadRequest("无效的项目 ID"))
+			response.RespondError(w, r, shared.BadRequest("无效的工作 ID"))
 			return
 		}
 		formID = &id
@@ -85,7 +85,7 @@ type memberCreateTasksBatchRequest struct {
 }
 
 func (h *MemberHandler) CreateMyTasksBatch(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -115,7 +115,7 @@ func (h *MemberHandler) CreateMyTasksBatch(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *MemberHandler) UpdateMySelfTask(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -148,7 +148,7 @@ func (h *MemberHandler) UpdateMySelfTask(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *MemberHandler) DeleteMySelfTask(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -173,7 +173,7 @@ type submitTaskProgressRequest struct {
 }
 
 func (h *MemberHandler) SubmitTaskProgress(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -198,7 +198,7 @@ func (h *MemberHandler) SubmitTaskProgress(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *MemberHandler) ListTaskProgressLogs(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -222,7 +222,7 @@ func (h *MemberHandler) ListTaskProgressLogs(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *MemberHandler) UploadMedia(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -236,7 +236,7 @@ func (h *MemberHandler) UploadMedia(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *MemberHandler) ServeMedia(w http.ResponseWriter, r *http.Request) {
-	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -253,7 +253,7 @@ func memberRectMediaPrefix(rectFormID uuid.UUID) string {
 	return fmt.Sprintf("/api/v1/me/rectifications/%s/media", rectFormID.String())
 }
 
-// MemberRectificationFormDTO 登录用户在某项目下需处理的整改表单及个人问题项。
+// MemberRectificationFormDTO 登录用户在某工作下需处理的整改表单及个人问题项。
 type MemberRectificationFormDTO struct {
 	Form     FormDTO      `json:"form"`
 	Assignee *AssigneeDTO `json:"assignee"`
@@ -261,7 +261,7 @@ type MemberRectificationFormDTO struct {
 }
 
 func (h *MemberHandler) ListMyProjectRectifications(w http.ResponseWriter, r *http.Request) {
-	projectID, err := parseUUIDParam(r, "formId", "项目 ID")
+	projectID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
 		return

@@ -12,7 +12,7 @@ import (
 	"litegrid-api/internal/domain/media"
 )
 
-// ProjectBriefDTO 项目简要信息（用于账号管理中展示负责/参与的项目）。
+// ProjectBriefDTO 工作简要信息（用于账号管理中展示负责/参与的工作）。
 type ProjectBriefDTO struct {
 	ID    uuid.UUID `json:"id"`
 	Title string    `json:"title"`
@@ -149,7 +149,7 @@ type FormSummaryDTO struct {
 	LatestSubmittedAt      *time.Time  `json:"latest_submitted_at"`
 	// ReviewCount 已提交但管理员尚未确认的问题数
 	ReviewCount int `json:"review_count"`
-	// AverageProgress 项目子任务进度百分比算术平均（0-100）
+	// AverageProgress 工作子任务进度百分比算术平均（0-100）
 	AverageProgress        int `json:"average_progress"`
 	OverdueCount           int `json:"overdue_count"`
 	RedAlertCount          int `json:"red_alert_count"`
@@ -486,9 +486,9 @@ type IssueDTO struct {
 	StartAt *time.Time `json:"start_at"`
 	// CreatedByRole 任务创建者角色：admin / member
 	CreatedByRole string `json:"created_by_role"`
-	// WarnDaysBefore 单任务独立黄色预警天数；null 表示继承项目默认
+	// WarnDaysBefore 单任务独立黄色预警天数；null 表示继承工作默认
 	WarnDaysBefore *int `json:"warn_days_before"`
-	// UrgentDaysBefore 单任务独立红色预警天数；null 表示继承项目默认
+	// UrgentDaysBefore 单任务独立红色预警天数；null 表示继承工作默认
 	UrgentDaysBefore *int `json:"urgent_days_before"`
 	// EffectiveWarnDays 生效的黄色预警天数
 	EffectiveWarnDays int `json:"effective_warn_days"`

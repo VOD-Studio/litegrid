@@ -25,7 +25,7 @@ func NewService(forms form.Repository, mediaRepo media.Repository) *Service {
 	return &Service{forms: forms, media: mediaRepo}
 }
 
-// CreateFormInput 创建表单/项目输入。
+// CreateFormInput 创建表单/工作输入。
 type CreateFormInput struct {
 	Kind                     form.FormKind
 	CollectionMode           form.CollectionMode
@@ -49,7 +49,7 @@ type CreateFormInput struct {
 	CreatedBy          uuid.UUID
 }
 
-// CreateForm 创建新的整改表单或项目并生成高熵 Share Link 令牌。
+// CreateForm 创建新的整改表单或工作并生成高熵 Share Link 令牌。
 func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.Form, error) {
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
@@ -65,14 +65,14 @@ func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.For
 	var parentTitle string
 	if in.ParentProjectID != nil {
 		if kind != form.FormKindRectification {
-			return nil, shared.Validation("只有整改表单可以归属到项目")
+			return nil, shared.Validation("只有整改表单可以归属到工作")
 		}
 		parent, err := s.forms.GetFormByID(ctx, *in.ParentProjectID)
 		if err != nil {
-			return nil, shared.NotFound("所属项目")
+			return nil, shared.NotFound("所属工作")
 		}
 		if parent.Kind != form.FormKindProject {
-			return nil, shared.Validation("所属目标必须是项目")
+			return nil, shared.Validation("所属目标必须是工作")
 		}
 		parentTitle = parent.Title
 	}
@@ -166,7 +166,7 @@ func (s *Service) CreateForm(ctx context.Context, in CreateFormInput) (*form.For
 	if err := s.forms.CreateForm(ctx, f); err != nil {
 		return nil, err
 	}
-	// 项目内新建整改表单时默认自动带入项目成员名单（携带 user_id）
+	// 工作内新建整改表单时默认自动带入工作成员名单（携带 user_id）
 	if f.ParentProjectID != nil && (in.SyncProjectMembers == nil || *in.SyncProjectMembers) {
 		_, _, _ = s.forms.SyncProjectMembersToForm(ctx, *f.ParentProjectID, f.ID)
 	}
@@ -189,7 +189,7 @@ func (s *Service) GetForm(ctx context.Context, id uuid.UUID) (*form.Form, form.P
 	return f, prog, nil
 }
 
-// UpdateFormInput 更新表单/项目基础配置输入。
+// UpdateFormInput 更新表单/工作基础配置输入。
 type UpdateFormInput struct {
 	CollectionMode           *form.CollectionMode
 	Title                    *string
@@ -301,14 +301,14 @@ func (s *Service) UpdateForm(ctx context.Context, id uuid.UUID, in UpdateFormInp
 		f.ParentProjectTitle = ""
 	} else if in.ParentProjectID != nil {
 		if f.Kind != form.FormKindRectification {
-			return nil, shared.Validation("只有整改表单可以关联所属项目")
+			return nil, shared.Validation("只有整改表单可以关联所属工作")
 		}
 		parent, err := s.forms.GetFormByID(ctx, *in.ParentProjectID)
 		if err != nil {
-			return nil, shared.NotFound("所属项目")
+			return nil, shared.NotFound("所属工作")
 		}
 		if parent.Kind != form.FormKindProject {
-			return nil, shared.Validation("所属目标必须是项目")
+			return nil, shared.Validation("所属目标必须是工作")
 		}
 		f.ParentProjectID = in.ParentProjectID
 		f.ParentProjectTitle = parent.Title
@@ -709,13 +709,14 @@ func (s *Service) CreateIssue(ctx context.Context, formID uuid.UUID, in CreateIs
 	return s.forms.GetIssueByID(ctx, formID, issue.ID)
 }
 
-// BatchIssueItemInput 批量下发中的单条问题/任务；支持起止时间与独立黄/红预警天数。
+// BatchIssueItemInput 批量下发中的单条问题/任务；支持起止时间、独立黄/红预警天数及系统用户 ID 自动加入工作。
 type BatchIssueItemInput struct {
 	Title            string
 	Description      string
 	PhotoIDs         []uuid.UUID
 	TargetScope      string
 	AssigneeIDs      []uuid.UUID
+	UserIDs          []uuid.UUID
 	StartAt          *time.Time
 	DueAt            *time.Time
 	WarnDaysBefore   *int
@@ -723,10 +724,11 @@ type BatchIssueItemInput struct {
 	CreatedByRole    string
 }
 
-// CreateIssuesBatchInput 批量下发问题输入：支持统一指派、暂不指派或逐条独立指派给不同责任人。
+// CreateIssuesBatchInput 批量下发问题输入：支持统一指派、暂不指派或逐条独立指派给不同责任人/系统用户。
 type CreateIssuesBatchInput struct {
 	TargetScope      string
 	AssigneeIDs      []uuid.UUID
+	UserIDs          []uuid.UUID
 	NewAssigneeName  string
 	NewAssigneeLabel string
 	Issues           []BatchIssueItemInput
@@ -754,6 +756,12 @@ func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in Cr
 	}
 
 	var allPhotoIDs []uuid.UUID
+	userIDSet := make(map[uuid.UUID]struct{})
+	for _, uid := range in.UserIDs {
+		if uid != uuid.Nil {
+			userIDSet[uid] = struct{}{}
+		}
+	}
 	normalizedIssues := make([]BatchIssueItemInput, 0, len(in.Issues))
 	for _, it := range in.Issues {
 		title := strings.TrimSpace(it.Title)
@@ -772,12 +780,18 @@ func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in Cr
 			role = "admin"
 		}
 		allPhotoIDs = append(allPhotoIDs, it.PhotoIDs...)
+		for _, uid := range it.UserIDs {
+			if uid != uuid.Nil {
+				userIDSet[uid] = struct{}{}
+			}
+		}
 		normalizedIssues = append(normalizedIssues, BatchIssueItemInput{
 			Title:            title,
 			Description:      desc,
 			PhotoIDs:         it.PhotoIDs,
 			TargetScope:      strings.TrimSpace(it.TargetScope),
 			AssigneeIDs:      it.AssigneeIDs,
+			UserIDs:          it.UserIDs,
 			StartAt:          it.StartAt,
 			DueAt:            it.DueAt,
 			WarnDaysBefore:   it.WarnDaysBefore,
@@ -787,6 +801,17 @@ func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in Cr
 	}
 	if err := s.media.VerifyBelongsToForm(ctx, formID, allPhotoIDs); err != nil {
 		return nil, err
+	}
+
+	// 若指定了用户库中的系统用户 ID，自动将其幂等加入当前工作成员名单
+	if len(userIDSet) > 0 {
+		allUserIDs := make([]uuid.UUID, 0, len(userIDSet))
+		for uid := range userIDSet {
+			allUserIDs = append(allUserIDs, uid)
+		}
+		if _, _, err := s.forms.AddUsersToProject(ctx, formID, allUserIDs); err != nil {
+			return nil, err
+		}
 	}
 
 	// 若同时内联填了新责任人，先创建并加入默认目标列表
@@ -811,10 +836,32 @@ func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in Cr
 		return nil, err
 	}
 	validAssigneeSet := make(map[uuid.UUID]struct{}, len(existingAssignees))
+	assigneeByUserID := make(map[uuid.UUID]uuid.UUID, len(existingAssignees))
 	allAssigneeIDs := make([]uuid.UUID, 0, len(existingAssignees))
 	for _, a := range existingAssignees {
 		validAssigneeSet[a.ID] = struct{}{}
 		allAssigneeIDs = append(allAssigneeIDs, a.ID)
+		if a.UserID != nil {
+			assigneeByUserID[*a.UserID] = a.ID
+		}
+	}
+
+	resolveUserIDs := func(uids []uuid.UUID) ([]uuid.UUID, error) {
+		if len(uids) == 0 {
+			return nil, nil
+		}
+		resolved := make([]uuid.UUID, 0, len(uids))
+		for _, uid := range uids {
+			if uid == uuid.Nil {
+				continue
+			}
+			aid, ok := assigneeByUserID[uid]
+			if !ok {
+				return nil, shared.NotFound("目标用户")
+			}
+			resolved = append(resolved, aid)
+		}
+		return resolved, nil
 	}
 
 	dedupValidIDs := func(ids []uuid.UUID, appendInline bool) ([]uuid.UUID, error) {
@@ -853,14 +900,29 @@ func (s *Service) CreateIssuesBatch(ctx context.Context, formID uuid.UUID, in Cr
 
 	for _, item := range normalizedIssues {
 		scope := item.TargetScope
-		rawIDs := item.AssigneeIDs
+		rawIDs := make([]uuid.UUID, 0, len(item.AssigneeIDs)+len(item.UserIDs))
+		rawIDs = append(rawIDs, item.AssigneeIDs...)
+		if len(item.UserIDs) > 0 {
+			resolved, err := resolveUserIDs(item.UserIDs)
+			if err != nil {
+				return nil, err
+			}
+			rawIDs = append(rawIDs, resolved...)
+		}
 		useInline := false
 		if scope == "" {
 			if len(rawIDs) > 0 {
 				scope = "selected"
 			} else {
 				scope = strings.TrimSpace(in.TargetScope)
-				rawIDs = in.AssigneeIDs
+				rawIDs = append(rawIDs[:0], in.AssigneeIDs...)
+				if len(in.UserIDs) > 0 {
+					resolved, err := resolveUserIDs(in.UserIDs)
+					if err != nil {
+						return nil, err
+					}
+					rawIDs = append(rawIDs, resolved...)
+				}
 				useInline = true
 			}
 		}

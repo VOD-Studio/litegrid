@@ -73,10 +73,10 @@ function NavIcon({ active, children }: { active: boolean; children: ReactNode })
 }
 
 /**
- * 管理员看板左侧侧边栏（深石板灰工程风 + 三级项目树导航 + 移动端完整抽屉）：
- * - 分组 1「工作概览」：项目总览、待办与风险中心、报表与导出；
- * - 分组 2「我的项目 / 全部项目」：可展开三级树（项目 ▸ 项目成员 ▸ 成员任务），支持搜项目或成员名；
- *   当前管理员可对自己创建的项目（及超管对全部项目）直接修改与删除；
+ * 管理员看板左侧侧边栏（深石板灰工程风 + 三级工作树导航 + 移动端完整抽屉）：
+ * - 分组 1「工作概览」：工作总览、待办与风险中心、报表与导出；
+ * - 分组 2「我的工作 / 全部工作」：可展开三级树（工作 ▸ 工作成员 ▸ 成员任务），支持搜工作或成员名；
+ *   当前管理员可对自己创建的工作（及超管对全部工作）直接修改与删除；
  * - 分组 3「组织与权限」：用户管理、管理员管理（仅超级管理员可见）。
  */
 export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarProps) {
@@ -121,7 +121,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 	);
 	const totalAlertCount = riskIssues.length + rectReviewCount;
 
-	// 支持按项目名称或项目成员姓名同时检索，命中成员时自动展开所属项目
+	// 支持按工作名称或工作成员姓名同时检索，命中成员时自动展开所属工作
 	const { filteredProjects, memberMatchedProjectIds } = useMemo(() => {
 		const kw = projectQuery.trim().toLowerCase();
 		if (!kw) {
@@ -159,7 +159,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 	}, [pathname, searchStr]);
 
 	const currentTitle = useMemo(() => {
-		if (isHome) return "项目总览";
+		if (isHome) return "工作总览";
 		if (isRisk) return "待办与风险";
 		if (isReports) return "报表与导出";
 		if (isUsers) return "用户管理";
@@ -172,15 +172,15 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 	}, [pathname, isHome, isRisk, isReports, isUsers, isAccounts, projects, forms]);
 
 	const handleDeleteProject = async (p: FormSummaryDTO) => {
-		if (!window.confirm(`确定删除项目「${p.title}」及其全部任务和整改表单吗？`)) return;
+		if (!window.confirm(`确定删除工作「${p.title}」及其全部任务和整改表单吗？`)) return;
 		try {
 			await deleteProject.mutateAsync(p.id);
-			toast.success(`已删除项目「${p.title}」`);
+			toast.success(`已删除工作「${p.title}」`);
 			if (pathname === `/admin/projects/${p.id}`) {
 				await navigate({ to: "/admin" });
 			}
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : "删除项目失败");
+			toast.error(err instanceof Error ? err.message : "删除工作失败");
 		}
 	};
 
@@ -217,7 +217,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 					className="mt-3 flex h-8 w-full items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-800/70 px-2.5 text-xs text-slate-400 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-slate-200"
 				>
 					<Search className="size-3.5 shrink-0" />
-					<span className="flex-1 text-left">快速跳转项目或表单…</span>
+					<span className="flex-1 text-left">快速跳转工作或表单…</span>
 					<kbd className="hidden rounded border border-slate-600 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 sm:inline-block">
 						⌘K
 					</kbd>
@@ -238,7 +238,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 						<NavIcon active={isHome}>
 							<LayoutGrid className="size-4" />
 						</NavIcon>
-						<span className="flex-1 truncate">项目总览</span>
+						<span className="flex-1 truncate">工作总览</span>
 						<span className="num rounded bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-400">
 							{projects.length}
 						</span>
@@ -273,12 +273,12 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 				</nav>
 			</div>
 
-			{/* 分组 2：可展开三级项目树（项目 ▸ 成员 ▸ 任务） */}
+			{/* 分组 2：可展开三级工作树（工作 ▸ 成员 ▸ 任务） */}
 			<div className="flex min-h-0 flex-1 flex-col border-t border-slate-800/80 px-3 pt-3">
 				<div className="mb-2 flex items-center justify-between px-2">
 					<span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
 						<FolderKanban className="size-3.5 text-indigo-400" />
-						{isSuper ? "全部项目" : "我的项目"} ({filteredProjects.length})
+						{isSuper ? "全部工作" : "我的工作"} ({filteredProjects.length})
 					</span>
 					<button
 						type="button"
@@ -286,8 +286,8 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 							setMobileDrawerOpen(false);
 							setCreateProjOpen(true);
 						}}
-						aria-label="新建项目"
-						title="新建项目"
+						aria-label="新建工作"
+						title="新建工作"
 						className="inline-flex h-6 items-center gap-0.5 rounded-md bg-indigo-500/20 px-1.5 text-[11px] font-medium text-indigo-300 transition-colors hover:bg-indigo-500 hover:text-white"
 					>
 						<Plus className="size-3.5" />
@@ -301,8 +301,8 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 						type="text"
 						value={projectQuery}
 						onChange={(e) => setProjectQuery(e.target.value)}
-						placeholder="筛选项目或成员姓名…"
-						aria-label="筛选项目或成员"
+						placeholder="筛选工作或成员姓名…"
+						aria-label="筛选工作或成员"
 						className="h-8 w-full rounded-lg border border-slate-800 bg-slate-900/90 pr-2.5 pl-8 text-xs text-slate-200 placeholder:text-slate-500 outline-none focus:border-indigo-500"
 					/>
 				</label>
@@ -311,11 +311,11 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 					className="min-h-0 flex-1"
 					fadeColor="#0f172a"
 					viewportClassName="flex flex-col gap-0.5 p-0 pb-2"
-					aria-label="项目列表"
+					aria-label="工作列表"
 				>
 					{filteredProjects.length === 0 && (
 						<div className="px-2 py-6 text-center text-xs text-slate-500">
-							{projects.length === 0 ? "暂无项目，点击上方新建" : "无匹配项目或成员"}
+							{projects.length === 0 ? "暂无工作，点击上方新建" : "无匹配工作或成员"}
 						</div>
 					)}
 					{filteredProjects.map((p) => {
@@ -405,7 +405,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 								isSuper ? "bg-indigo-400" : "bg-emerald-400",
 							)}
 						/>
-						<span>{isSuper ? "超级管理员" : "项目管理员"}</span>
+						<span>{isSuper ? "超级管理员" : "工作管理员"}</span>
 					</div>
 				</div>
 				<button
@@ -499,7 +499,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 				submitting={createProject.isPending}
 				onSubmit={async (payload) => {
 					const created = await createProject.mutateAsync(payload);
-					toast.success(`已创建项目「${created.title}」`);
+					toast.success(`已创建工作「${created.title}」`);
 					setCreateProjOpen(false);
 					await navigate({
 						to: "/admin/projects/$projectId",
@@ -519,7 +519,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 						projectId: editingProject.id,
 						...payload,
 					});
-					toast.success("项目信息已更新");
+					toast.success("工作信息已更新");
 					setEditingProject(null);
 				}}
 			/>
@@ -582,7 +582,7 @@ function ProjectTreeNode({
 					type="button"
 					onClick={() => setExpanded((v) => !v)}
 					aria-label={
-						expanded ? `收起项目：${project.title}` : `展开项目：${project.title}`
+						expanded ? `收起工作：${project.title}` : `展开工作：${project.title}`
 					}
 					aria-expanded={expanded}
 					className="flex size-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-700/80 hover:text-white"
@@ -611,8 +611,8 @@ function ProjectTreeNode({
 					<div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
 						<button
 							type="button"
-							aria-label={`修改项目：${project.title}`}
-							title="修改项目"
+							aria-label={`修改工作：${project.title}`}
+							title="修改工作"
 							onClick={(e) => {
 								e.stopPropagation();
 								onEdit();
@@ -623,8 +623,8 @@ function ProjectTreeNode({
 						</button>
 						<button
 							type="button"
-							aria-label={`删除项目：${project.title}`}
-							title="删除项目"
+							aria-label={`删除工作：${project.title}`}
+							title="删除工作"
 							onClick={(e) => {
 								e.stopPropagation();
 								onDelete();
@@ -758,7 +758,7 @@ function ProjectTreeChildren({
 	if (memberNodes.length === 0) {
 		return (
 			<div className="py-1.5 pl-7 text-[11px] text-slate-500">
-				暂无项目成员（点击项目添加）
+				暂无工作成员（点击工作添加）
 			</div>
 		);
 	}
