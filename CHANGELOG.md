@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.0](https://github.com/VOD-Studio/litegrid/compare/v0.6.1...v0.7.0) (2026-12-22)
+
+
+### 新增
+
+* **api:** 支持手机号登录、姓名任务双向关联、快捷新增用户与项目创建者删除权限 ([7886265](https://github.com/VOD-Studio/litegrid/commit/78862654e0c5bc8458437c42f3153dcd05754541))
+* **web:** 实现三级项目树导航、指派时内嵌新增用户、用户管理去用户名及个人看板升级 ([e3dfd22](https://github.com/VOD-Studio/litegrid/commit/e3dfd222bdc3603e077735d919f726798a864ac5))
+* 项目树形导航、手机号登录、姓名任务关联与指派时快捷新增用户 ([37dfb2a](https://github.com/VOD-Studio/litegrid/commit/37dfb2af5d977c859b01cef56fdf89cb7a5c4b86))
+
 ## [0.6.1](https://github.com/VOD-Studio/litegrid/compare/v0.6.0...v0.6.1) (2026-12-18)
 
 
