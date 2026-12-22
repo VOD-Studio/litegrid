@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.0](https://github.com/VOD-Studio/litegrid/compare/v0.7.0...v0.8.0) (2026-12-22)
+
+
+### 新增
+
+* **api:** support assigning tasks by system user_ids and unify work terminology ([8d22faa](https://github.com/VOD-Studio/litegrid/commit/8d22faa497414a22e8607ea50306f1efc3250fd8))
+* **web:** add searchable target user combobox and unify work terminology ([80a2377](https://github.com/VOD-Studio/litegrid/commit/80a23773b968ddada0315f5c27d09c7521169ab0))
+* 指派任务支持全量用户搜索与新增，并将全站「项目」术语统一替换为「工作」 ([48b050b](https://github.com/VOD-Studio/litegrid/commit/48b050be4caa229e724de548bea7a317bec8b200))
+
 ## [0.7.0](https://github.com/VOD-Studio/litegrid/compare/v0.6.1...v0.7.0) (2026-12-22)
 
 
