@@ -79,7 +79,7 @@ export function ReassignTasksModal({
 						type="text"
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
-						placeholder="搜索项目成员姓名或部门…"
+						placeholder="搜索工作成员姓名或部门…"
 						className="h-9 w-full rounded-lg border border-slate-300 bg-white pr-3 pl-8 outline-none focus:border-brand"
 					/>
 				</label>
@@ -160,7 +160,7 @@ export function ReassignTasksModal({
 }
 
 /**
- * 从系统用户库选择成员批量加入项目弹窗。
+ * 从系统用户库选择成员批量加入工作弹窗。
  */
 export function AddProjectUsersModal({
 	open,
@@ -204,7 +204,7 @@ export function AddProjectUsersModal({
 		<Sheet
 			open={open}
 			onClose={onClose}
-			ariaLabel="从系统用户添加项目成员"
+			ariaLabel="从系统用户添加工作成员"
 			side="center"
 			width={500}
 			className="p-0"
@@ -216,7 +216,7 @@ export function AddProjectUsersModal({
 						从系统用户库添加成员
 					</h3>
 					<p className="mt-0.5 text-xs text-muted">
-						勾选参与本项目的用户；加入后该用户可同时承接本项目工作任务与验收整改。
+						勾选参与本工作的用户；加入后该用户可同时承接本工作任务与验收整改。
 					</p>
 				</div>
 				<button
@@ -294,7 +294,7 @@ export function AddProjectUsersModal({
 								</div>
 								{exists && (
 									<span className="shrink-0 rounded bg-slate-200/80 px-1.5 py-0.5 text-[11px] text-slate-600">
-										已在项目
+										已在工作
 									</span>
 								)}
 							</button>
@@ -321,7 +321,7 @@ export function AddProjectUsersModal({
 							onClick={() => void onConfirm(picked)}
 							className="h-9 rounded-lg bg-brand px-4 font-semibold text-white hover:bg-brand-deep disabled:opacity-45"
 						>
-							{submitting ? "添加中…" : `加入项目 (${picked.length})`}
+							{submitting ? "添加中…" : `加入工作 (${picked.length})`}
 						</button>
 					</div>
 				</div>
@@ -331,7 +331,7 @@ export function AddProjectUsersModal({
 }
 
 /**
- * 多项目绑定弹窗（复用给：超级管理员配置管理员负责的项目范围 & 管理员配置普通用户参与的多个项目）。
+ * 多工作绑定弹窗（复用给：超级管理员配置管理员负责的工作范围 & 管理员配置普通用户参与的多个工作）。
  */
 export function ProjectScopeModal({
 	open,
@@ -405,7 +405,7 @@ export function ProjectScopeModal({
 							type="text"
 							value={query}
 							onChange={(e) => setQuery(e.target.value)}
-							placeholder="搜索项目名称…"
+							placeholder="搜索工作名称…"
 							className="h-9 w-full rounded-lg border border-slate-300 bg-white pr-3 pl-8 outline-none focus:border-brand"
 						/>
 					</label>
@@ -427,10 +427,10 @@ export function ProjectScopeModal({
 				<ScrollArea
 					className="max-h-72 rounded-lg border border-border bg-paper"
 					viewportClassName="p-1.5 space-y-1"
-					aria-label="项目列表"
+					aria-label="工作列表"
 				>
 					{filtered.length === 0 && (
-						<div className="py-8 text-center text-muted">暂无项目可选</div>
+						<div className="py-8 text-center text-muted">暂无工作可选</div>
 					)}
 					{filtered.map((p) => {
 						const on = selected.includes(p.id);
@@ -475,7 +475,7 @@ export function ProjectScopeModal({
 				<div className="flex items-center justify-between gap-2 pt-1">
 					<span className="text-muted">
 						已选 <strong className="num text-foreground">{selected.length}</strong>{" "}
-						个项目
+						个工作
 					</span>
 					<div className="flex items-center gap-2">
 						<button

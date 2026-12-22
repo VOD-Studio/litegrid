@@ -75,7 +75,7 @@ function clampDueAfterStart(rawDue: string, startISO: string): string {
 }
 
 /**
- * 项目任务甘特图：支持日/周刻度缩放、一键定位今天、按成员泳道分组，
+ * 工作任务甘特图：支持日/周刻度缩放、一键定位今天、按成员泳道分组，
  * 以及管理员模式下的鼠标拖拽平移/拉伸调整任务起止时间。
  */
 export function ProjectGanttChart({

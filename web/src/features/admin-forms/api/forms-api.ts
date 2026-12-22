@@ -93,7 +93,7 @@ export function useAdminForms(q = "", status = "") {
 	});
 }
 
-/** 查询指定项目下的所有验收整改表单。 */
+/** 查询指定工作下的所有验收整改表单。 */
 export function useProjectRectificationForms(projectId: string) {
 	return useQuery({
 		queryKey: ["admin", "forms", "by-project", projectId] as const,
@@ -111,7 +111,7 @@ export function useProjectRectificationForms(projectId: string) {
 	});
 }
 
-/** 从整改表单所属项目同步最新成员到该整改表单。 */
+/** 从整改表单所属工作同步最新成员到该整改表单。 */
 export function useSyncProjectMembers(formId: string) {
 	const qc = useQueryClient();
 	return useMutation({
@@ -180,7 +180,7 @@ export function useUpdateForm(formId: string) {
 	});
 }
 
-/** 按动态 formId 更新表单配置（用于表单列表行内快捷切换状态/编辑/归属项目）。 */
+/** 按动态 formId 更新表单配置（用于表单列表行内快捷切换状态/编辑/归属工作）。 */
 export function useUpdateFormById() {
 	const qc = useQueryClient();
 	return useMutation({

@@ -25,8 +25,8 @@ export const Route = createFileRoute("/admin/users")({
 
 /**
  * 用户管理中心：
- * - 以项目为纽带组织和连接普通用户，支持查看/配置每位用户参与的多个项目，并按参与项目筛选；
- * - 管理员可新增/修改普通用户及配置其项目参与关系；禁用或删除全局账号仅限超级管理员操作；
+ * - 以工作为纽带组织和连接普通用户，支持查看/配置每位用户参与的多个工作，并按参与工作筛选；
+ * - 管理员可新增/修改普通用户及配置其工作参与关系；禁用或删除全局账号仅限超级管理员操作；
  * - 批量导入使用准确的向内进入图标（FileInput），移动端自动切换为卡片式排版。
  */
 function AdminUsersPage() {
@@ -83,7 +83,7 @@ function AdminUsersPage() {
 							用户管理
 						</h1>
 						<p className="mt-1 text-xs text-muted">
-							维护系统普通用户账号及多项目参与关系；用户加入项目后即可参与对应项目的任务推进与验收整改。
+							维护系统普通用户账号及多工作参与关系；用户加入工作后即可参与对应工作的任务推进与验收整改。
 							{!isSuper && "（全局禁用/删除账号仅限超级管理员）"}
 						</p>
 					</div>
@@ -119,13 +119,13 @@ function AdminUsersPage() {
 						/>
 					</label>
 					<select
-						aria-label="按参与项目筛选"
+						aria-label="按参与工作筛选"
 						value={projectFilter}
 						onChange={(e) => setProjectFilter(e.target.value)}
 						className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-foreground outline-none focus:border-brand"
 					>
-						<option value="all">全部项目成员</option>
-						<option value="none">未加入任何项目</option>
+						<option value="all">全部工作成员</option>
+						<option value="none">未加入任何工作</option>
 						{projects.map((p) => (
 							<option key={p.id} value={p.id}>
 								{p.title}
@@ -192,7 +192,7 @@ function AdminUsersPage() {
 
 							<div className="flex flex-wrap items-center gap-1">
 								{(u.projects?.length ?? 0) === 0 ? (
-									<span className="text-[11px] text-muted">尚未加入项目</span>
+									<span className="text-[11px] text-muted">尚未加入工作</span>
 								) : (
 									(u.projects ?? []).map((p) => (
 										<span
@@ -212,7 +212,7 @@ function AdminUsersPage() {
 									className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-soft px-2.5 font-semibold whitespace-nowrap text-brand-deep"
 								>
 									<FolderKanban className="size-3.5" />
-									配置项目
+									配置工作
 								</button>
 								<button
 									type="button"
@@ -272,7 +272,7 @@ function AdminUsersPage() {
 								<tr className="border-b border-border bg-paper text-muted">
 									<th className="px-4 py-2.5 font-semibold">姓名</th>
 									<th className="px-3 py-2.5 font-semibold">登录手机号 / 部门</th>
-									<th className="px-3 py-2.5 font-semibold">参与项目</th>
+									<th className="px-3 py-2.5 font-semibold">参与工作</th>
 									<th className="px-3 py-2.5 font-semibold">状态</th>
 									<th className="px-4 py-2.5 text-right font-semibold">操作</th>
 								</tr>
@@ -319,7 +319,7 @@ function AdminUsersPage() {
 										<td className="px-3 py-2.5">
 											<div className="flex max-w-xs flex-wrap gap-1">
 												{(u.projects?.length ?? 0) === 0 ? (
-													<span className="text-muted">暂未分配项目</span>
+													<span className="text-muted">暂未分配工作</span>
 												) : (
 													(u.projects ?? []).map((p) => (
 														<span
@@ -351,7 +351,7 @@ function AdminUsersPage() {
 													className="inline-flex items-center gap-1 rounded-md bg-brand-soft px-2.5 py-1 font-semibold text-brand-deep hover:bg-indigo-100"
 												>
 													<FolderKanban className="size-3.5" />
-													配置项目
+													配置工作
 												</button>
 												<button
 													type="button"
@@ -443,8 +443,8 @@ function AdminUsersPage() {
 			<ProjectScopeModal
 				open={Boolean(projectModalUser)}
 				onClose={() => setProjectModalUser(null)}
-				title={`配置「${projectModalUser?.display_name ?? ""}」参与的项目`}
-				description="勾选后该用户将自动加入对应项目，参与该项目的任务推进与验收整改。"
+				title={`配置「${projectModalUser?.display_name ?? ""}」参与的工作`}
+				description="勾选后该用户将自动加入对应工作，参与该工作的任务推进与验收整改。"
 				projects={projects}
 				initialSelectedIds={(projectModalUser?.projects ?? []).map((p) => p.id)}
 				submitting={setUserProjects.isPending}
@@ -454,7 +454,7 @@ function AdminUsersPage() {
 						userId: projectModalUser.id,
 						project_ids: projectIds,
 					});
-					toast.success(`已更新「${projectModalUser.display_name}」的项目参与列表`);
+					toast.success(`已更新「${projectModalUser.display_name}」的工作参与列表`);
 					setProjectModalUser(null);
 				}}
 			/>

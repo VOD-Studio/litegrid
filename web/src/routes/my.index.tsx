@@ -34,7 +34,7 @@ const STATUS_BADGE = {
 } as const;
 
 /**
- * 普通用户「我的全部待办」（跨所有参与项目）：
+ * 普通用户「我的全部待办」（跨所有参与工作）：
  * - 现代工程风页眉 + 4 项个人工作指标卡 + 桌面高密度表格 + 移动端卡片列表；
  * - 支持按完成状态筛选（全部 / 未开始 / 进行中 / 已完成 / 已驳回）与甘特图切换。
  */
@@ -92,7 +92,7 @@ function MyAllTasksPage() {
 							我的全部待办
 						</h1>
 						<p className="mt-1 text-xs text-muted">
-							汇总您参与的所有项目及扫码关联任务，点击任意任务即可填报进度百分比与现场照片。
+							汇总您参与的所有工作及扫码关联任务，点击任意任务即可填报进度百分比与现场照片。
 						</p>
 					</div>
 				</div>
@@ -100,7 +100,7 @@ function MyAllTasksPage() {
 				{/* 个人工作概览 4 项指标卡 */}
 				<div className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
 					<div className="rounded-xl border border-line bg-paper px-3.5 py-3">
-						<div className="text-[11px] font-medium text-muted">参与项目数</div>
+						<div className="text-[11px] font-medium text-muted">参与工作数</div>
 						<div className="num mt-1 text-2xl font-bold text-foreground">
 							{projects.length}
 						</div>
@@ -184,7 +184,7 @@ function MyAllTasksPage() {
 								type="text"
 								value={search}
 								onChange={(e) => setSearch(e.target.value)}
-								placeholder="搜索任务或项目…"
+								placeholder="搜索任务或工作…"
 								className="h-9 w-full rounded-md border border-line bg-white pr-3 pl-8 text-xs outline-none focus:border-brand"
 							/>
 						</label>
@@ -322,7 +322,7 @@ function MyAllTasksPage() {
 									<thead>
 										<tr className="border-b border-line bg-paper text-muted">
 											<th className="px-4 py-2.5 font-semibold">任务名称</th>
-											<th className="px-3 py-2.5 font-semibold">所属项目</th>
+											<th className="px-3 py-2.5 font-semibold">所属工作</th>
 											<th className="px-3 py-2.5 font-semibold">起止时间</th>
 											<th className="px-3 py-2.5 font-semibold">完成状态</th>
 											<th className="px-3 py-2.5 font-semibold">到期提醒</th>

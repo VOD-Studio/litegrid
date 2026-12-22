@@ -76,7 +76,7 @@ export interface PublicProjectExperienceProps {
 }
 
 /**
- * 免登录二维码 / 分享链接项目工作台（/p/$token）：
+ * 免登录二维码 / 分享链接工作台（/p/$token）：
  * 1. 若设访问口令则先解锁；
  * 2. 选择已有成员或自助加入任务组（开启轻校验时核验 4 位 PIN / 手机尾号）；
  * 3. 进入个人看板：默认展示「任务清单」（支持完成状态筛选）与「甘特图」切换，
@@ -158,7 +158,7 @@ export function PublicProjectExperience({
 	if (isLoading) {
 		return (
 			<div className="flex min-h-screen items-center justify-center bg-paper p-6 text-sm text-muted">
-				正在加载项目空间…
+				正在加载工作空间…
 			</div>
 		);
 	}
@@ -167,9 +167,9 @@ export function PublicProjectExperience({
 		return (
 			<div className="flex min-h-screen items-center justify-center bg-paper p-6">
 				<div className="w-full max-w-md rounded-2xl border border-[#e7ebf0] bg-white p-8 text-center shadow-[var(--shadow-soft)]">
-					<h1 className="font-display text-xl font-semibold">链接不可用或项目已删除</h1>
+					<h1 className="font-display text-xl font-semibold">链接不可用或工作已删除</h1>
 					<p className="mt-2 text-xs text-muted">
-						请联系项目管理员确认最新的分享链接或二维码。
+						请联系工作管理员确认最新的分享链接或二维码。
 					</p>
 					<Link
 						to="/login"
@@ -281,7 +281,7 @@ function PasscodeGate({
 				)}
 				<form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-3">
 					<label className="block space-y-1.5">
-						<span className="text-xs font-semibold text-ink-2">请输入项目访问口令</span>
+						<span className="text-xs font-semibold text-ink-2">请输入工作访问口令</span>
 						<input
 							type="password"
 							value={code}
@@ -296,7 +296,7 @@ function PasscodeGate({
 						disabled={submitting}
 						className="h-10 w-full rounded-xl bg-brand text-sm font-semibold text-white transition hover:bg-brand-deep disabled:opacity-50"
 					>
-						{submitting ? "验证中…" : "进入项目任务组"}
+						{submitting ? "验证中…" : "进入工作任务组"}
 					</button>
 				</form>
 				<div className="mt-5 border-t border-[#eef1f5] pt-4 text-center text-xs text-muted">
@@ -372,7 +372,7 @@ function MemberPickerView({
 					<div>
 						<span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-semibold text-brand-deep">
 							<Users className="size-3" />
-							项目任务协作空间
+							工作任务协作空间
 						</span>
 						<h1 className="mt-2 font-display text-2xl font-semibold">{meta.title}</h1>
 						{meta.description && (
@@ -383,7 +383,7 @@ function MemberPickerView({
 					</div>
 					{meta.status === "closed" && (
 						<span className="rounded-lg bg-paper-2 px-2.5 py-1 text-xs font-medium text-muted">
-							项目已归档（只读）
+							工作已归档（只读）
 						</span>
 					)}
 				</div>
@@ -411,7 +411,7 @@ function MemberPickerView({
 					) : filtered.length === 0 ? (
 						<div className="mt-3 rounded-xl border border-dashed border-[#dde2e9] bg-paper px-4 py-8 text-center text-xs text-muted">
 							{assignees.length === 0
-								? "暂未预设项目成员，请点击下方加入任务组。"
+								? "暂未预设工作成员，请点击下方加入任务组。"
 								: "未找到匹配的成员姓名。"}
 						</div>
 					) : (
@@ -620,7 +620,7 @@ function PinVerifyModal({
 			</div>
 			<form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5 p-5 text-xs">
 				<p className="text-muted">
-					该项目开启了防误点校验，请输入您的个人 PIN 码或预留手机号后 4 位。
+					该工作开启了防误点校验，请输入您的个人 PIN 码或预留手机号后 4 位。
 				</p>
 				<input
 					type="password"
@@ -651,7 +651,7 @@ function PinVerifyModal({
 	);
 }
 
-/* ===================== 4. 免登录个人项目看板（默认任务清单 + 甘特图） ===================== */
+/* ===================== 4. 免登录个人工作看板（默认任务清单 + 甘特图） ===================== */
 
 function MemberBoardView({
 	token,
@@ -813,7 +813,7 @@ function MemberBoardView({
 
 			{closed && (
 				<div className="mt-4 rounded-xl border border-[#edd28f] bg-st-part-soft px-4 py-2.5 text-xs text-st-part-fg">
-					该项目已关闭归档，当前仅支持查看任务与历史进度记录。
+					该工作已关闭归档，当前仅支持查看任务与历史进度记录。
 				</div>
 			)}
 

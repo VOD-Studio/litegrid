@@ -119,12 +119,12 @@ const ALERT_BADGE: Record<TaskAlertLevel, string> = {
 const UNDO_MS = 5000;
 
 /**
- * 管理员项目工作台（现代工程风 + 移动端卡片适配）：
- * - 以项目为单元整合 4 个核心视图：甘特图 / 任务清单 / 整改表单 / 项目成员；
- * - 支持左侧项目树直达指定成员视角（甘特图/任务清单联动筛选）与直达单条任务详情抽屉；
+ * 管理员工作台（现代工程风 + 移动端卡片适配）：
+ * - 以工作为单元整合 4 个核心视图：甘特图 / 任务清单 / 整改表单 / 工作成员；
+ * - 支持左侧工作树直达指定成员视角（甘特图/任务清单联动筛选）与直达单条任务详情抽屉；
  * - 任务清单支持单个与批量转派（自动留痕）、批量排期、批量删除与管理员直接填报进度；
- * - 整改表单标签页可直接在本项目内发布验收整改表单（自动带入项目成员）；
- * - 项目成员标签页支持从系统用户库直接多选拉入成员并批量指派多条任务。
+ * - 整改表单标签页可直接在本工作内发布验收整改表单（自动带入工作成员）；
+ * - 工作成员标签页支持从系统用户库直接多选拉入成员并批量指派多条任务。
  */
 function AdminProjectWorkspacePage() {
 	const { projectId } = Route.useParams();
@@ -325,7 +325,7 @@ function AdminProjectWorkspacePage() {
 		}
 		return {
 			id: assigneeFilter,
-			name: assigneeFilter === "unassigned" ? "暂未指派" : (memberObj?.name ?? "项目成员"),
+			name: assigneeFilter === "unassigned" ? "暂未指派" : (memberObj?.name ?? "工作成员"),
 			department: memberObj?.label ?? "",
 			total: memberTasks.length,
 			completed,
@@ -335,7 +335,7 @@ function AdminProjectWorkspacePage() {
 	}, [assigneeFilter, assignees, visiblePool, warnDays, urgentDays]);
 
 	if (isLoading || !project) {
-		return <PageSkeleton variant="workspace" label="正在打开项目工作台" />;
+		return <PageSkeleton variant="workspace" label="正在打开工作台" />;
 	}
 
 	const canDeleteProject = isSuper || project.created_by === me?.id;
@@ -391,7 +391,7 @@ function AdminProjectWorkspacePage() {
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col bg-background">
-			{/* 顶部项目头部条 */}
+			{/* 顶部工作头部条 */}
 			<header className="shrink-0 border-b border-border bg-white px-4 pt-4 pb-3.5 md:px-8 md:pt-5">
 				<div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
 					<div className="min-w-0 space-y-1">
@@ -418,22 +418,22 @@ function AdminProjectWorkspacePage() {
 							{canDeleteProject && (
 								<button
 									type="button"
-									aria-label="删除项目"
-									title="删除项目"
+									aria-label="删除工作"
+									title="删除工作"
 									onClick={async () => {
 										if (
 											!window.confirm(
-												`确定删除项目「${project.title}」及其全部任务和整改表单吗？`,
+												`确定删除工作「${project.title}」及其全部任务和整改表单吗？`,
 											)
 										)
 											return;
 										try {
 											await deleteProject.mutateAsync(project.id);
-											toast.success("项目已删除");
+											toast.success("工作已删除");
 											await navigate({ to: "/admin" });
 										} catch (err) {
 											toast.error(
-												err instanceof Error ? err.message : "删除项目失败",
+												err instanceof Error ? err.message : "删除工作失败",
 											);
 										}
 									}}
@@ -444,7 +444,7 @@ function AdminProjectWorkspacePage() {
 							)}
 						</div>
 						<p className="text-xs leading-relaxed text-muted">
-							{project.description || "项目任务排期推进与验收整改统一工作台"}
+							{project.description || "工作任务排期推进与验收整改统一工作台"}
 							{project.start_date && project.end_date
 								? ` · 计划周期 ${extractISODate(project.start_date)} 至 ${extractISODate(project.end_date)}`
 								: ""}
@@ -512,7 +512,7 @@ function AdminProjectWorkspacePage() {
 								["gantt", "甘特图", GanttChartSquare, null],
 								["list", "任务清单", ListTodo, stats.total],
 								["rectifications", "整改表单", ClipboardCheck, rectForms.length],
-								["members", "项目成员", Users, assignees.length],
+								["members", "工作成员", Users, assignees.length],
 							] as const
 						).map(([k, lbl, Icon, count]) => (
 							<button
@@ -571,9 +571,9 @@ function AdminProjectWorkspacePage() {
 			<ScrollArea
 				className="flex-1"
 				viewportClassName="px-4 py-4 md:px-8 md:py-5 space-y-4"
-				aria-label="项目工作台内容"
+				aria-label="工作台内容"
 			>
-				{/* 左侧项目树选中具体成员时，展示成员工作进度聚焦横幅 */}
+				{/* 左侧工作树选中具体成员时，展示成员工作进度聚焦横幅 */}
 				{focusedMemberSummary && (tab === "gantt" || tab === "list") && (
 					<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-brand-soft/65 px-4 py-3 text-xs">
 						<div className="flex min-w-0 items-center gap-3">
@@ -1128,16 +1128,16 @@ function AdminProjectWorkspacePage() {
 					</>
 				)}
 
-				{/* 视图 3：项目验收整改表单（以项目为单元组织验收整改） */}
+				{/* 视图 3：工作验收整改表单（以工作为单元组织验收整改） */}
 				{tab === "rectifications" && (
 					<div className="space-y-3.5">
 						<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-white p-4">
 							<div className="min-w-0">
 								<h2 className="text-sm font-bold text-foreground">
-									本项目验收整改表单（{rectForms.length}）
+									本工作验收整改表单（{rectForms.length}）
 								</h2>
 								<p className="mt-0.5 text-xs text-muted">
-									发布验收整改表单时自动带入当前项目成员名单，成员可在个人工作台或扫码链接中提交整改照片。
+									发布验收整改表单时自动带入当前工作成员名单，成员可在个人工作台或扫码链接中提交整改照片。
 								</p>
 							</div>
 							<Link
@@ -1152,7 +1152,7 @@ function AdminProjectWorkspacePage() {
 
 						{rectForms.length === 0 ? (
 							<div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-xs text-muted">
-								该项目尚未发布验收整改表单，点击右上角「新建验收整改表单」即可快速发起。
+								该工作尚未发布验收整改表单，点击右上角「新建验收整改表单」即可快速发起。
 							</div>
 						) : (
 							<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -1266,7 +1266,7 @@ function AdminProjectWorkspacePage() {
 					</div>
 				)}
 
-				{/* 视图 4：项目成员（系统用户库多选拉入 + 快捷新增 + 批量导入 + 批量指派） */}
+				{/* 视图 4：工作成员（系统用户库多选拉入 + 快捷新增 + 批量导入 + 批量指派） */}
 				{tab === "members" && (
 					<div className="space-y-3.5">
 						<div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-white p-3.5">
@@ -1300,7 +1300,7 @@ function AdminProjectWorkspacePage() {
 										await batchPasteAssignees.mutateAsync(line);
 										setQuickMemberName("");
 										setQuickMemberDept("");
-										toast.success("已添加项目成员");
+										toast.success("已添加工作成员");
 									} catch (err) {
 										toast.error(
 											err instanceof Error ? err.message : "添加失败",
@@ -1431,7 +1431,7 @@ function AdminProjectWorkspacePage() {
 												colSpan={6}
 												className="py-10 text-center text-muted"
 											>
-												暂无项目成员，可点击左上角「从系统用户添加」
+												暂无工作成员，可点击左上角「从系统用户添加」
 											</td>
 										</tr>
 									)}
@@ -1585,13 +1585,14 @@ function AdminProjectWorkspacePage() {
 				}}
 			/>
 
-			{/* 多任务指派抽屉（支持单人批量指派、逐行指定与原地新增用户） */}
+			{/* 多任务指派抽屉（支持搜索全量用户、单人批量指派、逐行指定与原地新增用户） */}
 			<MultiTaskComposerSheet
 				open={multiAssign.open}
 				onClose={() => setMultiAssign({ open: false })}
 				mode="admin"
 				uploadUrl={uploadUrl}
 				assignees={assignees}
+				systemUsers={systemUsers}
 				defaultAssigneeId={multiAssign.defaultAssigneeId}
 				projectWarnDays={warnDays}
 				projectUrgentDays={urgentDays}
@@ -1600,8 +1601,8 @@ function AdminProjectWorkspacePage() {
 					const res = await quickAddProjectUser.mutateAsync(payload);
 					toast.success(
 						res.reused
-							? `已将已有用户「${res.assignee.name}」加入本项目并选中`
-							: `已新增用户「${res.assignee.name}」并加入本项目`,
+							? `已将已有用户「${res.assignee.name}」加入本工作并选中`
+							: `已新增用户「${res.assignee.name}」并加入本工作`,
 					);
 					return res.assignee;
 				}}
@@ -1611,8 +1612,10 @@ function AdminProjectWorkspacePage() {
 							title: it.title,
 							description: it.description,
 							photo_ids: it.photo_ids,
-							target_scope: it.assignee_id ? "selected" : "unassigned",
+							target_scope:
+								it.assignee_id || it.assignee_user_id ? "selected" : "unassigned",
 							assignee_ids: it.assignee_id ? [it.assignee_id] : [],
+							user_ids: it.assignee_user_id ? [it.assignee_user_id] : [],
 							start_at: it.start_at,
 							due_at: it.due_at,
 							warn_days_before: it.warn_days_before,
@@ -1648,7 +1651,7 @@ function AdminProjectWorkspacePage() {
 				}}
 			/>
 
-			{/* 从系统用户库拉人入项目弹窗 */}
+			{/* 从系统用户库拉人入工作弹窗 */}
 			<AddProjectUsersModal
 				open={addUsersOpen}
 				onClose={() => setAddUsersOpen(false)}
@@ -1658,7 +1661,7 @@ function AdminProjectWorkspacePage() {
 				onConfirm={async (userIds) => {
 					const res = await addUsersToProject.mutateAsync(userIds);
 					toast.success(
-						`已添加 ${res.created.length} 位用户到本项目${res.skipped ? `（跳过已在项目 ${res.skipped} 位）` : ""}`,
+						`已添加 ${res.created.length} 位用户到本工作${res.skipped ? `（跳过已在工作 ${res.skipped} 位）` : ""}`,
 					);
 					setAddUsersOpen(false);
 				}}
@@ -1696,7 +1699,7 @@ function AdminProjectWorkspacePage() {
 				}}
 			/>
 
-			{/* 项目设置弹窗 */}
+			{/* 工作设置弹窗 */}
 			<ProjectFormModal
 				open={settingsOpen}
 				onClose={() => setSettingsOpen(false)}
@@ -1704,12 +1707,12 @@ function AdminProjectWorkspacePage() {
 				submitting={updateProject.isPending}
 				onSubmit={async (payload) => {
 					await updateProject.mutateAsync(payload);
-					toast.success("项目设置与提醒规则已保存");
+					toast.success("工作设置与提醒规则已保存");
 					setSettingsOpen(false);
 				}}
 			/>
 
-			{/* 复制项目弹窗 */}
+			{/* 复制工作弹窗 */}
 			<DuplicateProjectModal
 				open={duplicateOpen}
 				onClose={() => setDuplicateOpen(false)}
@@ -1721,7 +1724,7 @@ function AdminProjectWorkspacePage() {
 						title,
 						shift_start_date: shiftStart,
 					});
-					toast.success(`已复制项目「${created.title}」`);
+					toast.success(`已复制工作「${created.title}」`);
 					setDuplicateOpen(false);
 					await navigate({
 						to: "/admin/projects/$projectId",
@@ -1797,11 +1800,11 @@ function AdminProjectWorkspacePage() {
 				}}
 			/>
 
-			{/* 批量导入项目成员弹窗 */}
+			{/* 批量导入工作成员弹窗 */}
 			<BatchImportMembersModal
 				open={importMembersOpen}
 				onClose={() => setImportMembersOpen(false)}
-				title="批量导入项目成员"
+				title="批量导入工作成员"
 				existingKeys={existingAssigneeKeys}
 				submitting={batchPasteAssignees.isPending || importMembersXlsx.isPending}
 				onImportText={async (raw) => {
@@ -1828,7 +1831,7 @@ function AdminProjectWorkspacePage() {
 				assignees={assignees}
 				onRotateLink={async () => {
 					await rotateShareLink.mutateAsync();
-					toast.success("已重置项目分享链接与二维码");
+					toast.success("已重置工作分享链接与二维码");
 				}}
 				onSavePasscode={async (passcode) => {
 					await updateProject.mutateAsync({ passcode });

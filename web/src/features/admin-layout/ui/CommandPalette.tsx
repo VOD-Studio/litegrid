@@ -36,7 +36,7 @@ const STATUS_LABEL = { open: "收集中", draft: "草稿", closed: "已关闭" }
 
 interface PaletteItem {
 	key: string;
-	group: "操作" | "项目" | "表单";
+	group: "操作" | "工作" | "表单";
 	label: string;
 	hint?: string;
 	icon: ReactNode;
@@ -90,7 +90,7 @@ export function CommandPaletteProvider({
 			{
 				key: "hub",
 				group: "操作",
-				label: "全部项目（项目总览）",
+				label: "全部工作（工作总览）",
 				icon: <FolderKanban className="size-4" />,
 				run: go(() => void navigate({ to: "/admin" })),
 			},
@@ -111,7 +111,7 @@ export function CommandPaletteProvider({
 			{
 				key: "users",
 				group: "操作",
-				label: "用户管理（项目成员与账号）",
+				label: "用户管理（工作成员与账号）",
 				icon: <Users className="size-4" />,
 				run: go(() => void navigate({ to: "/admin/users" })),
 			},
@@ -143,7 +143,7 @@ export function CommandPaletteProvider({
 			.filter((f) => f.kind === "project")
 			.map((f) => ({
 				key: f.id,
-				group: "项目",
+				group: "工作",
 				label: f.title,
 				hint: `${STATUS_LABEL[f.status]} · ${f.average_progress ?? 0}%`,
 				icon: <FolderKanban className="size-4 text-brand" />,

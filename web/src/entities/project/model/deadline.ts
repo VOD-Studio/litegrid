@@ -104,7 +104,7 @@ export function getTaskCompletionState(
 	return "pending";
 }
 
-/** 根据项目默认与任务独立红/黄预警天数计算实时截止提醒状态 */
+/** 根据工作默认与任务独立红/黄预警天数计算实时截止提醒状态 */
 export function computeTaskAlert(
 	task: Pick<
 		IssueDTO,

@@ -19,8 +19,8 @@ export const Route = createFileRoute("/admin/projects/risk")({
 
 /**
  * 统一待办与风险中心（合并原「风险与待复核」与「整改待复核」，消除重复侧栏入口）：
- * - 标签 1「项目任务预警与待复核」：聚合管理范围内开放项目的超期、红/黄预警与待复核任务；
- * - 标签 2「验收整改待复核」：直接复用复核收件箱处理各项目整改表单提交。
+ * - 标签 1「工作任务预警与待复核」：聚合管理范围内开放工作的超期、红/黄预警与待复核任务；
+ * - 标签 2「验收整改待复核」：直接复用复核收件箱处理各工作整改表单提交。
  */
 function AdminProjectRiskPage() {
 	const [tab, setTab] = useState<"tasks" | "rectifications">("tasks");
@@ -48,7 +48,7 @@ function AdminProjectRiskPage() {
 							待办与风险中心
 						</h1>
 						<p className="mt-1 text-xs text-muted">
-							集中处理您管理范围内的任务超期预警、进度待复核与项目验收整改复核。
+							集中处理您管理范围内的任务超期预警、进度待复核与工作验收整改复核。
 						</p>
 					</div>
 
@@ -134,12 +134,12 @@ function AdminProjectRiskPage() {
 					<div className="space-y-2.5 md:hidden">
 						{isLoading && (
 							<div className="rounded-xl border border-border bg-white py-10 text-center text-xs text-muted">
-								正在扫描项目风险…
+								正在扫描工作风险…
 							</div>
 						)}
 						{!isLoading && issues.length === 0 && (
 							<div className="rounded-xl border border-border bg-white py-12 text-center text-xs text-muted">
-								管理范围内各项目运行平稳，当前无超期预警或待复核任务
+								管理范围内各工作运行平稳，当前无超期预警或待复核任务
 							</div>
 						)}
 						{issues.map((iss) => {
@@ -153,7 +153,7 @@ function AdminProjectRiskPage() {
 									<div className="flex items-start justify-between gap-2">
 										<div className="min-w-0 flex-1">
 											<div className="text-[11px] font-medium text-muted">
-												{iss.form_title || "项目"}
+												{iss.form_title || "工作"}
 											</div>
 											<div className="mt-0.5 font-semibold text-foreground">
 												{getIssueDisplayTitle(iss)}
@@ -201,7 +201,7 @@ function AdminProjectRiskPage() {
 							<table className="w-full border-collapse text-left text-xs">
 								<thead>
 									<tr className="border-b border-border bg-paper text-muted">
-										<th className="px-4 py-2.5 font-semibold">所属项目</th>
+										<th className="px-4 py-2.5 font-semibold">所属工作</th>
 										<th className="px-3 py-2.5 font-semibold">任务名称</th>
 										<th className="px-3 py-2.5 font-semibold">负责人</th>
 										<th className="px-3 py-2.5 font-semibold">截止日期</th>
@@ -219,7 +219,7 @@ function AdminProjectRiskPage() {
 												colSpan={7}
 												className="py-10 text-center text-muted"
 											>
-												正在扫描项目风险…
+												正在扫描工作风险…
 											</td>
 										</tr>
 									)}
@@ -229,7 +229,7 @@ function AdminProjectRiskPage() {
 												colSpan={7}
 												className="py-14 text-center text-muted"
 											>
-												管理范围内各项目运行平稳，当前无超期预警或待复核任务
+												管理范围内各工作运行平稳，当前无超期预警或待复核任务
 											</td>
 										</tr>
 									)}
@@ -239,7 +239,7 @@ function AdminProjectRiskPage() {
 										return (
 											<tr key={iss.id} className="hover:bg-paper">
 												<td className="px-4 py-2.5 font-medium text-ink-2">
-													{iss.form_title || "项目"}
+													{iss.form_title || "工作"}
 												</td>
 												<td className="px-3 py-2.5 font-semibold text-foreground">
 													{getIssueDisplayTitle(iss)}

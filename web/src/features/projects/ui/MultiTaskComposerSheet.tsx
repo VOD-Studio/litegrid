@@ -1,3 +1,4 @@
+import type { AdminDTO } from "@entities/admin/model/types";
 import type { AssigneeDTO } from "@entities/form/model/types";
 import {
 	calcDueDateByDuration,
@@ -9,8 +10,19 @@ import { cn } from "@shared/lib/cn";
 import { MobilePhotoUploader, type UploadedPhotoItem } from "@shared/ui/MobilePhotoUploader";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Sheet } from "@shared/ui/Sheet";
-import { CheckCircle2, Plus, Trash2, UserCheck, UserPlus, Users, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import {
+	Check,
+	CheckCircle2,
+	ChevronDown,
+	Plus,
+	Search,
+	Trash2,
+	UserCheck,
+	UserPlus,
+	Users,
+	X,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 export interface MultiTaskOutputItem {
@@ -18,6 +30,8 @@ export interface MultiTaskOutputItem {
 	description: string;
 	photo_ids: string[];
 	assignee_id?: string | null;
+	/** 选中「用户管理」中尚未加入当前工作的系统用户时传 user_id，后端自动加入并绑定 */
+	assignee_user_id?: string | null;
 	start_at: string | null;
 	due_at: string | null;
 	warn_days_before?: number | null;
@@ -29,6 +43,17 @@ export interface QuickAddUserPayload {
 	phone: string;
 	department: string;
 	password: string;
+}
+
+interface TargetUserOption {
+	value: string;
+	kind: "assignee" | "user";
+	id: string;
+	name: string;
+	department: string;
+	phone: string;
+	displayName: string;
+	inWork: boolean;
 }
 
 interface DraftRow {
@@ -50,6 +75,8 @@ export interface MultiTaskComposerSheetProps {
 	mode: "admin" | "member";
 	uploadUrl: string;
 	assignees?: AssigneeDTO[];
+	/** 当前管理员账号下「用户管理」中的全部普通用户（支持直接搜索并指派，后端自动加入本工作） */
+	systemUsers?: AdminDTO[];
 	defaultAssigneeId?: string;
 	memberDisplayName?: string;
 	projectWarnDays?: number;
@@ -59,15 +86,15 @@ export interface MultiTaskComposerSheetProps {
 	onSubmit: (items: MultiTaskOutputItem[]) => Promise<void>;
 }
 
-const CREATE_NEW_USER_VALUE = "__create_new_user__";
+const USER_PREFIX = "user:";
 
 let rowSeq = 1;
 const nextKey = () => `mt-${Date.now()}-${rowSeq++}`;
 
 /**
  * 多任务快速添加抽屉（管理员指派新任务 & 普通用户给自己添加任务共用）：
- * - 管理员模式支持「批量指派给指定用户」（锁定单人，切换即同步全部待建任务）与「逐行指定负责人」两种模式；
- * - 支持在目标用户下拉框中直接选择「＋ 新增用户…」，原地创建用户并加入项目、自动回选，不丢失已写任务草稿；
+ * - 管理员模式目标用户支持下拉选择、实时搜索（覆盖本工作成员及「用户管理」全部用户）与内嵌新增用户；
+ * - 支持「批量指派给指定用户」与「逐行指定负责人」两种模式；
  * - 支持回车连加、多行文本粘贴自动拆条、一键将默认排期应用到全部行；
  * - 移动端自适应单列/全宽触控排版。
  */
@@ -77,6 +104,7 @@ export function MultiTaskComposerSheet({
 	mode,
 	uploadUrl,
 	assignees = [],
+	systemUsers = [],
 	defaultAssigneeId,
 	memberDisplayName = "本人",
 	projectWarnDays = 5,
@@ -116,6 +144,60 @@ export function MultiTaskComposerSheet({
 		return Array.from(map.values());
 	}, [assignees, localAssignees]);
 
+	// 合并当前工作成员 + 「用户管理」中全部未禁用普通用户（按 user_id / 姓名自动去重）
+	const targetOptions = useMemo<TargetUserOption[]>(() => {
+		const userById = new Map<string, AdminDTO>();
+		const userByName = new Map<string, AdminDTO>();
+		for (const u of systemUsers) {
+			userById.set(u.id, u);
+			const key = u.display_name.trim();
+			if (key && !userByName.has(key)) userByName.set(key, u);
+		}
+
+		const coveredUserIds = new Set<string>();
+		const coveredNames = new Set<string>();
+		const list: TargetUserOption[] = [];
+
+		for (const a of effectiveAssignees) {
+			const matchedUser =
+				(a.user_id ? userById.get(a.user_id) : undefined) ?? userByName.get(a.name.trim());
+			if (a.user_id) coveredUserIds.add(a.user_id);
+			if (matchedUser) coveredUserIds.add(matchedUser.id);
+			coveredNames.add(a.name.trim());
+			list.push({
+				value: a.id,
+				kind: "assignee",
+				id: a.id,
+				name: a.name,
+				department: a.label || matchedUser?.department || "",
+				phone: a.phone || matchedUser?.phone || "",
+				displayName: a.display_name,
+				inWork: true,
+			});
+		}
+
+		for (const u of systemUsers) {
+			if (u.disabled) continue;
+			const trimmedName = u.display_name.trim();
+			if (coveredUserIds.has(u.id) || (trimmedName && coveredNames.has(trimmedName))) {
+				continue;
+			}
+			const dept = (u.department ?? "").trim();
+			list.push({
+				value: `${USER_PREFIX}${u.id}`,
+				kind: "user",
+				id: u.id,
+				name: u.display_name,
+				department: dept,
+				phone: (u.phone ?? "").trim(),
+				displayName: dept ? `${u.display_name}（${dept}）` : u.display_name,
+				inWork: false,
+			});
+		}
+
+		return list;
+	}, [effectiveAssignees, systemUsers]);
+
 	const makeRow = (
 		title = "",
 		assignee = defAssignee,
@@ -154,8 +236,11 @@ export function MultiTaskComposerSheet({
 		setQuickUserPwd("");
 	}, [open, defaultAssigneeId]);
 
-	const openQuickAddUser = (targetRowKey: string | null) => {
+	const openQuickAddUser = (targetRowKey: string | null, presetName = "") => {
 		setQuickUserRowKey(targetRowKey);
+		if (presetName.trim()) {
+			setQuickUserName(presetName.trim());
+		}
 		setQuickUserOpen(true);
 	};
 
@@ -237,7 +322,7 @@ export function MultiTaskComposerSheet({
 
 	const readyRows = rows.filter((r) => r.title.trim().length > 0);
 	const uploading = rows.some((r) => r.photos.some((p) => p.status === "uploading"));
-	const selectedAssigneeObj = effectiveAssignees.find((a) => a.id === defAssignee);
+	const selectedTargetObj = targetOptions.find((o) => o.value === defAssignee);
 
 	const handleSubmit = async () => {
 		if (readyRows.length === 0) {
@@ -253,11 +338,6 @@ export function MultiTaskComposerSheet({
 				toast.error(`任务「${r.title}」的截止日期不能早于起始日期`);
 				return;
 			}
-			const effectiveAssignee = assignMode === "single_user" ? defAssignee : r.assigneeId;
-			if (mode === "admin" && !effectiveAssignee && effectiveAssignees.length > 0) {
-				toast.error(`请为任务「${r.title}」选择负责人`);
-				return;
-			}
 			const w = r.warnOverride.trim() !== "" ? Number.parseInt(r.warnOverride, 10) : null;
 			const u = r.urgentOverride.trim() !== "" ? Number.parseInt(r.urgentOverride, 10) : null;
 			if (w !== null && u !== null && u > w) {
@@ -267,14 +347,20 @@ export function MultiTaskComposerSheet({
 		}
 
 		const payload: MultiTaskOutputItem[] = readyRows.map((r) => {
-			const effectiveAssignee = assignMode === "single_user" ? defAssignee : r.assigneeId;
+			const effectiveTarget = assignMode === "single_user" ? defAssignee : r.assigneeId;
+			const isSystemUser = effectiveTarget.startsWith(USER_PREFIX);
 			return {
 				title: r.title.trim(),
 				description: r.description.trim(),
 				photo_ids: r.photos
 					.filter((p) => p.status === "done" && p.mediaId)
 					.map((p) => p.mediaId as string),
-				assignee_id: mode === "admin" ? effectiveAssignee || null : undefined,
+				assignee_id:
+					mode === "admin" ? (isSystemUser ? null : effectiveTarget || null) : undefined,
+				assignee_user_id:
+					mode === "admin" && isSystemUser
+						? effectiveTarget.slice(USER_PREFIX.length)
+						: null,
 				start_at: dateInputToISO(r.startDate),
 				due_at: dateInputToISO(r.dueDate),
 				warn_days_before:
@@ -306,7 +392,7 @@ export function MultiTaskComposerSheet({
 						{mode === "admin" ? "指派新任务" : "给自己添加任务"}
 					</h2>
 					<p className="mt-1 text-xs leading-relaxed text-muted">
-						支持给指定用户一次批量指派多条任务；输入任务名按回车连加，或直接粘贴多行文本自动拆条。
+						支持搜索或下拉选择用户管理中的全部用户批量指派，也可随时原地新增用户；回车连加或粘贴多行自动拆条。
 					</p>
 				</div>
 				<button
@@ -359,65 +445,44 @@ export function MultiTaskComposerSheet({
 							</div>
 
 							<div className="flex min-w-0 flex-wrap items-center gap-1.5">
-								<label className="flex min-w-0 items-center gap-1.5">
-									<span className="shrink-0 font-semibold text-ink-2">
-										{assignMode === "single_user" ? "目标用户" : "默认负责人"}
-									</span>
-									<select
-										aria-label="目标负责人"
-										value={defAssignee}
-										onChange={(e) => {
-											const v = e.target.value;
-											if (v === CREATE_NEW_USER_VALUE) {
-												openQuickAddUser(null);
-												return;
-											}
-											setDefAssignee(v);
-											if (assignMode === "single_user") {
-												setRows((prev) =>
-													prev.map((r) => ({ ...r, assigneeId: v })),
-												);
-											} else {
-												setRows((prev) =>
-													prev.map((r) =>
-														!r.title.trim()
-															? { ...r, assigneeId: v }
-															: r,
-													),
-												);
-											}
-										}}
-										className="h-8 max-w-[210px] rounded-lg border border-slate-300 bg-white px-2.5 font-semibold text-foreground outline-none focus:border-brand"
+								<span className="shrink-0 font-semibold text-ink-2">
+									{assignMode === "single_user" ? "目标用户" : "默认负责人"}
+								</span>
+								<TargetUserCombobox
+									ariaLabel="目标负责人"
+									value={defAssignee}
+									options={targetOptions}
+									onChange={(v) => {
+										setDefAssignee(v);
+										if (assignMode === "single_user") {
+											setRows((prev) =>
+												prev.map((r) => ({ ...r, assigneeId: v })),
+											);
+										} else {
+											setRows((prev) =>
+												prev.map((r) =>
+													!r.title.trim() ? { ...r, assigneeId: v } : r,
+												),
+											);
+										}
+									}}
+									onCreateNew={
+										onQuickAddUser
+											? (preset) => openQuickAddUser(null, preset)
+											: undefined
+									}
+								/>
+								{onQuickAddUser && !quickUserOpen && (
+									<button
+										type="button"
+										onClick={() => openQuickAddUser(null)}
+										title="新增用户并加入当前工作"
+										className="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-brand-soft px-2.5 font-semibold whitespace-nowrap text-brand-deep hover:bg-indigo-100"
 									>
-										<option value="">
-											{effectiveAssignees.length === 0
-												? "暂无项目成员（请选择新增）"
-												: "暂不指派"}
-										</option>
-										{effectiveAssignees.map((a) => (
-											<option key={a.id} value={a.id}>
-												{a.display_name}
-											</option>
-										))}
-										{onQuickAddUser && (
-											<option value={CREATE_NEW_USER_VALUE}>
-												＋ 新增用户…
-											</option>
-										)}
-									</select>
-								</label>
-								{onQuickAddUser &&
-									effectiveAssignees.length === 0 &&
-									!quickUserOpen && (
-										<button
-											type="button"
-											onClick={() => openQuickAddUser(null)}
-											className="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-brand-soft px-2.5 font-semibold whitespace-nowrap text-brand-deep hover:bg-indigo-100"
-										>
-											<UserPlus className="size-3.5" />
-											新增用户
-										</button>
-									)}
+										<UserPlus className="size-3.5" />
+										新增用户
+									</button>
+								)}
 							</div>
 						</div>
 
@@ -427,7 +492,7 @@ export function MultiTaskComposerSheet({
 								<div className="flex items-center justify-between gap-2">
 									<div className="flex items-center gap-1.5 font-semibold text-brand-deep">
 										<UserPlus className="size-3.5" />
-										<span>新增用户并加入当前项目</span>
+										<span>新增用户并加入当前工作</span>
 									</div>
 									<button
 										type="button"
@@ -476,7 +541,7 @@ export function MultiTaskComposerSheet({
 								</div>
 								<div className="flex flex-wrap items-center justify-between gap-2">
 									<span className="text-[11px] text-muted">
-										若系统中已有同名普通用户，将自动复用并加入本项目。
+										若系统中已有同名普通用户，将自动复用并加入本工作。
 									</span>
 									<div className="flex items-center gap-1.5">
 										<button
@@ -616,29 +681,18 @@ export function MultiTaskComposerSheet({
 									className="h-8 min-w-[150px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 font-semibold text-foreground outline-none focus:border-brand"
 								/>
 								{mode === "admin" && assignMode === "per_task" && (
-									<select
+									<TargetUserCombobox
+										ariaLabel={`第 ${idx + 1} 条任务负责人`}
 										value={row.assigneeId}
-										onChange={(e) => {
-											if (e.target.value === CREATE_NEW_USER_VALUE) {
-												openQuickAddUser(row.key);
-												return;
-											}
-											updateRow(row.key, { assigneeId: e.target.value });
-										}}
-										className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-foreground outline-none focus:border-brand"
-									>
-										<option value="">暂不指派</option>
-										{effectiveAssignees.map((a) => (
-											<option key={a.id} value={a.id}>
-												{a.name}
-											</option>
-										))}
-										{onQuickAddUser && (
-											<option value={CREATE_NEW_USER_VALUE}>
-												＋ 新增用户…
-											</option>
-										)}
-									</select>
+										options={targetOptions}
+										compact
+										onChange={(v) => updateRow(row.key, { assigneeId: v })}
+										onCreateNew={
+											onQuickAddUser
+												? (preset) => openQuickAddUser(row.key, preset)
+												: undefined
+										}
+									/>
 								)}
 								<div className="flex items-center gap-1.5">
 									<button
@@ -805,7 +859,10 @@ export function MultiTaskComposerSheet({
 					条有效任务
 					{mode === "admin" && assignMode === "single_user" && (
 						<span className="ml-1.5 text-brand-deep">
-							· 全部指派给「{selectedAssigneeObj?.name || "未指派"}」
+							· 全部指派给「{selectedTargetObj?.name || "暂不指派"}」
+							{selectedTargetObj && !selectedTargetObj.inWork
+								? "（自动加入本工作）"
+								: ""}
 						</span>
 					)}
 				</div>
@@ -828,5 +885,234 @@ export function MultiTaskComposerSheet({
 				</div>
 			</div>
 		</Sheet>
+	);
+}
+
+/**
+ * 可搜索的目标用户下拉组合选择器：
+ * - 支持下拉选择全部用户（本工作成员 + 用户管理中的全部普通用户）；
+ * - 支持按姓名、部门、手机号实时搜索；
+ * - 底部常驻「＋ 新增用户」入口（输入搜索词未命中时自动带入姓名预填）。
+ */
+function TargetUserCombobox({
+	ariaLabel,
+	value,
+	options,
+	compact = false,
+	onChange,
+	onCreateNew,
+}: {
+	ariaLabel: string;
+	value: string;
+	options: TargetUserOption[];
+	compact?: boolean;
+	onChange: (value: string) => void;
+	onCreateNew?: (presetName: string) => void;
+}) {
+	const [open, setOpen] = useState(false);
+	const [query, setQuery] = useState("");
+	const rootRef = useRef<HTMLDivElement>(null);
+	const searchRef = useRef<HTMLInputElement>(null);
+
+	const selected = useMemo(
+		() => options.find((o) => o.value === value) ?? null,
+		[options, value],
+	);
+
+	const filtered = useMemo(() => {
+		const kw = query.trim().toLowerCase();
+		if (!kw) return options;
+		return options.filter((o) =>
+			[o.name, o.department, o.phone, o.displayName].some((s) =>
+				s.toLowerCase().includes(kw),
+			),
+		);
+	}, [options, query]);
+
+	useEffect(() => {
+		if (!open) {
+			setQuery("");
+			return;
+		}
+		const t = setTimeout(() => searchRef.current?.focus(), 0);
+		const onMouseDown = (e: MouseEvent) => {
+			if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+				setOpen(false);
+			}
+		};
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape") setOpen(false);
+		};
+		document.addEventListener("mousedown", onMouseDown);
+		document.addEventListener("keydown", onKeyDown);
+		return () => {
+			clearTimeout(t);
+			document.removeEventListener("mousedown", onMouseDown);
+			document.removeEventListener("keydown", onKeyDown);
+		};
+	}, [open]);
+
+	const showUnassigned = !query.trim() || "暂不指派".includes(query.trim());
+
+	return (
+		<div ref={rootRef} className="relative">
+			<button
+				type="button"
+				aria-label={ariaLabel}
+				aria-expanded={open}
+				aria-haspopup="listbox"
+				onClick={() => setOpen((v) => !v)}
+				className={cn(
+					"inline-flex h-8 items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-2.5 text-left text-xs font-semibold text-foreground transition hover:border-slate-400 focus:border-brand focus:outline-none",
+					compact ? "w-36" : "min-w-[168px] max-w-[220px]",
+				)}
+			>
+				<span className="truncate">
+					{selected
+						? compact
+							? selected.name
+							: selected.displayName
+						: options.length === 0
+							? "暂无用户（可新增）"
+							: "暂不指派"}
+				</span>
+				<ChevronDown
+					className={cn(
+						"size-3.5 shrink-0 text-muted transition-transform",
+						open && "rotate-180",
+					)}
+				/>
+			</button>
+
+			{open && (
+				<div
+					role="listbox"
+					aria-label={`${ariaLabel}选项`}
+					className="absolute right-0 z-50 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
+				>
+					<div className="border-b border-border p-2">
+						<label className="relative block">
+							<Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted" />
+							<input
+								ref={searchRef}
+								type="text"
+								value={query}
+								onChange={(e) => setQuery(e.target.value)}
+								placeholder="搜索姓名、部门或手机号…"
+								aria-label="搜索目标用户"
+								className="h-8 w-full rounded-lg border border-slate-300 bg-paper pr-7 pl-8 text-xs text-foreground outline-none focus:border-brand focus:bg-white"
+							/>
+							{query && (
+								<button
+									type="button"
+									aria-label="清空搜索"
+									onClick={() => setQuery("")}
+									className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted hover:bg-slate-200 hover:text-foreground"
+								>
+									<X className="size-3" />
+								</button>
+							)}
+						</label>
+					</div>
+
+					<div className="max-h-56 overflow-y-auto p-1">
+						{showUnassigned && (
+							<button
+								type="button"
+								role="option"
+								aria-selected={value === ""}
+								onClick={() => {
+									onChange("");
+									setOpen(false);
+								}}
+								className={cn(
+									"flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
+									value === ""
+										? "bg-brand-soft font-semibold text-brand-deep"
+										: "text-muted hover:bg-paper hover:text-foreground",
+								)}
+							>
+								<span>暂不指派</span>
+								{value === "" && <Check className="size-3.5 shrink-0 text-brand" />}
+							</button>
+						)}
+
+						{filtered.map((opt) => {
+							const active = opt.value === value;
+							return (
+								<button
+									key={opt.value}
+									type="button"
+									role="option"
+									aria-selected={active}
+									onClick={() => {
+										onChange(opt.value);
+										setOpen(false);
+									}}
+									className={cn(
+										"flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
+										active
+											? "bg-brand-soft text-brand-deep"
+											: "text-foreground hover:bg-paper",
+									)}
+								>
+									<span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-[11px] font-bold text-slate-700">
+										{opt.name.slice(0, 1)}
+									</span>
+									<div className="min-w-0 flex-1 leading-tight">
+										<div className="truncate font-semibold">{opt.name}</div>
+										{(opt.department || opt.phone) && (
+											<div className="truncate text-[10.5px] text-muted">
+												{opt.department}
+												{opt.department && opt.phone ? " · " : ""}
+												{opt.phone}
+											</div>
+										)}
+									</div>
+									<span
+										className={cn(
+											"shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium",
+											opt.inWork
+												? "bg-emerald-50 text-emerald-700"
+												: "bg-indigo-50 text-indigo-700",
+										)}
+									>
+										{opt.inWork ? "本工作" : "用户库"}
+									</span>
+									{active && <Check className="size-3.5 shrink-0 text-brand" />}
+								</button>
+							);
+						})}
+
+						{filtered.length === 0 && (
+							<div className="px-3 py-4 text-center text-[11px] text-muted">
+								{query.trim()
+									? `未找到匹配「${query.trim()}」的用户`
+									: "暂无可选用户"}
+							</div>
+						)}
+					</div>
+
+					{onCreateNew && (
+						<div className="border-t border-border bg-paper p-1.5">
+							<button
+								type="button"
+								onClick={() => {
+									const preset = query.trim();
+									setOpen(false);
+									onCreateNew(preset);
+								}}
+								className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-brand-soft px-2.5 text-xs font-semibold text-brand-deep transition hover:bg-indigo-100"
+							>
+								<UserPlus className="size-3.5" />
+								<span>
+									{query.trim() ? `新增用户「${query.trim()}」` : "＋ 新增用户…"}
+								</span>
+							</button>
+						</div>
+					)}
+				</div>
+			)}
+		</div>
 	);
 }

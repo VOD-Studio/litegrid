@@ -12,7 +12,7 @@ export const Route = createFileRoute("/p/$token")({
 	component: PublicProjectPage,
 });
 
-/** 免登录二维码 / 分享链接项目工作台入口（支持 ?a=<assigneeId> 成员直达） */
+/** 免登录二维码 / 分享链接工作台入口（支持 ?a=<assigneeId> 成员直达） */
 function PublicProjectPage() {
 	const { token } = Route.useParams();
 	const { a } = Route.useSearch();
