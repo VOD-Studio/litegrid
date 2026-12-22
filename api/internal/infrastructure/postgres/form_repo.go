@@ -405,6 +405,11 @@ func (r *FormRepository) DuplicateForm(ctx context.Context, sourceFormID uuid.UU
 }
 
 func (r *FormRepository) CreateAssignee(ctx context.Context, a *form.Assignee) error {
+	if a.UserID == nil {
+		if uid, err := r.FindMemberUserIDByNameOrPhone(ctx, a.Name, a.Phone); err == nil && uid != nil {
+			a.UserID = uid
+		}
+	}
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO assignees (id, form_id, user_id, name, label, phone, pin_code, sort_order, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -419,6 +424,15 @@ func (r *FormRepository) CreateAssignee(ctx context.Context, a *form.Assignee) e
 }
 
 func (r *FormRepository) CreateAssigneesBatch(ctx context.Context, formID uuid.UUID, items []form.Assignee) ([]*form.Assignee, int, error) {
+	// 预先为尚未绑定 user_id 的成员按姓名/手机号匹配系统普通用户，使扫码与登录看板自动关联
+	for idx := range items {
+		if items[idx].UserID == nil {
+			if uid, err := r.FindMemberUserIDByNameOrPhone(ctx, items[idx].Name, items[idx].Phone); err == nil && uid != nil {
+				items[idx].UserID = uid
+			}
+		}
+	}
+
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, 0, shared.Internal("开启批量写入事务失败", err)

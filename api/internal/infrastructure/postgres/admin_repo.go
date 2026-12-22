@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,6 +30,9 @@ func (r *AdminRepository) Create(ctx context.Context, a *admin.Admin) error {
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	`, a.ID, a.Username, a.DisplayName, a.Department, a.Phone, a.PinCode, a.PasswordHash, string(a.Role), a.Disabled, a.CreatedAt, a.UpdatedAt)
 	if err != nil {
+		if isUniqueConstraintViolation(err, "idx_admins_phone_unique") {
+			return shared.Conflict("该手机号已绑定其他账号")
+		}
 		if isUniqueViolation(err) {
 			return shared.Conflict("用户名已存在")
 		}
@@ -69,6 +73,111 @@ func (r *AdminRepository) GetByUsername(ctx context.Context, username string) (*
 	}
 	a.Role = admin.Role(role)
 	return &a, nil
+}
+
+func (r *AdminRepository) GetByUsernameOrPhone(ctx context.Context, identifier string) (*admin.Admin, error) {
+	idStr := strings.TrimSpace(identifier)
+	var a admin.Admin
+	var role string
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, created_at, updated_at
+		FROM admins
+		WHERE username = $1 OR (phone <> '' AND phone = $1)
+		ORDER BY (username = $1) DESC, created_at ASC
+		LIMIT 1
+	`, idStr).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("账号")
+	}
+	if err != nil {
+		return nil, shared.Internal("查询账号失败", err)
+	}
+	a.Role = admin.Role(role)
+	return &a, nil
+}
+
+func (r *AdminRepository) GetByPhone(ctx context.Context, phone string) (*admin.Admin, error) {
+	trimmed := strings.TrimSpace(phone)
+	if trimmed == "" {
+		return nil, shared.NotFound("账号")
+	}
+	var a admin.Admin
+	var role string
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, created_at, updated_at
+		FROM admins
+		WHERE phone <> '' AND phone = $1
+		LIMIT 1
+	`, trimmed).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("账号")
+	}
+	if err != nil {
+		return nil, shared.Internal("查询手机号账号失败", err)
+	}
+	a.Role = admin.Role(role)
+	return &a, nil
+}
+
+func (r *AdminRepository) GetMemberByDisplayName(ctx context.Context, displayName string) (*admin.Admin, error) {
+	trimmed := strings.TrimSpace(displayName)
+	if trimmed == "" {
+		return nil, shared.NotFound("账号")
+	}
+	var a admin.Admin
+	var role string
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, created_at, updated_at
+		FROM admins
+		WHERE role = 'member' AND BTRIM(display_name) = $1
+		ORDER BY created_at ASC
+		LIMIT 1
+	`, trimmed).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("账号")
+	}
+	if err != nil {
+		return nil, shared.Internal("按姓名查询普通用户失败", err)
+	}
+	a.Role = admin.Role(role)
+	return &a, nil
+}
+
+func (r *AdminRepository) ExistsMemberByDisplayName(ctx context.Context, displayName string, excludeID *uuid.UUID) (bool, error) {
+	trimmed := strings.TrimSpace(displayName)
+	if trimmed == "" {
+		return false, nil
+	}
+	var exists bool
+	err := r.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM admins
+			WHERE role = 'member'
+			  AND BTRIM(display_name) = $1
+			  AND ($2::uuid IS NULL OR id <> $2)
+		)
+	`, trimmed, excludeID).Scan(&exists)
+	if err != nil {
+		return false, shared.Internal("校验普通用户重名失败", err)
+	}
+	return exists, nil
+}
+
+func (r *AdminRepository) BindAssigneesByDisplayName(ctx context.Context, userID uuid.UUID, displayName string) error {
+	trimmed := strings.TrimSpace(displayName)
+	if trimmed == "" {
+		return nil
+	}
+	_, err := r.pool.Exec(ctx, `
+		UPDATE assignees
+		SET user_id = $1
+		WHERE user_id IS NULL
+		  AND BTRIM(name) = $2
+	`, userID, trimmed)
+	if err != nil {
+		return shared.Internal("按姓名关联历史成员记录失败", err)
+	}
+	return nil
 }
 
 func (r *AdminRepository) List(ctx context.Context) ([]*admin.Admin, error) {
@@ -221,10 +330,14 @@ func (r *AdminRepository) ListMemberProjectsMap(ctx context.Context, userIDs []u
 		return out, nil
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT DISTINCT a.user_id, f.id, f.title
-		FROM assignees a
+		SELECT DISTINCT u.id, f.id, f.title
+		FROM admins u
+		JOIN assignees a ON (
+			a.user_id = u.id
+			OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM(u.display_name))
+		)
 		JOIN forms f ON f.id = a.form_id
-		WHERE a.user_id = ANY($1) AND f.kind = 'project'
+		WHERE u.id = ANY($1) AND f.kind = 'project'
 		ORDER BY f.title ASC
 	`, userIDs)
 	if err != nil {
@@ -249,6 +362,9 @@ func (r *AdminRepository) Update(ctx context.Context, a *admin.Admin) error {
 		WHERE id = $1
 	`, a.ID, a.DisplayName, a.Department, a.Phone, a.PinCode, a.PasswordHash, string(a.Role), a.Disabled, a.UpdatedAt)
 	if err != nil {
+		if isUniqueConstraintViolation(err, "idx_admins_phone_unique") {
+			return shared.Conflict("该手机号已绑定其他账号")
+		}
 		return shared.Internal("更新账号失败", err)
 	}
 	if tag.RowsAffected() == 0 {
@@ -327,4 +443,9 @@ func (r *AdminRepository) DeleteExpiredSessions(ctx context.Context, now time.Ti
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+func isUniqueConstraintViolation(err error, constraint string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == constraint
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
 
+	appauth "litegrid-api/internal/application/auth"
 	appform "litegrid-api/internal/application/form"
 	appmedia "litegrid-api/internal/application/media"
 	"litegrid-api/internal/domain/admin"
@@ -26,6 +27,7 @@ import (
 type FormHandler struct {
 	formSvc  *appform.Service
 	mediaSvc *appmedia.Service
+	authSvc  *appauth.Service
 	validate *validator.Validate
 }
 
@@ -35,6 +37,12 @@ func NewFormHandler(formSvc *appform.Service, mediaSvc *appmedia.Service) *FormH
 		mediaSvc: mediaSvc,
 		validate: validator.New(),
 	}
+}
+
+// WithAuthService 注入认证与用户服务，用于指派任务时快捷新增系统用户并加入项目。
+func (h *FormHandler) WithAuthService(authSvc *appauth.Service) *FormHandler {
+	h.authSvc = authSvc
+	return h
 }
 
 func adminMediaPrefix(formID uuid.UUID) string {
@@ -294,8 +302,8 @@ func (h *FormHandler) DeleteForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := middleware.CurrentAdmin(r.Context())
-	if f.Kind == form.FormKindProject && (actor == nil || actor.Role != admin.RoleSuperAdmin) {
-		response.RespondError(w, r, shared.Forbidden("仅超级管理员可删除项目"))
+	if f.Kind == form.FormKindProject && (actor == nil || (actor.Role != admin.RoleSuperAdmin && f.CreatedBy != actor.ID)) {
+		response.RespondError(w, r, shared.Forbidden("仅超级管理员或项目创建者可删除该项目"))
 		return
 	}
 	if err := h.formSvc.DeleteForm(r.Context(), formID); err != nil {

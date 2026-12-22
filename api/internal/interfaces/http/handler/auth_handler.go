@@ -86,6 +86,29 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	response.WriteJSON(w, http.StatusOK, ToAdminDTO(a))
 }
 
+type changePasswordRequest struct {
+	OldPassword string `json:"old_password" validate:"required"`
+	NewPassword string `json:"new_password" validate:"required,min=6,max=128"`
+}
+
+func (h *AuthHandler) ChangeMyPassword(w http.ResponseWriter, r *http.Request) {
+	actor := middleware.CurrentAdmin(r.Context())
+	if actor == nil {
+		response.RespondError(w, r, shared.Unauthorized(""))
+		return
+	}
+	var req changePasswordRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	if err := h.authSvc.ChangePassword(r.Context(), actor.ID, req.OldPassword, req.NewPassword); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *AuthHandler) ListAccounts(w http.ResponseWriter, r *http.Request) {
 	list, err := h.authSvc.ListAdminAccounts(r.Context())
 	if err != nil {
@@ -260,8 +283,8 @@ func (h *AuthHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 type createUserRequest struct {
-	Username    string `json:"username" validate:"required,min=2,max=64"`
-	DisplayName string `json:"display_name" validate:"max=64"`
+	Username    string `json:"username" validate:"omitempty,max=64"`
+	DisplayName string `json:"display_name" validate:"required,min=1,max=64"`
 	Department  string `json:"department" validate:"max=64"`
 	Phone       string `json:"phone" validate:"max=32"`
 	PinCode     string `json:"pin_code" validate:"max=16"`
@@ -287,7 +310,8 @@ func (h *AuthHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
-	response.WriteJSON(w, http.StatusCreated, ToAdminDTOWithProjects(a, nil))
+	projMap, _ := h.authSvc.ListMemberProjectsMap(r.Context(), []uuid.UUID{a.ID})
+	response.WriteJSON(w, http.StatusCreated, ToAdminDTOWithProjects(a, projMap[a.ID]))
 }
 
 type updateUserRequest struct {
@@ -372,16 +396,32 @@ func (h *AuthHandler) BatchImportUsers(w http.ResponseWriter, r *http.Request) {
 		}
 		displayName := fields[0]
 		dept := ""
-		username := displayName
+		username := ""
 		phone := ""
-		if len(fields) >= 2 {
-			dept = fields[1]
-		}
-		if len(fields) >= 3 && fields[2] != "" {
-			username = fields[2]
-		}
-		if len(fields) >= 4 {
-			phone = fields[3]
+		switch len(fields) {
+		case 2:
+			if isPhoneLikeField(fields[1]) {
+				phone = fields[1]
+			} else {
+				dept = fields[1]
+			}
+		case 3:
+			if isPhoneLikeField(fields[1]) {
+				phone = fields[1]
+				dept = fields[2]
+			} else if isPhoneLikeField(fields[2]) {
+				dept = fields[1]
+				phone = fields[2]
+			} else {
+				dept = fields[1]
+				username = fields[2]
+			}
+		default:
+			if len(fields) >= 4 {
+				dept = fields[1]
+				username = fields[2]
+				phone = fields[3]
+			}
 		}
 		inputs = append(inputs, appauth.CreateAdminInput{
 			Username:    username,
@@ -422,12 +462,8 @@ func (h *AuthHandler) ImportUsersXLSX(w http.ResponseWriter, r *http.Request) {
 	}
 	inputs := make([]appauth.CreateAdminInput, 0, len(assignees))
 	for i, a := range assignees {
-		u := strings.TrimSpace(usernames[i])
-		if u == "" {
-			u = a.Name
-		}
 		inputs = append(inputs, appauth.CreateAdminInput{
-			Username:    u,
+			Username:    strings.TrimSpace(usernames[i]),
 			DisplayName: a.Name,
 			Department:  a.Label,
 			Phone:       a.Phone,
@@ -444,6 +480,21 @@ func (h *AuthHandler) ImportUsersXLSX(w http.ResponseWriter, r *http.Request) {
 		dtos = append(dtos, ToAdminDTO(a))
 	}
 	response.WriteJSON(w, http.StatusCreated, map[string]any{"created": dtos, "skipped": skipped})
+}
+
+func isPhoneLikeField(s string) bool {
+	if len(s) < 7 || len(s) > 20 {
+		return false
+	}
+	digits := 0
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			digits++
+		} else if r != '-' && r != '+' && r != ' ' {
+			return false
+		}
+	}
+	return digits >= 7
 }
 
 func splitUserImportFields(line string) []string {

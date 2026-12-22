@@ -160,7 +160,7 @@ func (r *FormRepository) DuplicateProject(ctx context.Context, sourceFormID uuid
 	return nil
 }
 
-// ListFormSummariesByUserID 返回当前登录普通用户参与的（或开放的）全部项目摘要及个人进度。
+// ListFormSummariesByUserID 返回当前登录普通用户实际参与的全部项目摘要及个人进度（按 user_id 或姓名关联）。
 func (r *FormRepository) ListFormSummariesByUserID(ctx context.Context, userID uuid.UUID) ([]*form.FormSummary, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT f.id, f.kind, f.collection_mode, f.title, f.description, f.status,
@@ -170,6 +170,7 @@ func (r *FormRepository) ListFormSummariesByUserID(ctx context.Context, userID u
 		       COALESCE(m.pending_cnt, 0), COALESCE(m.partial_cnt, 0), COALESCE(m.rectified_cnt, 0), COALESCE(m.rejected_cnt, 0),
 		       COALESCE(m.avg_progress, 0)
 		FROM forms f
+		JOIN admins u ON u.id = $1
 		LEFT JOIN (
 			SELECT a.form_id,
 			       COUNT(i.id) FILTER (WHERE i.status = 'pending') AS pending_cnt,
@@ -178,13 +179,22 @@ func (r *FormRepository) ListFormSummariesByUserID(ctx context.Context, userID u
 			       COUNT(i.id) FILTER (WHERE i.status = 'rejected') AS rejected_cnt,
 			       ROUND(COALESCE(AVG(i.progress_pct), 0))::int AS avg_progress
 			FROM assignees a
+			JOIN admins au ON au.id = $1
 			JOIN issues i ON i.assignee_id = a.id AND i.form_id = a.form_id
-			WHERE a.user_id = $1
+			WHERE a.user_id = au.id
+			   OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM(au.display_name))
 			GROUP BY a.form_id
 		) m ON m.form_id = f.id
 		WHERE f.kind = 'project'
 		  AND f.status != 'draft'
-		  AND (EXISTS (SELECT 1 FROM assignees a WHERE a.form_id = f.id AND a.user_id = $1) OR f.allow_self_join = TRUE)
+		  AND EXISTS (
+		      SELECT 1 FROM assignees a
+		      WHERE a.form_id = f.id
+		        AND (
+		            a.user_id = u.id
+		            OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM(u.display_name))
+		        )
+		  )
 		ORDER BY f.updated_at DESC, f.created_at DESC
 	`, userID)
 	if err != nil {
@@ -218,12 +228,13 @@ func (r *FormRepository) ListFormSummariesByUserID(ctx context.Context, userID u
 	return result, rows.Err()
 }
 
-// ListIssuesByUserID 查询登录普通用户跨全部项目或指定项目下负责的全部任务。
+// ListIssuesByUserID 查询登录普通用户跨全部项目或指定项目下负责的全部任务（按 user_id 或姓名关联）。
 func (r *FormRepository) ListIssuesByUserID(ctx context.Context, userID uuid.UUID, formID *uuid.UUID) ([]*form.Issue, error) {
+	const memberCond = `a.id IS NOT NULL AND (a.user_id = $1 OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = (SELECT BTRIM(display_name) FROM admins WHERE id = $1)))`
 	if formID != nil {
-		return r.queryIssues(ctx, `WHERE a.user_id = $1 AND i.form_id = $2`, []any{userID, *formID}, `ORDER BY i.due_at ASC NULLS LAST, i.created_at DESC`)
+		return r.queryIssues(ctx, `WHERE `+memberCond+` AND i.form_id = $2`, []any{userID, *formID}, `ORDER BY i.due_at ASC NULLS LAST, i.created_at DESC`)
 	}
-	return r.queryIssues(ctx, `WHERE a.user_id = $1 AND f.kind = 'project' AND f.status != 'draft'`, []any{userID}, `ORDER BY (i.progress_pct >= 100 AND i.status != 'rejected') ASC, i.due_at ASC NULLS LAST, i.created_at DESC`)
+	return r.queryIssues(ctx, `WHERE `+memberCond+` AND f.kind = 'project' AND f.status != 'draft'`, []any{userID}, `ORDER BY (i.progress_pct >= 100 AND i.status != 'rejected') ASC, i.due_at ASC NULLS LAST, i.created_at DESC`)
 }
 
 // ListProjectRiskIssues 返回全系统开放项目中的超期/预警任务与待复核任务。
@@ -261,7 +272,7 @@ func (r *FormRepository) FindOrCreateProjectMemberForUser(ctx context.Context, f
 		SET user_id = $3
 		WHERE id = (
 			SELECT id FROM assignees
-			WHERE form_id = $1 AND name = $2 AND user_id IS NULL
+			WHERE form_id = $1 AND BTRIM(name) = BTRIM($2) AND user_id IS NULL
 			ORDER BY sort_order ASC LIMIT 1
 		)
 		RETURNING id, form_id, user_id, name, label, phone, pin_code, sort_order, created_at
@@ -627,6 +638,45 @@ func (r *FormRepository) FindAssigneeByUserID(ctx context.Context, formID, userI
 	return &a, nil
 }
 
+// FindMemberUserIDByNameOrPhone 按姓名（优先）或手机号查找系统普通用户 ID，用于扫码/导入自动关联。
+func (r *FormRepository) FindMemberUserIDByNameOrPhone(ctx context.Context, name, phone string) (*uuid.UUID, error) {
+	trimmedName := strings.TrimSpace(name)
+	trimmedPhone := strings.TrimSpace(phone)
+	if trimmedName == "" && trimmedPhone == "" {
+		return nil, nil
+	}
+	var uid uuid.UUID
+	if trimmedName != "" {
+		err := r.pool.QueryRow(ctx, `
+			SELECT id FROM admins
+			WHERE role = 'member' AND BTRIM(display_name) = $1
+			ORDER BY created_at ASC
+			LIMIT 1
+		`, trimmedName).Scan(&uid)
+		if err == nil {
+			return &uid, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, shared.Internal("按姓名匹配系统用户失败", err)
+		}
+	}
+	if trimmedPhone != "" {
+		err := r.pool.QueryRow(ctx, `
+			SELECT id FROM admins
+			WHERE role = 'member' AND phone <> '' AND phone = $1
+			ORDER BY created_at ASC
+			LIMIT 1
+		`, trimmedPhone).Scan(&uid)
+		if err == nil {
+			return &uid, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, shared.Internal("按手机号匹配系统用户失败", err)
+		}
+	}
+	return nil, nil
+}
+
 // AddUsersToProject 将一批系统用户直接加入项目成员列表（幂等绑定已有同名成员或新增）。
 func (r *FormRepository) AddUsersToProject(ctx context.Context, projectID uuid.UUID, userIDs []uuid.UUID) ([]*form.Assignee, int, error) {
 	if len(userIDs) == 0 {
@@ -942,7 +992,7 @@ func (r *FormRepository) ListMemberProjectRectifications(ctx context.Context, us
 				SELECT a.id, a.form_id, a.user_id, a.name, a.label, a.phone, a.pin_code, a.sort_order, a.created_at
 				FROM assignees a
 				JOIN admins u ON u.id = $2
-				WHERE a.form_id = $1 AND a.user_id IS NULL AND a.name = u.display_name
+				WHERE a.form_id = $1 AND a.user_id IS NULL AND BTRIM(a.name) = BTRIM(u.display_name)
 				LIMIT 1
 			`, f.ID, userID).Scan(&fallback.ID, &fallback.FormID, &fallback.UserID, &fallback.Name, &fallback.Label, &fallback.Phone, &fallback.PinCode, &fallback.SortOrder, &fallback.CreatedAt)
 			if fbErr == nil {

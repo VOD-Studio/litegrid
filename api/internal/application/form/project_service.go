@@ -166,9 +166,9 @@ func BuildMembersTemplateXLSX() ([]byte, error) {
 	f := excelize.NewFile()
 	defer func() { _ = f.Close() }()
 	sheet := f.GetSheetName(0)
-	_ = f.SetSheetRow(sheet, "A1", &[]any{"姓名（必填）", "部门/岗位", "登录账号（选填）", "手机号（选填）"})
-	_ = f.SetSheetRow(sheet, "A2", &[]any{"林晨", "弱电工程组", "linchen", "13800138001"})
-	_ = f.SetSheetRow(sheet, "A3", &[]any{"苏晴", "软件交付组", "suqing", "13800138002"})
+	_ = f.SetSheetRow(sheet, "A1", &[]any{"姓名（必填）", "手机号（选填，用于登录）", "部门/岗位（选填）"})
+	_ = f.SetSheetRow(sheet, "A2", &[]any{"林晨", "13800138001", "弱电工程组"})
+	_ = f.SetSheetRow(sheet, "A3", &[]any{"苏晴", "13800138002", "软件交付组"})
 	var buf bytes.Buffer
 	if err := f.Write(&buf); err != nil {
 		return nil, shared.Internal("生成成员导入模板失败", err)
@@ -250,7 +250,7 @@ func ParseTasksFromXLSX(r io.Reader) ([]ParsedTaskImportRow, error) {
 	return out, nil
 }
 
-// ParseMembersFromXLSX 读取上传的 Excel 表格并解析为成员/用户行。
+// ParseMembersFromXLSX 读取上传的 Excel 表格并解析为成员/用户行（兼容新版 3 列与旧版 4 列模板）。
 func ParseMembersFromXLSX(r io.Reader) ([]form.Assignee, []string, error) {
 	f, err := excelize.OpenReader(r)
 	if err != nil {
@@ -267,6 +267,7 @@ func ParseMembersFromXLSX(r io.Reader) ([]form.Assignee, []string, error) {
 	}
 	var assignees []form.Assignee
 	var usernames []string
+	phoneSecondCol := false
 	for idx, row := range rows {
 		if len(row) == 0 {
 			continue
@@ -276,11 +277,28 @@ func ParseMembersFromXLSX(r io.Reader) ([]form.Assignee, []string, error) {
 			continue
 		}
 		if idx == 0 && (strings.Contains(name, "姓名") || strings.EqualFold(name, "name")) {
+			col1 := strings.TrimSpace(cellAt(row, 1))
+			if strings.Contains(col1, "手机") || strings.Contains(col1, "电话") || strings.EqualFold(col1, "phone") {
+				phoneSecondCol = true
+			}
 			continue
 		}
-		label := strings.TrimSpace(cellAt(row, 1))
-		username := strings.TrimSpace(cellAt(row, 2))
-		phone := strings.TrimSpace(cellAt(row, 3))
+		c1 := strings.TrimSpace(cellAt(row, 1))
+		c2 := strings.TrimSpace(cellAt(row, 2))
+		c3 := strings.TrimSpace(cellAt(row, 3))
+		var label, username, phone string
+		if phoneSecondCol || (c3 == "" && looksLikePhone(c1)) {
+			phone = c1
+			label = c2
+		} else {
+			label = c1
+			username = c2
+			phone = c3
+			if phone == "" && looksLikePhone(username) {
+				phone = username
+				username = ""
+			}
+		}
 		assignees = append(assignees, form.Assignee{
 			Name:  name,
 			Label: label,
@@ -292,6 +310,21 @@ func ParseMembersFromXLSX(r io.Reader) ([]form.Assignee, []string, error) {
 		return nil, nil, shared.Validation("Excel 中没有找到有效的成员行")
 	}
 	return assignees, usernames, nil
+}
+
+func looksLikePhone(s string) bool {
+	if len(s) < 7 || len(s) > 20 {
+		return false
+	}
+	digits := 0
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			digits++
+		} else if r != '-' && r != '+' && r != ' ' {
+			return false
+		}
+	}
+	return digits >= 7
 }
 
 // ImportParsedTasks 将解析后的任务行批量写入项目，按姓名自动匹配或创建成员。
@@ -407,6 +440,24 @@ func (s *Service) CreateMemberTasksBatch(ctx context.Context, user *admin.Admin,
 	return s.CreateIssuesBatch(ctx, formID, CreateIssuesBatchInput{Issues: locked})
 }
 
+// isIssueOwnedByMember 检查任务是否归属当前登录成员（支持 user_id 直接关联或同姓名扫码成员记录）。
+func (s *Service) isIssueOwnedByMember(ctx context.Context, formID uuid.UUID, iss *form.Issue, member *form.Assignee, user *admin.Admin) bool {
+	if iss.AssigneeID == nil {
+		return false
+	}
+	if member != nil && *iss.AssigneeID == member.ID {
+		return true
+	}
+	a, err := s.forms.GetAssigneeByID(ctx, formID, *iss.AssigneeID)
+	if err != nil {
+		return false
+	}
+	if a.UserID != nil {
+		return *a.UserID == user.ID
+	}
+	return strings.TrimSpace(a.Name) != "" && strings.TrimSpace(a.Name) == strings.TrimSpace(user.DisplayName)
+}
+
 // UpdateMemberSelfTask 普通用户修改本人自建任务（允许修改起止时间、图文说明；管理员指派任务拒绝修改排期）。
 func (s *Service) UpdateMemberSelfTask(ctx context.Context, user *admin.Admin, formID, issueID uuid.UUID, in UpdateIssueInput) (*form.Issue, error) {
 	iss, err := s.forms.GetIssueByID(ctx, formID, issueID)
@@ -417,13 +468,13 @@ func (s *Service) UpdateMemberSelfTask(ctx context.Context, user *admin.Admin, f
 	if err != nil {
 		return nil, err
 	}
-	if iss.AssigneeID == nil || *iss.AssigneeID != member.ID {
+	if !s.isIssueOwnedByMember(ctx, formID, iss, member, user) {
 		return nil, shared.Forbidden("只能修改本人名下的任务")
 	}
 	if iss.CreatedByRole != "member" {
 		return nil, shared.Forbidden("管理员指派任务的起止时间与内容仅可由管理员修改")
 	}
-	in.AssigneeID = &member.ID
+	in.AssigneeID = iss.AssigneeID
 	in.ClearAssignee = false
 	in.HasAlertUpdate = false
 	return s.UpdateIssue(ctx, formID, issueID, in)
@@ -439,7 +490,7 @@ func (s *Service) DeleteMemberSelfTask(ctx context.Context, user *admin.Admin, f
 	if err != nil {
 		return err
 	}
-	if iss.AssigneeID == nil || *iss.AssigneeID != member.ID || iss.CreatedByRole != "member" {
+	if !s.isIssueOwnedByMember(ctx, formID, iss, member, user) || iss.CreatedByRole != "member" {
 		return shared.Forbidden("只能删除本人自建的任务")
 	}
 	return s.forms.DeleteIssue(ctx, formID, issueID)
@@ -471,16 +522,16 @@ func (s *Service) SubmitMemberTaskProgress(ctx context.Context, user *admin.Admi
 	if err != nil {
 		return nil, err
 	}
-	if iss.AssigneeID == nil || *iss.AssigneeID != member.ID {
+	if !s.isIssueOwnedByMember(ctx, formID, iss, member, user) {
 		return nil, shared.Forbidden("只能填报本人负责的任务进度")
 	}
 	uidCopy := user.ID
-	midCopy := member.ID
+	aidCopy := *iss.AssigneeID
 	entry := &form.TaskProgressLog{
 		ID:                uuid.New(),
 		FormID:            formID,
 		IssueID:           issueID,
-		AssigneeID:        &midCopy,
+		AssigneeID:        &aidCopy,
 		SubmittedByUserID: &uidCopy,
 		ActorName:         user.DisplayName,
 		ProgressPct:       progressPct,
@@ -488,6 +539,14 @@ func (s *Service) SubmitMemberTaskProgress(ctx context.Context, user *admin.Admi
 		CreatedAt:         time.Now().UTC(),
 	}
 	return s.forms.RecordTaskProgress(ctx, entry, photoIDs, form.StatusForProgress(progressPct))
+}
+
+// EnsureProjectMemberForUser 确保指定系统用户已加入该项目并返回其项目成员记录。
+func (s *Service) EnsureProjectMemberForUser(ctx context.Context, projectID uuid.UUID, user *admin.Admin) (*form.Assignee, error) {
+	if _, err := s.forms.GetFormByID(ctx, projectID); err != nil {
+		return nil, err
+	}
+	return s.forms.FindOrCreateProjectMemberForUser(ctx, projectID, user.ID, user.DisplayName, user.Department, user.Phone, user.PinCode)
 }
 
 // ============================================================
@@ -675,11 +734,8 @@ func (s *Service) SubmitMemberRectification(
 	if err != nil {
 		return nil, err
 	}
-	a, err := s.forms.FindAssigneeByUserID(ctx, rectFormID, user.ID)
-	if err != nil {
-		return nil, shared.Forbidden("您不是该整改问题的责任人")
-	}
-	if iss.AssigneeID == nil || *iss.AssigneeID != a.ID {
+	a, _ := s.forms.FindAssigneeByUserID(ctx, rectFormID, user.ID)
+	if !s.isIssueOwnedByMember(ctx, rectFormID, iss, a, user) {
 		return nil, shared.Forbidden("只能提交本人名下的整改问题")
 	}
 	return s.forms.UpsertRectification(ctx, rectFormID, issueID, targetStatus, strings.TrimSpace(note), photoIDs, time.Now().UTC())

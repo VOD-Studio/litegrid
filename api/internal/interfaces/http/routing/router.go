@@ -53,11 +53,12 @@ func NewRouter(d *Deps) chi.Router {
 	})
 
 	r.Route("/api/v1", func(v1 chi.Router) {
-		// 账号认证（支持管理员与普通用户登录/登出/获取当前身份）
+		// 账号认证（支持管理员与普通用户登录/登出/获取当前身份/修改密码）
 		v1.Route("/auth", func(ar chi.Router) {
 			ar.With(middleware.RateLimit(5, 20)).Post("/login", d.AuthHandler.Login)
 			ar.Post("/logout", d.AuthHandler.Logout)
 			ar.With(middleware.SessionAuth(d.AuthService)).Get("/me", d.AuthHandler.Me)
+			ar.With(middleware.SessionAuth(d.AuthService)).Post("/change-password", d.AuthHandler.ChangeMyPassword)
 		})
 
 		// 登录普通用户工作台接口（需任意有效会话）
@@ -143,6 +144,7 @@ func NewRouter(d *Deps) chi.Router {
 					f.Post("/rotate-link", d.FormHandler.RotateShareLink)
 					f.Post("/sync-project-members", d.FormHandler.SyncProjectMembers)
 					f.Post("/members/add-users", d.FormHandler.AddProjectMembersFromUsers)
+					f.Post("/members/quick-user", d.FormHandler.QuickAddProjectUser)
 					f.Get("/progress", d.FormHandler.GetProgress)
 					f.Get("/progress/daily", d.FormHandler.GetFormDailyProgress)
 					f.Get("/progress/daily/export", d.ExportHandler.DownloadFormDailyProgress)

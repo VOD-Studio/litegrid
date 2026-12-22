@@ -74,6 +74,11 @@ type Repository interface {
 	Create(ctx context.Context, a *Admin) error
 	GetByID(ctx context.Context, id uuid.UUID) (*Admin, error)
 	GetByUsername(ctx context.Context, username string) (*Admin, error)
+	GetByUsernameOrPhone(ctx context.Context, identifier string) (*Admin, error)
+	GetByPhone(ctx context.Context, phone string) (*Admin, error)
+	GetMemberByDisplayName(ctx context.Context, displayName string) (*Admin, error)
+	ExistsMemberByDisplayName(ctx context.Context, displayName string, excludeID *uuid.UUID) (bool, error)
+	BindAssigneesByDisplayName(ctx context.Context, userID uuid.UUID, displayName string) error
 	List(ctx context.Context) ([]*Admin, error)
 	ListAdminAccounts(ctx context.Context) ([]*Admin, error)
 	ListByRole(ctx context.Context, role Role) ([]*Admin, error)
