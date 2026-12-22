@@ -114,7 +114,7 @@ function AdminUsersPage() {
 							type="text"
 							value={q}
 							onChange={(e) => setQ(e.target.value)}
-							placeholder="搜索姓名、部门、账号或手机号"
+							placeholder="搜索姓名、部门或手机号"
 							className="h-9 w-full rounded-lg border border-slate-300 bg-white pr-3 pl-9 text-xs outline-none focus:border-brand"
 						/>
 					</label>
@@ -166,13 +166,16 @@ function AdminUsersPage() {
 									<div className="min-w-0">
 										<div className="truncate font-semibold text-foreground">
 											{u.display_name}
-											<span className="ml-1.5 font-mono text-[11px] font-normal text-muted">
-												@{u.username}
-											</span>
 										</div>
 										<div className="mt-0.5 text-[11px] text-muted">
-											{u.department || "未设部门"}
-											{u.phone ? ` · ${u.phone}` : ""}
+											{u.phone ? (
+												<span className="num font-medium text-ink-2">
+													{u.phone}
+												</span>
+											) : (
+												<span>未填手机号</span>
+											)}
+											{u.department ? ` · ${u.department}` : ""}
 										</div>
 									</div>
 								</div>
@@ -267,8 +270,8 @@ function AdminUsersPage() {
 						<table className="w-full border-collapse text-left text-xs">
 							<thead>
 								<tr className="border-b border-border bg-paper text-muted">
-									<th className="px-4 py-2.5 font-semibold">姓名 / 账号</th>
-									<th className="px-3 py-2.5 font-semibold">部门 / 电话</th>
+									<th className="px-4 py-2.5 font-semibold">姓名</th>
+									<th className="px-3 py-2.5 font-semibold">登录手机号 / 部门</th>
 									<th className="px-3 py-2.5 font-semibold">参与项目</th>
 									<th className="px-3 py-2.5 font-semibold">状态</th>
 									<th className="px-4 py-2.5 text-right font-semibold">操作</th>
@@ -296,20 +299,21 @@ function AdminUsersPage() {
 												<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-xs font-bold text-brand-deep">
 													{u.display_name.slice(0, 1)}
 												</span>
-												<div>
-													<div className="font-semibold text-foreground">
-														{u.display_name}
-													</div>
-													<div className="font-mono text-[11px] text-muted">
-														@{u.username}
-													</div>
+												<div className="font-semibold text-foreground">
+													{u.display_name}
 												</div>
 											</div>
 										</td>
 										<td className="px-3 py-2.5 text-muted">
-											<div>{u.department || "—"}</div>
-											{u.phone && (
-												<div className="num text-[11px]">{u.phone}</div>
+											<div className="num font-medium text-foreground">
+												{u.phone || (
+													<span className="text-muted">未填手机号</span>
+												)}
+											</div>
+											{u.department && (
+												<div className="text-[11px] text-muted">
+													{u.department}
+												</div>
 											)}
 										</td>
 										<td className="px-3 py-2.5">
@@ -492,7 +496,6 @@ function UserFormModal({
 	submitting: boolean;
 	onClose: () => void;
 	onSubmit: (v: {
-		username: string;
 		display_name: string;
 		department: string;
 		phone: string;
@@ -500,7 +503,6 @@ function UserFormModal({
 		password: string;
 	}) => Promise<void>;
 }) {
-	const [username, setUsername] = useState("");
 	const [displayName, setDisplayName] = useState("");
 	const [department, setDepartment] = useState("");
 	const [phone, setPhone] = useState("");
@@ -509,7 +511,6 @@ function UserFormModal({
 
 	useEffect(() => {
 		if (!open) return;
-		setUsername(editing?.username ?? "");
 		setDisplayName(editing?.display_name ?? "");
 		setDepartment(editing?.department ?? "");
 		setPhone(editing?.phone ?? "");
@@ -520,7 +521,6 @@ function UserFormModal({
 	const handleSubmit = (e: FormEvent) => {
 		e.preventDefault();
 		void onSubmit({
-			username: username.trim(),
 			display_name: displayName.trim(),
 			department: department.trim(),
 			phone: phone.trim(),
@@ -561,39 +561,29 @@ function UserFormModal({
 						required
 						value={displayName}
 						onChange={(e) => setDisplayName(e.target.value)}
+						placeholder="例如：张伟（同名请加后缀区分）"
 						className={inputCls}
 					/>
 				</label>
-				{!editing && (
+				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 					<label className="block space-y-1">
-						<span className="font-semibold">登录用户名 *</span>
+						<span className="font-semibold">手机号（个人看板登录）</span>
 						<input
 							type="text"
-							required
-							value={username}
-							onChange={(e) => setUsername(e.target.value)}
-							placeholder="例如：linchen"
-							className={inputCls}
+							value={phone}
+							onChange={(e) => setPhone(e.target.value)}
+							placeholder="例如：13800138000"
+							className={`num ${inputCls}`}
 						/>
 					</label>
-				)}
-				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 					<label className="block space-y-1">
 						<span className="font-semibold">部门 / 岗位</span>
 						<input
 							type="text"
 							value={department}
 							onChange={(e) => setDepartment(e.target.value)}
+							placeholder="例如：弱电工程组"
 							className={inputCls}
-						/>
-					</label>
-					<label className="block space-y-1">
-						<span className="font-semibold">联系电话</span>
-						<input
-							type="text"
-							value={phone}
-							onChange={(e) => setPhone(e.target.value)}
-							className={`num ${inputCls}`}
 						/>
 					</label>
 				</div>
@@ -621,6 +611,10 @@ function UserFormModal({
 						/>
 					</label>
 				</div>
+				<p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-muted">
+					普通用户使用「手机号 +
+					密码」登录个人看板，并与扫码/分享链接中的任务按姓名自动关联（姓名不可重复）。
+				</p>
 				<div className="flex justify-end gap-2 pt-2">
 					<button
 						type="button"

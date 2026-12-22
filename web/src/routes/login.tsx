@@ -38,7 +38,7 @@ function LoginPage() {
 					await navigate({ to: "/admin", replace: true });
 				}
 			} catch (err) {
-				setError(err instanceof Error ? err.message : "用户名或密码不正确");
+				setError(err instanceof Error ? err.message : "账号/手机号或密码不正确");
 				setShake((n) => n + 1);
 			}
 		},
@@ -100,7 +100,7 @@ function LoginPage() {
 					<form.Field name="username">
 						{(f) => (
 							<label className="block text-xs font-semibold text-ink-2">
-								用户名
+								手机号 / 管理员账号
 								<span className="relative block">
 									<User className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
 									<input
@@ -108,7 +108,7 @@ function LoginPage() {
 										onChange={(e) => f.handleChange(e.target.value)}
 										onBlur={f.handleBlur}
 										autoComplete="username"
-										placeholder="输入账号名"
+										placeholder="普通用户输入手机号，管理员输入账号名"
 										className={field}
 									/>
 								</span>
@@ -132,7 +132,7 @@ function LoginPage() {
 										onChange={(e) => f.handleChange(e.target.value)}
 										onBlur={f.handleBlur}
 										autoComplete="current-password"
-										placeholder="输入密码"
+										placeholder="输入密码（普通用户默认 123456）"
 										className={cn(field, "pr-11")}
 									/>
 									<button
@@ -166,6 +166,11 @@ function LoginPage() {
 						)}
 						{login.isPending ? "正在登录…" : "登录"}
 					</button>
+					<p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+						普通用户请使用管理员登记的
+						<strong className="font-semibold text-slate-700">手机号 + 密码</strong>
+						登录个人看板，登录后的任务将按姓名与扫码/分享链接任务自动关联。
+					</p>
 				</form>
 			</div>
 		</div>

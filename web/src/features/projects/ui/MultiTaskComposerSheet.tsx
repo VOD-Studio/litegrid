@@ -9,8 +9,8 @@ import { cn } from "@shared/lib/cn";
 import { MobilePhotoUploader, type UploadedPhotoItem } from "@shared/ui/MobilePhotoUploader";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Sheet } from "@shared/ui/Sheet";
-import { CheckCircle2, Plus, Trash2, UserCheck, Users, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { CheckCircle2, Plus, Trash2, UserCheck, UserPlus, Users, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 export interface MultiTaskOutputItem {
@@ -22,6 +22,13 @@ export interface MultiTaskOutputItem {
 	due_at: string | null;
 	warn_days_before?: number | null;
 	urgent_days_before?: number | null;
+}
+
+export interface QuickAddUserPayload {
+	display_name: string;
+	phone: string;
+	department: string;
+	password: string;
 }
 
 interface DraftRow {
@@ -48,8 +55,11 @@ export interface MultiTaskComposerSheetProps {
 	projectWarnDays?: number;
 	projectUrgentDays?: number;
 	submitting?: boolean;
+	onQuickAddUser?: (payload: QuickAddUserPayload) => Promise<AssigneeDTO>;
 	onSubmit: (items: MultiTaskOutputItem[]) => Promise<void>;
 }
+
+const CREATE_NEW_USER_VALUE = "__create_new_user__";
 
 let rowSeq = 1;
 const nextKey = () => `mt-${Date.now()}-${rowSeq++}`;
@@ -57,6 +67,7 @@ const nextKey = () => `mt-${Date.now()}-${rowSeq++}`;
 /**
  * 多任务快速添加抽屉（管理员指派新任务 & 普通用户给自己添加任务共用）：
  * - 管理员模式支持「批量指派给指定用户」（锁定单人，切换即同步全部待建任务）与「逐行指定负责人」两种模式；
+ * - 支持在目标用户下拉框中直接选择「＋ 新增用户…」，原地创建用户并加入项目、自动回选，不丢失已写任务草稿；
  * - 支持回车连加、多行文本粘贴自动拆条、一键将默认排期应用到全部行；
  * - 移动端自适应单列/全宽触控排版。
  */
@@ -71,6 +82,7 @@ export function MultiTaskComposerSheet({
 	projectWarnDays = 5,
 	projectUrgentDays = 2,
 	submitting = false,
+	onQuickAddUser,
 	onSubmit,
 }: MultiTaskComposerSheetProps) {
 	const todayISO = toISODate(new Date());
@@ -84,6 +96,25 @@ export function MultiTaskComposerSheet({
 	const [quickInput, setQuickInput] = useState("");
 	const [rows, setRows] = useState<DraftRow[]>([]);
 	const [expandedKey, setExpandedKey] = useState<string | null>(null);
+
+	// 指派任务时原地快捷新增用户
+	const [localAssignees, setLocalAssignees] = useState<AssigneeDTO[]>([]);
+	const [quickUserOpen, setQuickUserOpen] = useState(false);
+	const [quickUserRowKey, setQuickUserRowKey] = useState<string | null>(null);
+	const [quickUserName, setQuickUserName] = useState("");
+	const [quickUserPhone, setQuickUserPhone] = useState("");
+	const [quickUserDept, setQuickUserDept] = useState("");
+	const [quickUserPwd, setQuickUserPwd] = useState("");
+	const [quickUserBusy, setQuickUserBusy] = useState(false);
+
+	const effectiveAssignees = useMemo(() => {
+		const map = new Map<string, AssigneeDTO>();
+		for (const a of assignees) map.set(a.id, a);
+		for (const a of localAssignees) {
+			if (!map.has(a.id)) map.set(a.id, a);
+		}
+		return Array.from(map.values());
+	}, [assignees, localAssignees]);
 
 	const makeRow = (
 		title = "",
@@ -114,7 +145,67 @@ export function MultiTaskComposerSheet({
 		setQuickInput("");
 		setRows([makeRow("", aId, todayISO, 5)]);
 		setExpandedKey(null);
+		setLocalAssignees([]);
+		setQuickUserOpen(false);
+		setQuickUserRowKey(null);
+		setQuickUserName("");
+		setQuickUserPhone("");
+		setQuickUserDept("");
+		setQuickUserPwd("");
 	}, [open, defaultAssigneeId]);
+
+	const openQuickAddUser = (targetRowKey: string | null) => {
+		setQuickUserRowKey(targetRowKey);
+		setQuickUserOpen(true);
+	};
+
+	const handleConfirmQuickAddUser = async () => {
+		if (!onQuickAddUser) return;
+		const name = quickUserName.trim();
+		if (!name) {
+			toast.error("请输入新用户姓名");
+			return;
+		}
+		setQuickUserBusy(true);
+		try {
+			const created = await onQuickAddUser({
+				display_name: name,
+				phone: quickUserPhone.trim(),
+				department: quickUserDept.trim(),
+				password: quickUserPwd.trim(),
+			});
+			setLocalAssignees((prev) =>
+				prev.some((x) => x.id === created.id) ? prev : [...prev, created],
+			);
+			if (quickUserRowKey) {
+				setRows((prev) =>
+					prev.map((r) =>
+						r.key === quickUserRowKey ? { ...r, assigneeId: created.id } : r,
+					),
+				);
+				if (!defAssignee) setDefAssignee(created.id);
+			} else {
+				setDefAssignee(created.id);
+				if (assignMode === "single_user") {
+					setRows((prev) => prev.map((r) => ({ ...r, assigneeId: created.id })));
+				} else {
+					setRows((prev) =>
+						prev.map((r) => (!r.assigneeId ? { ...r, assigneeId: created.id } : r)),
+					);
+				}
+			}
+			setQuickUserOpen(false);
+			setQuickUserRowKey(null);
+			setQuickUserName("");
+			setQuickUserPhone("");
+			setQuickUserDept("");
+			setQuickUserPwd("");
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : "新增用户失败");
+		} finally {
+			setQuickUserBusy(false);
+		}
+	};
 
 	const addTitles = (titles: string[]) => {
 		const clean = titles.map((t) => t.trim()).filter(Boolean);
@@ -146,7 +237,7 @@ export function MultiTaskComposerSheet({
 
 	const readyRows = rows.filter((r) => r.title.trim().length > 0);
 	const uploading = rows.some((r) => r.photos.some((p) => p.status === "uploading"));
-	const selectedAssigneeObj = assignees.find((a) => a.id === defAssignee);
+	const selectedAssigneeObj = effectiveAssignees.find((a) => a.id === defAssignee);
 
 	const handleSubmit = async () => {
 		if (readyRows.length === 0) {
@@ -163,7 +254,7 @@ export function MultiTaskComposerSheet({
 				return;
 			}
 			const effectiveAssignee = assignMode === "single_user" ? defAssignee : r.assigneeId;
-			if (mode === "admin" && !effectiveAssignee && assignees.length > 0) {
+			if (mode === "admin" && !effectiveAssignee && effectiveAssignees.length > 0) {
 				toast.error(`请为任务「${r.title}」选择负责人`);
 				return;
 			}
@@ -231,73 +322,185 @@ export function MultiTaskComposerSheet({
 			{/* 管理员指派模式切换 + 默认参数条 */}
 			<div className="shrink-0 space-y-2.5 border-b border-border bg-paper px-4 py-3 text-xs sm:px-6">
 				{mode === "admin" ? (
-					<div className="flex flex-wrap items-center justify-between gap-2">
-						<div className="inline-flex rounded-lg border border-border bg-white p-0.5">
-							<button
-								type="button"
-								onClick={() => {
-									setAssignMode("single_user");
-									setRows((prev) =>
-										prev.map((r) => ({ ...r, assigneeId: defAssignee })),
-									);
-								}}
-								className={cn(
-									"inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium whitespace-nowrap transition-colors",
-									assignMode === "single_user"
-										? "bg-brand text-white"
-										: "text-muted hover:text-foreground",
-								)}
-							>
-								<UserCheck className="size-3.5" />
-								批量指派给指定用户
-							</button>
-							<button
-								type="button"
-								onClick={() => setAssignMode("per_task")}
-								className={cn(
-									"inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium whitespace-nowrap transition-colors",
-									assignMode === "per_task"
-										? "bg-brand text-white"
-										: "text-muted hover:text-foreground",
-								)}
-							>
-								<Users className="size-3.5" />
-								逐行指定负责人
-							</button>
+					<div className="space-y-2">
+						<div className="flex flex-wrap items-center justify-between gap-2">
+							<div className="inline-flex rounded-lg border border-border bg-white p-0.5">
+								<button
+									type="button"
+									onClick={() => {
+										setAssignMode("single_user");
+										setRows((prev) =>
+											prev.map((r) => ({ ...r, assigneeId: defAssignee })),
+										);
+									}}
+									className={cn(
+										"inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium whitespace-nowrap transition-colors",
+										assignMode === "single_user"
+											? "bg-brand text-white"
+											: "text-muted hover:text-foreground",
+									)}
+								>
+									<UserCheck className="size-3.5" />
+									批量指派给指定用户
+								</button>
+								<button
+									type="button"
+									onClick={() => setAssignMode("per_task")}
+									className={cn(
+										"inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium whitespace-nowrap transition-colors",
+										assignMode === "per_task"
+											? "bg-brand text-white"
+											: "text-muted hover:text-foreground",
+									)}
+								>
+									<Users className="size-3.5" />
+									逐行指定负责人
+								</button>
+							</div>
+
+							<div className="flex min-w-0 flex-wrap items-center gap-1.5">
+								<label className="flex min-w-0 items-center gap-1.5">
+									<span className="shrink-0 font-semibold text-ink-2">
+										{assignMode === "single_user" ? "目标用户" : "默认负责人"}
+									</span>
+									<select
+										aria-label="目标负责人"
+										value={defAssignee}
+										onChange={(e) => {
+											const v = e.target.value;
+											if (v === CREATE_NEW_USER_VALUE) {
+												openQuickAddUser(null);
+												return;
+											}
+											setDefAssignee(v);
+											if (assignMode === "single_user") {
+												setRows((prev) =>
+													prev.map((r) => ({ ...r, assigneeId: v })),
+												);
+											} else {
+												setRows((prev) =>
+													prev.map((r) =>
+														!r.title.trim()
+															? { ...r, assigneeId: v }
+															: r,
+													),
+												);
+											}
+										}}
+										className="h-8 max-w-[210px] rounded-lg border border-slate-300 bg-white px-2.5 font-semibold text-foreground outline-none focus:border-brand"
+									>
+										<option value="">
+											{effectiveAssignees.length === 0
+												? "暂无项目成员（请选择新增）"
+												: "暂不指派"}
+										</option>
+										{effectiveAssignees.map((a) => (
+											<option key={a.id} value={a.id}>
+												{a.display_name}
+											</option>
+										))}
+										{onQuickAddUser && (
+											<option value={CREATE_NEW_USER_VALUE}>
+												＋ 新增用户…
+											</option>
+										)}
+									</select>
+								</label>
+								{onQuickAddUser &&
+									effectiveAssignees.length === 0 &&
+									!quickUserOpen && (
+										<button
+											type="button"
+											onClick={() => openQuickAddUser(null)}
+											className="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-brand-soft px-2.5 font-semibold whitespace-nowrap text-brand-deep hover:bg-indigo-100"
+										>
+											<UserPlus className="size-3.5" />
+											新增用户
+										</button>
+									)}
+							</div>
 						</div>
 
-						<label className="flex min-w-0 items-center gap-1.5">
-							<span className="shrink-0 font-semibold text-ink-2">
-								{assignMode === "single_user" ? "目标用户" : "默认负责人"}
-							</span>
-							<select
-								aria-label="目标负责人"
-								value={defAssignee}
-								onChange={(e) => {
-									const v = e.target.value;
-									setDefAssignee(v);
-									if (assignMode === "single_user") {
-										setRows((prev) =>
-											prev.map((r) => ({ ...r, assigneeId: v })),
-										);
-									} else {
-										setRows((prev) =>
-											prev.map((r) =>
-												!r.title.trim() ? { ...r, assigneeId: v } : r,
-											),
-										);
-									}
-								}}
-								className="h-8 max-w-[200px] rounded-lg border border-slate-300 bg-white px-2.5 font-semibold text-foreground outline-none focus:border-brand"
-							>
-								<option value="">暂不指派</option>
-								{assignees.map((a) => (
-									<option key={a.id} value={a.id}>
-										{a.display_name}
-									</option>
-								))}
-							</select>
-						</label>
+						{/* 指派任务时内嵌新增用户表单（不打断已编写的任务列表） */}
+						{quickUserOpen && onQuickAddUser && (
+							<div className="space-y-2.5 rounded-xl border border-indigo-200 bg-indigo-50/55 p-3">
+								<div className="flex items-center justify-between gap-2">
+									<div className="flex items-center gap-1.5 font-semibold text-brand-deep">
+										<UserPlus className="size-3.5" />
+										<span>新增用户并加入当前项目</span>
+									</div>
+									<button
+										type="button"
+										onClick={() => {
+											setQuickUserOpen(false);
+											setQuickUserRowKey(null);
+										}}
+										className="rounded px-1.5 py-0.5 text-[11px] text-muted hover:bg-white hover:text-foreground"
+									>
+										收起
+									</button>
+								</div>
+								<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+									<input
+										type="text"
+										value={quickUserName}
+										onChange={(e) => setQuickUserName(e.target.value)}
+										placeholder="用户姓名 *（同名请加后缀区分）"
+										aria-label="新增用户姓名"
+										className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs outline-none focus:border-brand"
+									/>
+									<input
+										type="text"
+										value={quickUserPhone}
+										onChange={(e) => setQuickUserPhone(e.target.value)}
+										placeholder="手机号（选填，用于登录个人看板）"
+										aria-label="新增用户手机号"
+										className="num h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs outline-none focus:border-brand"
+									/>
+									<input
+										type="text"
+										value={quickUserDept}
+										onChange={(e) => setQuickUserDept(e.target.value)}
+										placeholder="部门 / 岗位（选填）"
+										aria-label="新增用户部门"
+										className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs outline-none focus:border-brand"
+									/>
+									<input
+										type="password"
+										value={quickUserPwd}
+										onChange={(e) => setQuickUserPwd(e.target.value)}
+										placeholder="初始密码（留空默认 123456）"
+										aria-label="新增用户初始密码"
+										className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs outline-none focus:border-brand"
+									/>
+								</div>
+								<div className="flex flex-wrap items-center justify-between gap-2">
+									<span className="text-[11px] text-muted">
+										若系统中已有同名普通用户，将自动复用并加入本项目。
+									</span>
+									<div className="flex items-center gap-1.5">
+										<button
+											type="button"
+											onClick={() => {
+												setQuickUserOpen(false);
+												setQuickUserRowKey(null);
+											}}
+											className="h-7 rounded-md border border-slate-300 bg-white px-2.5 font-medium text-ink-2 hover:bg-paper-2"
+										>
+											取消
+										</button>
+										<button
+											type="button"
+											disabled={quickUserBusy || !quickUserName.trim()}
+											onClick={() => void handleConfirmQuickAddUser()}
+											className="h-7 rounded-md bg-brand px-3 font-semibold text-white hover:bg-brand-deep disabled:opacity-50"
+										>
+											{quickUserBusy ? "保存中…" : "保存并选中"}
+										</button>
+									</div>
+								</div>
+							</div>
+						)}
 					</div>
 				) : (
 					<div className="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 bg-brand-soft px-2.5 py-1 font-semibold text-brand-deep">
@@ -415,17 +618,26 @@ export function MultiTaskComposerSheet({
 								{mode === "admin" && assignMode === "per_task" && (
 									<select
 										value={row.assigneeId}
-										onChange={(e) =>
-											updateRow(row.key, { assigneeId: e.target.value })
-										}
+										onChange={(e) => {
+											if (e.target.value === CREATE_NEW_USER_VALUE) {
+												openQuickAddUser(row.key);
+												return;
+											}
+											updateRow(row.key, { assigneeId: e.target.value });
+										}}
 										className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-foreground outline-none focus:border-brand"
 									>
 										<option value="">暂不指派</option>
-										{assignees.map((a) => (
+										{effectiveAssignees.map((a) => (
 											<option key={a.id} value={a.id}>
 												{a.name}
 											</option>
 										))}
+										{onQuickAddUser && (
+											<option value={CREATE_NEW_USER_VALUE}>
+												＋ 新增用户…
+											</option>
+										)}
 									</select>
 								)}
 								<div className="flex items-center gap-1.5">

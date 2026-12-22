@@ -8,7 +8,9 @@ import (
 
 	"github.com/google/uuid"
 
+	appauth "litegrid-api/internal/application/auth"
 	appform "litegrid-api/internal/application/form"
+	"litegrid-api/internal/domain/admin"
 	"litegrid-api/internal/domain/shared"
 	"litegrid-api/internal/interfaces/http/response"
 	"litegrid-api/internal/middleware"
@@ -400,4 +402,50 @@ func (h *FormHandler) SetUserProjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type quickAddProjectUserRequest struct {
+	DisplayName string `json:"display_name" validate:"required,min=1,max=64"`
+	Phone       string `json:"phone" validate:"max=32"`
+	Department  string `json:"department" validate:"max=64"`
+	Password    string `json:"password" validate:"omitempty,min=6,max=128"`
+}
+
+// QuickAddProjectUser 管理员在指派任务时一步新增（或复用）普通用户并直接加入当前项目成员列表。
+func (h *FormHandler) QuickAddProjectUser(w http.ResponseWriter, r *http.Request) {
+	if h.authSvc == nil {
+		response.RespondError(w, r, shared.Internal("用户服务未初始化", nil))
+		return
+	}
+	formID, err := parseUUIDParam(r, "formId", "项目 ID")
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var req quickAddProjectUserRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	u, reused, err := h.authSvc.QuickCreateOrReuseMember(r.Context(), appauth.CreateAdminInput{
+		DisplayName: req.DisplayName,
+		Phone:       req.Phone,
+		Department:  req.Department,
+		Password:    req.Password,
+		Role:        admin.RoleMember,
+	})
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	assignee, err := h.formSvc.EnsureProjectMemberForUser(r.Context(), formID, u)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusCreated, map[string]any{
+		"assignee": ToAssigneeDTO(assignee),
+		"user":     ToAdminDTO(u),
+		"reused":   reused,
+	})
 }

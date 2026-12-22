@@ -729,6 +729,7 @@ type Repository interface {
 	ListIssuesByUserID(ctx context.Context, userID uuid.UUID, formID *uuid.UUID) ([]*Issue, error)
 	ListMemberProjectRectifications(ctx context.Context, userID, projectID uuid.UUID) ([]*MemberRectificationForm, error)
 	FindAssigneeByUserID(ctx context.Context, formID, userID uuid.UUID) (*Assignee, error)
+	FindMemberUserIDByNameOrPhone(ctx context.Context, name, phone string) (*uuid.UUID, error)
 	ListProjectRiskIssues(ctx context.Context) ([]*Issue, error)
 	ListProjectRiskIssuesScoped(ctx context.Context, scopedAdminID *uuid.UUID) ([]*Issue, error)
 	FindOrCreateProjectMemberForUser(ctx context.Context, formID, userID uuid.UUID, name, label, phone, pinCode string) (*Assignee, error)

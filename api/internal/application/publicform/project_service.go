@@ -38,16 +38,19 @@ func (s *Service) JoinProject(ctx context.Context, shareToken, scopeCookie strin
 		return nil, err
 	}
 	for _, a := range existing {
-		if a.Name == name && a.Label == label {
+		if strings.TrimSpace(a.Name) == name && strings.TrimSpace(a.Label) == label {
 			return a, nil
 		}
 	}
+	phone := strings.TrimSpace(in.Phone)
+	matchedUID, _ := s.forms.FindMemberUserIDByNameOrPhone(ctx, name, phone)
 	a := form.Assignee{
 		ID:        uuid.New(),
 		FormID:    f.ID,
+		UserID:    matchedUID,
 		Name:      name,
 		Label:     label,
-		Phone:     strings.TrimSpace(in.Phone),
+		Phone:     phone,
 		PinCode:   strings.TrimSpace(in.PinCode),
 		CreatedAt: time.Now().UTC(),
 	}

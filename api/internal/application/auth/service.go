@@ -56,17 +56,22 @@ func (s *Service) EnsureBootstrapSuperAdmin(ctx context.Context, username, passw
 	})
 }
 
-// Login 校验账号密码并签发持久化会话令牌。
+// Login 校验账号（管理员账号或普通用户手机号）与密码，并签发持久化会话令牌。
 func (s *Service) Login(ctx context.Context, username, password string) (*admin.Admin, string, time.Time, error) {
-	a, err := s.repo.GetByUsername(ctx, strings.TrimSpace(username))
+	a, err := s.repo.GetByUsernameOrPhone(ctx, strings.TrimSpace(username))
 	if err != nil {
-		return nil, "", time.Time{}, shared.Unauthorized("用户名或密码错误")
+		return nil, "", time.Time{}, shared.Unauthorized("账号/手机号或密码错误")
 	}
 	if a.Disabled {
-		return nil, "", time.Time{}, shared.Forbidden("该管理员账号已被禁用")
+		return nil, "", time.Time{}, shared.Forbidden("该账号已被禁用")
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(password)); err != nil {
-		return nil, "", time.Time{}, shared.Unauthorized("用户名或密码错误")
+		return nil, "", time.Time{}, shared.Unauthorized("账号/手机号或密码错误")
+	}
+
+	// 普通用户登录时按姓名回填关联历史扫码/分享链接产生的未绑定任务记录
+	if a.Role == admin.RoleMember {
+		_ = s.repo.BindAssigneesByDisplayName(ctx, a.ID, a.DisplayName)
 	}
 
 	rawToken, err := shared.NewHighEntropyToken(32)
@@ -165,27 +170,60 @@ type CreateAdminInput struct {
 
 // CreateAdmin 创建新的管理员或普通用户账号。
 func (s *Service) CreateAdmin(ctx context.Context, in CreateAdminInput) (*admin.Admin, error) {
-	username := strings.TrimSpace(in.Username)
-	displayName := strings.TrimSpace(in.DisplayName)
-	if username == "" {
-		return nil, shared.Validation("用户名不能为空")
-	}
-	if displayName == "" {
-		displayName = username
-	}
-	password := in.Password
-	if password == "" && in.Role == admin.RoleMember {
-		password = "123456"
-	}
-	if len(password) < 6 {
-		return nil, shared.Validation("密码长度至少为 6 位")
-	}
 	role := in.Role
 	if role == "" {
 		role = admin.RoleAdmin
 	}
 	if role != admin.RoleAdmin && role != admin.RoleSuperAdmin && role != admin.RoleMember {
 		return nil, shared.Validation("无效的账号角色")
+	}
+
+	username := strings.TrimSpace(in.Username)
+	displayName := strings.TrimSpace(in.DisplayName)
+	phone := strings.TrimSpace(in.Phone)
+
+	if role == admin.RoleMember {
+		if displayName == "" {
+			displayName = username
+		}
+		if displayName == "" {
+			return nil, shared.Validation("用户姓名不能为空")
+		}
+		dupName, err := s.repo.ExistsMemberByDisplayName(ctx, displayName, nil)
+		if err != nil {
+			return nil, err
+		}
+		if dupName {
+			return nil, shared.Conflict("已存在同名普通用户「" + displayName + "」，请添加后缀区分（如「" + displayName + "-一车间」）")
+		}
+		if phone != "" {
+			if _, err := s.repo.GetByPhone(ctx, phone); err == nil {
+				return nil, shared.Conflict("该手机号已绑定其他账号")
+			}
+		}
+		if username == "" {
+			username = s.generateInternalMemberUsername(ctx, phone)
+		}
+	} else {
+		if username == "" {
+			return nil, shared.Validation("用户名不能为空")
+		}
+		if displayName == "" {
+			displayName = username
+		}
+		if phone != "" {
+			if _, err := s.repo.GetByPhone(ctx, phone); err == nil {
+				return nil, shared.Conflict("该手机号已绑定其他账号")
+			}
+		}
+	}
+
+	password := in.Password
+	if password == "" && role == admin.RoleMember {
+		password = "123456"
+	}
+	if len(password) < 6 {
+		return nil, shared.Validation("密码长度至少为 6 位")
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -198,7 +236,7 @@ func (s *Service) CreateAdmin(ctx context.Context, in CreateAdminInput) (*admin.
 		Username:     username,
 		DisplayName:  displayName,
 		Department:   strings.TrimSpace(in.Department),
-		Phone:        strings.TrimSpace(in.Phone),
+		Phone:        phone,
 		PinCode:      strings.TrimSpace(in.PinCode),
 		PasswordHash: string(hash),
 		Role:         role,
@@ -209,7 +247,25 @@ func (s *Service) CreateAdmin(ctx context.Context, in CreateAdminInput) (*admin.
 	if err := s.repo.Create(ctx, a); err != nil {
 		return nil, err
 	}
+	if a.Role == admin.RoleMember {
+		_ = s.repo.BindAssigneesByDisplayName(ctx, a.ID, a.DisplayName)
+	}
 	return a, nil
+}
+
+func (s *Service) generateInternalMemberUsername(ctx context.Context, phone string) string {
+	if phone != "" {
+		if _, err := s.repo.GetByUsername(ctx, phone); err != nil {
+			return phone
+		}
+	}
+	for i := 0; i < 6; i++ {
+		candidate := "u_" + strings.ReplaceAll(uuid.New().String()[:8], "-", "")
+		if _, err := s.repo.GetByUsername(ctx, candidate); err != nil {
+			return candidate
+		}
+	}
+	return "u_" + strings.ReplaceAll(uuid.New().String(), "-", "")[:16]
 }
 
 // UpdateAdminInput 更新系统账号输入。
@@ -234,13 +290,28 @@ func (s *Service) UpdateAdmin(ctx context.Context, actorID, targetID uuid.UUID, 
 		if trimmed == "" {
 			return nil, shared.Validation("展示名称不能为空")
 		}
+		if a.Role == admin.RoleMember && trimmed != strings.TrimSpace(a.DisplayName) {
+			dupName, err := s.repo.ExistsMemberByDisplayName(ctx, trimmed, &a.ID)
+			if err != nil {
+				return nil, err
+			}
+			if dupName {
+				return nil, shared.Conflict("已存在同名普通用户「" + trimmed + "」，请添加后缀区分")
+			}
+		}
 		a.DisplayName = trimmed
 	}
 	if in.Department != nil {
 		a.Department = strings.TrimSpace(*in.Department)
 	}
 	if in.Phone != nil {
-		a.Phone = strings.TrimSpace(*in.Phone)
+		trimmedPhone := strings.TrimSpace(*in.Phone)
+		if trimmedPhone != "" && trimmedPhone != a.Phone {
+			if existing, err := s.repo.GetByPhone(ctx, trimmedPhone); err == nil && existing.ID != a.ID {
+				return nil, shared.Conflict("该手机号已绑定其他账号")
+			}
+		}
+		a.Phone = trimmedPhone
 	}
 	if in.PinCode != nil {
 		a.PinCode = strings.TrimSpace(*in.PinCode)
@@ -298,10 +369,87 @@ func (s *Service) UpdateAdmin(ctx context.Context, actorID, targetID uuid.UUID, 
 	if err := s.repo.Update(ctx, a); err != nil {
 		return nil, err
 	}
+	if a.Role == admin.RoleMember {
+		_ = s.repo.BindAssigneesByDisplayName(ctx, a.ID, a.DisplayName)
+	}
 	if revokeSessions {
 		_ = s.repo.DeleteSessionsByAdminID(ctx, a.ID)
 	}
 	return a, nil
+}
+
+// ChangePassword 登录用户自助修改本人登录密码（校验旧密码，保留当前会话）。
+func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, oldPassword, newPassword string) error {
+	if len(newPassword) < 6 {
+		return shared.Validation("新密码长度至少为 6 位")
+	}
+	a, err := s.repo.GetByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(oldPassword)); err != nil {
+		return shared.Validation("当前密码不正确")
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return shared.Internal("加密新密码失败", err)
+	}
+	a.PasswordHash = string(hash)
+	a.UpdatedAt = time.Now().UTC()
+	return s.repo.Update(ctx, a)
+}
+
+// QuickCreateOrReuseMember 指派任务时快捷新增或复用既有系统普通用户（返回用户及是否为复用）。
+func (s *Service) QuickCreateOrReuseMember(ctx context.Context, in CreateAdminInput) (*admin.Admin, bool, error) {
+	displayName := strings.TrimSpace(in.DisplayName)
+	phone := strings.TrimSpace(in.Phone)
+	dept := strings.TrimSpace(in.Department)
+	if displayName == "" {
+		return nil, false, shared.Validation("请输入用户姓名")
+	}
+
+	if phone != "" {
+		if existing, err := s.repo.GetByPhone(ctx, phone); err == nil {
+			if existing.Role == admin.RoleMember && strings.TrimSpace(existing.DisplayName) == displayName {
+				_ = s.repo.BindAssigneesByDisplayName(ctx, existing.ID, existing.DisplayName)
+				return existing, true, nil
+			}
+			return nil, false, shared.Conflict("该手机号已绑定其他账号")
+		}
+	}
+
+	if existing, err := s.repo.GetMemberByDisplayName(ctx, displayName); err == nil {
+		changed := false
+		if phone != "" && existing.Phone == "" {
+			existing.Phone = phone
+			changed = true
+		}
+		if dept != "" && existing.Department == "" {
+			existing.Department = dept
+			changed = true
+		}
+		if changed {
+			existing.UpdatedAt = time.Now().UTC()
+			if err := s.repo.Update(ctx, existing); err != nil {
+				return nil, false, err
+			}
+		}
+		_ = s.repo.BindAssigneesByDisplayName(ctx, existing.ID, existing.DisplayName)
+		return existing, true, nil
+	}
+
+	created, err := s.CreateAdmin(ctx, CreateAdminInput{
+		DisplayName: displayName,
+		Department:  dept,
+		Phone:       phone,
+		PinCode:     in.PinCode,
+		Password:    in.Password,
+		Role:        admin.RoleMember,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return created, false, nil
 }
 
 // DeleteAdminAccount 超级管理员删除其他管理员账号（保留最后一位超级管理员）。
@@ -355,7 +503,7 @@ func (s *Service) DeleteMember(ctx context.Context, targetID uuid.UUID) error {
 	return s.repo.Delete(ctx, targetID)
 }
 
-// BatchCreateMembers 批量创建普通用户（已存在的用户名自动跳过）。
+// BatchCreateMembers 批量创建普通用户（已存在的姓名或手机号自动跳过）。
 func (s *Service) BatchCreateMembers(ctx context.Context, inputs []CreateAdminInput) ([]*admin.Admin, int, error) {
 	if len(inputs) == 0 {
 		return nil, 0, shared.Validation("请至少提供一条有效的用户信息")
@@ -364,9 +512,6 @@ func (s *Service) BatchCreateMembers(ctx context.Context, inputs []CreateAdminIn
 	skipped := 0
 	for _, in := range inputs {
 		in.Role = admin.RoleMember
-		if strings.TrimSpace(in.Username) == "" && strings.TrimSpace(in.DisplayName) != "" {
-			in.Username = strings.TrimSpace(in.DisplayName)
-		}
 		a, err := s.CreateAdmin(ctx, in)
 		if err != nil {
 			if shared.IsCode(err, shared.CodeConflict) {

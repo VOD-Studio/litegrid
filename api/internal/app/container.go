@@ -87,7 +87,7 @@ func NewContainer(ctx context.Context, cfg *config.Config) (*Container, error) {
 		HealthCheck:   pool.Ping,
 		AuthService:   authSvc,
 		AuthHandler:   handler.NewAuthHandler(authSvc, cfg.CookieSecure),
-		FormHandler:   handler.NewFormHandler(formSvc, mediaSvc),
+		FormHandler:   handler.NewFormHandler(formSvc, mediaSvc).WithAuthService(authSvc),
 		PublicHandler: handler.NewPublicHandler(pubSvc, mediaSvc, cfg.CookieSecure),
 		MemberHandler: handler.NewMemberHandler(formSvc, mediaSvc),
 		ExportHandler: handler.NewExportHandler(exportSvc).WithFormService(formSvc),

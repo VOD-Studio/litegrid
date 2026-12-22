@@ -1,8 +1,16 @@
 import type { FormSummaryDTO } from "@entities/form/model/types";
 import { extractISODate } from "@entities/project/model/deadline";
-import { useAdminForms, useUpdateFormById } from "@features/admin-forms/api/forms-api";
+import {
+	useAdminForms,
+	useDeleteForm,
+	useUpdateFormById,
+} from "@features/admin-forms/api/forms-api";
 import { useMe } from "@features/auth/api/auth-api";
-import { useAdminProjects, useCreateProject } from "@features/projects/api/projects-api";
+import {
+	useAdminProjects,
+	useCreateProject,
+	useUpdateProjectById,
+} from "@features/projects/api/projects-api";
 import { ProjectFormModal } from "@features/projects/ui/ProjectModals";
 import { cn } from "@shared/lib/cn";
 import { ScrollArea } from "@shared/ui/ScrollArea";
@@ -15,8 +23,10 @@ import {
 	FolderKanban,
 	FolderPlus,
 	Link2,
+	Pencil,
 	Plus,
 	Search,
+	Trash2,
 	Users,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -29,6 +39,7 @@ export const Route = createFileRoute("/admin/")({
 /**
  * 管理员首页（项目总览）：
  * - 以项目为核心单元，集中呈现每个项目的任务推进进度、验收整改表单数、成员规模与告警状态；
+ * - 当前管理员可对自己创建的项目（及超管对全部项目）直接执行修改与删除操作；
  * - 底部提供「未归属项目的历史整改表单」折叠区，支持一键归属到指定项目，确保历史数据平滑兼容。
  */
 function AdminProjectHubPage() {
@@ -37,10 +48,13 @@ function AdminProjectHubPage() {
 	const { data: projects = [], isLoading: projectsLoading } = useAdminProjects("");
 	const { data: allForms = [] } = useAdminForms("", "");
 	const createProject = useCreateProject();
+	const updateProjectById = useUpdateProjectById();
+	const deleteProject = useDeleteForm();
 	const updateFormById = useUpdateFormById();
 
 	const [search, setSearch] = useState("");
 	const [createOpen, setCreateOpen] = useState(false);
+	const [editingProject, setEditingProject] = useState<FormSummaryDTO | null>(null);
 	const [legacyOpen, setLegacyOpen] = useState(false);
 	const [attachTargets, setAttachTargets] = useState<Record<string, string>>({});
 
@@ -275,20 +289,65 @@ function AdminProjectHubPage() {
 													{p.title}
 												</h2>
 											</Link>
-											<span
-												className={cn(
-													"shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold",
-													p.status === "open"
-														? "border border-emerald-200 bg-st-ok-soft text-st-ok-fg"
-														: "border border-border bg-paper-2 text-muted",
+											<div className="flex shrink-0 items-center gap-1">
+												<span
+													className={cn(
+														"rounded-md px-2 py-0.5 text-[11px] font-semibold",
+														p.status === "open"
+															? "border border-emerald-200 bg-st-ok-soft text-st-ok-fg"
+															: "border border-border bg-paper-2 text-muted",
+													)}
+												>
+													{p.status === "open"
+														? "推进中"
+														: p.status === "closed"
+															? "已归档"
+															: "草稿"}
+												</span>
+												{(isSuper || p.created_by === me?.id) && (
+													<>
+														<button
+															type="button"
+															aria-label={`修改项目：${p.title}`}
+															title="修改项目"
+															onClick={() => setEditingProject(p)}
+															className="flex size-6 items-center justify-center rounded-md border border-slate-200 bg-white text-muted hover:border-indigo-200 hover:bg-brand-soft hover:text-brand-deep"
+														>
+															<Pencil className="size-3" />
+														</button>
+														<button
+															type="button"
+															aria-label={`删除项目：${p.title}`}
+															title="删除项目"
+															onClick={async () => {
+																if (
+																	!window.confirm(
+																		`确定删除项目「${p.title}」及其全部任务和整改表单吗？`,
+																	)
+																)
+																	return;
+																try {
+																	await deleteProject.mutateAsync(
+																		p.id,
+																	);
+																	toast.success(
+																		`已删除项目「${p.title}」`,
+																	);
+																} catch (err) {
+																	toast.error(
+																		err instanceof Error
+																			? err.message
+																			: "删除项目失败",
+																	);
+																}
+															}}
+															className="flex size-6 items-center justify-center rounded-md border border-rose-200 bg-white text-st-rej-fg hover:bg-st-rej-soft"
+														>
+															<Trash2 className="size-3" />
+														</button>
+													</>
 												)}
-											>
-												{p.status === "open"
-													? "推进中"
-													: p.status === "closed"
-														? "已归档"
-														: "草稿"}
-											</span>
+											</div>
 										</div>
 
 										<p className="mt-1.5 line-clamp-2 min-h-[32px] text-xs leading-relaxed text-muted">
@@ -479,6 +538,22 @@ function AdminProjectHubPage() {
 						to: "/admin/projects/$projectId",
 						params: { projectId: created.id },
 					});
+				}}
+			/>
+
+			<ProjectFormModal
+				open={Boolean(editingProject)}
+				editing={editingProject}
+				onClose={() => setEditingProject(null)}
+				submitting={updateProjectById.isPending}
+				onSubmit={async (payload) => {
+					if (!editingProject) return;
+					await updateProjectById.mutateAsync({
+						projectId: editingProject.id,
+						...payload,
+					});
+					toast.success("项目信息已更新");
+					setEditingProject(null);
 				}}
 			/>
 		</div>
