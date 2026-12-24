@@ -10,6 +10,7 @@ import {
 	type TaskCompletionFilter,
 } from "@entities/project/model/deadline";
 import { useDeleteForm } from "@features/admin-forms/api/forms-api";
+import { useMe } from "@features/auth/api/auth-api";
 import {
 	useAdminBatchDeleteAnyTasks,
 	useAdminBatchScheduleAnyTasks,
@@ -22,6 +23,7 @@ import {
 	useReassignMemberTasks,
 } from "@features/projects/api/members-api";
 import { useAdminTaskLogs, useCreateAdminUser } from "@features/projects/api/projects-api";
+import { AdminShareDialog } from "@features/projects/ui/AdminShareDialog";
 import {
 	GlobalOverviewCharts,
 	memberOverviewsToAdminDTOs,
@@ -50,6 +52,7 @@ import {
 	GanttChartSquare,
 	ListTodo,
 	Plus,
+	QrCode,
 	Search,
 	Trash2,
 } from "lucide-react";
@@ -93,6 +96,7 @@ function AdminOverviewPage() {
 	const [from, setFrom] = useState(() => offsetLocalISODate(-13));
 	const [to, setTo] = useState(() => offsetLocalISODate(0));
 
+	const { data: me } = useMe();
 	const { data, isLoading } = useGlobalMemberWorkspace(from, to);
 	const createTasksBatch = useCreateMemberTasksBatch();
 	const createAdminUser = useCreateAdminUser();
@@ -118,6 +122,7 @@ function AdminOverviewPage() {
 
 	// 抽屉与弹窗
 	const [composerOpen, setComposerOpen] = useState(false);
+	const [shareOpen, setShareOpen] = useState(false);
 	const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
 	const [editingTask, setEditingTask] = useState<IssueDTO | null>(null);
 	const [reassignTargets, setReassignTargets] = useState<IssueDTO[] | null>(null);
@@ -128,6 +133,7 @@ function AdminOverviewPage() {
 	const rectForms = data?.rectification_forms ?? [];
 	const recentLogs = data?.recent_logs ?? [];
 	const defaultFormId = data?.default_form_id ?? "";
+	const sharePath = data?.share_path ?? "";
 
 	const systemUsers = useMemo(() => memberOverviewsToAdminDTOs(members), [members]);
 
@@ -338,6 +344,15 @@ function AdminOverviewPage() {
 								<ClipboardCheck className="size-4 text-brand" />
 								<span>发布整改表单</span>
 							</Link>
+							<button
+								type="button"
+								onClick={() => setShareOpen(true)}
+								className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 text-xs font-semibold text-foreground transition hover:border-brand/40 hover:bg-paper"
+								title="当前管理员专属填报二维码与分享链接"
+							>
+								<QrCode className="size-4 text-brand" />
+								<span>扫码分享</span>
+							</button>
 						</div>
 					</div>
 
@@ -1274,6 +1289,14 @@ function AdminOverviewPage() {
 					setBatchScheduleOpen(false);
 					setSelectedTaskIds(new Set());
 				}}
+			/>
+
+			{/* 当前管理员专属填报二维码与分享链接 */}
+			<AdminShareDialog
+				open={shareOpen}
+				onClose={() => setShareOpen(false)}
+				sharePath={sharePath}
+				adminName={me?.display_name}
 			/>
 		</div>
 	);

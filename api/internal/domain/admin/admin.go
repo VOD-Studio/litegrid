@@ -41,6 +41,8 @@ type Admin struct {
 	Role Role
 	// Disabled 是否已禁用；禁用后拒绝登录且现有会话失效
 	Disabled bool
+	// ShareFormID 管理员专属分享填报任务空间 ID（每位管理员唯一二维码/分享链接）
+	ShareFormID *uuid.UUID
 	// CreatedAt 创建时间
 	CreatedAt time.Time
 	// UpdatedAt 最近更新时间
@@ -83,6 +85,8 @@ type MemberBrief struct {
 type Repository interface {
 	Create(ctx context.Context, a *Admin) error
 	GetByID(ctx context.Context, id uuid.UUID) (*Admin, error)
+	GetByShareFormID(ctx context.Context, formID uuid.UUID) (*Admin, error)
+	SetShareFormID(ctx context.Context, adminID, formID uuid.UUID) error
 	GetByUsername(ctx context.Context, username string) (*Admin, error)
 	GetByUsernameOrPhone(ctx context.Context, identifier string) (*Admin, error)
 	GetByPhone(ctx context.Context, phone string) (*Admin, error)

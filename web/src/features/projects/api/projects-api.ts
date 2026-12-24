@@ -421,7 +421,10 @@ export function useDeleteAdminUser() {
 	return useMutation({
 		mutationFn: (id: string) =>
 			apiRequest<void>(`/api/v1/admin/users/${id}`, { method: "DELETE" }),
-		onSuccess: () => {
+		onSuccess: (_data, deletedId) => {
+			qc.setQueryData<AdminDTO[]>(projectKeys.users(), (prev) =>
+				prev ? prev.filter((u) => u.id !== deletedId) : prev,
+			);
 			void qc.invalidateQueries({ queryKey: projectKeys.users() });
 			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
 		},
@@ -722,7 +725,13 @@ export function useMyTaskLogs(projectId: string, issueId: string | null) {
 export function useJoinPublicProject(token: string) {
 	const qc = useQueryClient();
 	return useMutation({
-		mutationFn: (body: { name: string; label?: string; phone?: string; pin_code?: string }) =>
+		mutationFn: (body: {
+			name: string;
+			label?: string;
+			phone?: string;
+			password?: string;
+			pin_code?: string;
+		}) =>
 			apiRequest<AssigneeDTO>(`/api/v1/public/forms/${token}/join`, {
 				method: "POST",
 				body: JSON.stringify(body),

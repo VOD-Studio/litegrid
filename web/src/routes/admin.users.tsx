@@ -10,6 +10,7 @@ import {
 	useUpdateAdminUser,
 } from "@features/projects/api/projects-api";
 import { BatchImportMembersModal } from "@features/projects/ui/ProjectModals";
+import { DialogShell } from "@shared/ui/DialogShell";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Sheet } from "@shared/ui/Sheet";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -56,6 +57,7 @@ function AdminUsersPage() {
 		open: false,
 		editing: null,
 	});
+	const [deleteTarget, setDeleteTarget] = useState<AdminDTO | null>(null);
 	const [importOpen, setImportOpen] = useState(false);
 
 	const departments = useMemo(() => {
@@ -273,25 +275,8 @@ function AdminUsersPage() {
 									<button
 										type="button"
 										aria-label="删除用户"
-										onClick={async () => {
-											if (
-												!window.confirm(
-													`确定删除用户「${u.display_name}」吗？`,
-												)
-											)
-												return;
-											try {
-												await deleteUser.mutateAsync(u.id);
-												toast.success(`已删除用户「${u.display_name}」`);
-											} catch (err) {
-												toast.error(
-													err instanceof Error
-														? err.message
-														: "删除用户失败",
-												);
-											}
-										}}
-										className="flex size-8 items-center justify-center rounded-lg border border-rose-200 text-st-rej-fg"
+										onClick={() => setDeleteTarget(u)}
+										className="flex size-8 items-center justify-center rounded-lg border border-rose-200 text-st-rej-fg hover:bg-st-rej-soft"
 									>
 										<Trash2 className="size-3.5" />
 									</button>
@@ -440,26 +425,7 @@ function AdminUsersPage() {
 													<button
 														type="button"
 														aria-label="删除用户"
-														onClick={async () => {
-															if (
-																!window.confirm(
-																	`确定删除用户「${u.display_name}」吗？`,
-																)
-															)
-																return;
-															try {
-																await deleteUser.mutateAsync(u.id);
-																toast.success(
-																	`已删除用户「${u.display_name}」`,
-																);
-															} catch (err) {
-																toast.error(
-																	err instanceof Error
-																		? err.message
-																		: "删除用户失败",
-																);
-															}
-														}}
+														onClick={() => setDeleteTarget(u)}
 														className="rounded-md p-1.5 text-st-rej-fg hover:bg-st-rej-soft"
 													>
 														<Trash2 className="size-3.5" />
@@ -474,6 +440,57 @@ function AdminUsersPage() {
 					</div>
 				</div>
 			</ScrollArea>
+
+			<DialogShell
+				open={Boolean(deleteTarget)}
+				onClose={() => {
+					if (!deleteUser.isPending) setDeleteTarget(null);
+				}}
+				title="确认删除用户"
+				description="删除后该用户账号将被彻底移除（可重新创建同名用户），其尚未归档的工作任务将保留为未指派状态。"
+				size="sm"
+			>
+				{deleteTarget && (
+					<div className="space-y-4 px-1 pb-2 text-xs">
+						<div className="rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-3 text-rose-900">
+							确定彻底删除普通用户{" "}
+							<strong className="font-semibold">
+								「{deleteTarget.display_name}」
+							</strong>
+							{deleteTarget.department ? `（${deleteTarget.department}）` : ""} 吗？
+						</div>
+						<div className="flex justify-end gap-2">
+							<button
+								type="button"
+								disabled={deleteUser.isPending}
+								onClick={() => setDeleteTarget(null)}
+								className="h-9 rounded-lg border border-line bg-white px-4 font-medium text-foreground hover:bg-paper disabled:opacity-50"
+							>
+								取消
+							</button>
+							<button
+								type="button"
+								disabled={deleteUser.isPending}
+								onClick={async () => {
+									const target = deleteTarget;
+									try {
+										await deleteUser.mutateAsync(target.id);
+										setDeleteTarget(null);
+										toast.success(`已彻底删除用户「${target.display_name}」`);
+									} catch (err) {
+										toast.error(
+											err instanceof Error ? err.message : "删除用户失败",
+										);
+									}
+								}}
+								className="h-9 rounded-lg bg-rose-600 px-4 font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+							>
+								{deleteUser.isPending ? "删除中…" : "确认删除"}
+							</button>
+						</div>
+					</div>
+				)}
+			</DialogShell>
 
 			<UserFormModal
 				open={formModal.open}

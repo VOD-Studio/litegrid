@@ -109,10 +109,11 @@ func NewRouter(d *Deps) chi.Router {
 				usr.Delete("/{id}", d.AuthHandler.DeleteUser)
 			})
 
-			// 以人员为核心的管理员工作台接口（人员列表汇总、工作总览、单人看板、直接指派、跨容器转派、单人 Excel 导出）
+			// 以人员为核心的管理员工作台接口（人员列表汇总、工作总览、单人看板、直接指派、跨容器转派、单人 Excel 导出、管理员专属分享链接重置）
 			adm.Route("/members", func(mem chi.Router) {
 				mem.Get("/overview", d.FormHandler.ListMembersOverview)
 				mem.Get("/workspace", d.FormHandler.GetGlobalMemberWorkspace)
+				mem.Post("/share-link/rotate", d.FormHandler.RotateAdminShareLink)
 				mem.Post("/tasks/batch", d.FormHandler.CreateMemberTasksBatch)
 				mem.Patch("/tasks/reassign", d.FormHandler.ReassignMemberTasks)
 				mem.Get("/{userId}/workspace", d.FormHandler.GetMemberWorkspace)
