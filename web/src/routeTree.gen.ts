@@ -23,6 +23,7 @@ import { Route as MyIndexRouteImport } from './routes/my.index'
 import { Route as PTokenRouteImport } from './routes/p.$token'
 import { Route as AdminFormsFormIdRouteImport } from './routes/admin.forms.$formId'
 import { Route as AdminFormsNewRouteImport } from './routes/admin.forms.new'
+import { Route as AdminMembersUserIdRouteImport } from './routes/admin.members.$userId'
 import { Route as AdminProjectsProjectIdRouteImport } from './routes/admin.projects.$projectId'
 import { Route as AdminProjectsRiskRouteImport } from './routes/admin.projects.risk'
 import { Route as MyProjectsProjectIdRouteImport } from './routes/my.projects.$projectId'
@@ -98,6 +99,11 @@ const AdminFormsNewRoute = AdminFormsNewRouteImport.update({
   path: '/forms/new',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminMembersUserIdRoute = AdminMembersUserIdRouteImport.update({
+  id: '/members/$userId',
+  path: '/members/$userId',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminProjectsProjectIdRoute = AdminProjectsProjectIdRouteImport.update({
   id: '/projects/$projectId',
   path: '/projects/$projectId',
@@ -134,6 +140,7 @@ export interface FileRoutesByFullPath {
   '/my/': typeof MyIndexRoute
   '/admin/forms/$formId': typeof AdminFormsFormIdRoute
   '/admin/forms/new': typeof AdminFormsNewRoute
+  '/admin/members/$userId': typeof AdminMembersUserIdRoute
   '/admin/projects/$projectId': typeof AdminProjectsProjectIdRoute
   '/admin/projects/risk': typeof AdminProjectsRiskRoute
   '/my/projects/$projectId': typeof MyProjectsProjectIdRoute
@@ -152,6 +159,7 @@ export interface FileRoutesByTo {
   '/my': typeof MyIndexRoute
   '/admin/forms/$formId': typeof AdminFormsFormIdRoute
   '/admin/forms/new': typeof AdminFormsNewRoute
+  '/admin/members/$userId': typeof AdminMembersUserIdRoute
   '/admin/projects/$projectId': typeof AdminProjectsProjectIdRoute
   '/admin/projects/risk': typeof AdminProjectsRiskRoute
   '/my/projects/$projectId': typeof MyProjectsProjectIdRoute
@@ -173,6 +181,7 @@ export interface FileRoutesById {
   '/my/': typeof MyIndexRoute
   '/admin/forms/$formId': typeof AdminFormsFormIdRoute
   '/admin/forms/new': typeof AdminFormsNewRoute
+  '/admin/members/$userId': typeof AdminMembersUserIdRoute
   '/admin/projects/$projectId': typeof AdminProjectsProjectIdRoute
   '/admin/projects/risk': typeof AdminProjectsRiskRoute
   '/my/projects/$projectId': typeof MyProjectsProjectIdRoute
@@ -195,6 +204,7 @@ export interface FileRouteTypes {
     | '/my/'
     | '/admin/forms/$formId'
     | '/admin/forms/new'
+    | '/admin/members/$userId'
     | '/admin/projects/$projectId'
     | '/admin/projects/risk'
     | '/my/projects/$projectId'
@@ -213,6 +223,7 @@ export interface FileRouteTypes {
     | '/my'
     | '/admin/forms/$formId'
     | '/admin/forms/new'
+    | '/admin/members/$userId'
     | '/admin/projects/$projectId'
     | '/admin/projects/risk'
     | '/my/projects/$projectId'
@@ -233,6 +244,7 @@ export interface FileRouteTypes {
     | '/my/'
     | '/admin/forms/$formId'
     | '/admin/forms/new'
+    | '/admin/members/$userId'
     | '/admin/projects/$projectId'
     | '/admin/projects/risk'
     | '/my/projects/$projectId'
@@ -348,6 +360,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminFormsNewRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/members/$userId': {
+      id: '/admin/members/$userId'
+      path: '/members/$userId'
+      fullPath: '/admin/members/$userId'
+      preLoaderRoute: typeof AdminMembersUserIdRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/projects/$projectId': {
       id: '/admin/projects/$projectId'
       path: '/projects/$projectId'
@@ -387,6 +406,7 @@ interface AdminRouteChildren {
   AdminIndexRoute: typeof AdminIndexRoute
   AdminFormsFormIdRoute: typeof AdminFormsFormIdRoute
   AdminFormsNewRoute: typeof AdminFormsNewRoute
+  AdminMembersUserIdRoute: typeof AdminMembersUserIdRoute
   AdminProjectsProjectIdRoute: typeof AdminProjectsProjectIdRoute
   AdminProjectsRiskRoute: typeof AdminProjectsRiskRoute
   AdminFormsFormIdSetupRoute: typeof AdminFormsFormIdSetupRoute
@@ -400,6 +420,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminIndexRoute: AdminIndexRoute,
   AdminFormsFormIdRoute: AdminFormsFormIdRoute,
   AdminFormsNewRoute: AdminFormsNewRoute,
+  AdminMembersUserIdRoute: AdminMembersUserIdRoute,
   AdminProjectsProjectIdRoute: AdminProjectsProjectIdRoute,
   AdminProjectsRiskRoute: AdminProjectsRiskRoute,
   AdminFormsFormIdSetupRoute: AdminFormsFormIdSetupRoute,

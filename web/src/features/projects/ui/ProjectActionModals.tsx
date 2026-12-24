@@ -1,5 +1,5 @@
 import type { AdminDTO } from "@entities/admin/model/types";
-import type { AssigneeDTO, FormSummaryDTO } from "@entities/form/model/types";
+import type { AssigneeDTO } from "@entities/form/model/types";
 import { cn } from "@shared/lib/cn";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Sheet } from "@shared/ui/Sheet";
@@ -342,15 +342,24 @@ export function ProjectScopeModal({
 	initialSelectedIds,
 	submitting,
 	onSave,
+	searchPlaceholder = "搜索名称…",
+	itemUnit = "项",
 }: {
 	open: boolean;
 	onClose: () => void;
 	title: string;
 	description: string;
-	projects: FormSummaryDTO[];
+	projects: Array<{
+		id: string;
+		title: string;
+		description?: string;
+		average_progress?: number;
+	}>;
 	initialSelectedIds: string[];
 	submitting: boolean;
 	onSave: (projectIds: string[]) => Promise<void>;
+	searchPlaceholder?: string;
+	itemUnit?: string;
 }) {
 	const [query, setQuery] = useState("");
 	const [selected, setSelected] = useState<string[]>([]);
@@ -364,7 +373,9 @@ export function ProjectScopeModal({
 	const filtered = useMemo(() => {
 		const kw = query.trim().toLowerCase();
 		if (!kw) return projects;
-		return projects.filter((p) => `${p.title}${p.description}`.toLowerCase().includes(kw));
+		return projects.filter((p) =>
+			`${p.title}${p.description ?? ""}`.toLowerCase().includes(kw),
+		);
 	}, [projects, query]);
 
 	const toggle = (id: string) =>
@@ -405,7 +416,7 @@ export function ProjectScopeModal({
 							type="text"
 							value={query}
 							onChange={(e) => setQuery(e.target.value)}
-							placeholder="搜索工作名称…"
+							placeholder={searchPlaceholder}
 							className="h-9 w-full rounded-lg border border-slate-300 bg-white pr-3 pl-8 outline-none focus:border-brand"
 						/>
 					</label>
@@ -427,10 +438,10 @@ export function ProjectScopeModal({
 				<ScrollArea
 					className="max-h-72 rounded-lg border border-border bg-paper"
 					viewportClassName="p-1.5 space-y-1"
-					aria-label="工作列表"
+					aria-label="可选项列表"
 				>
 					{filtered.length === 0 && (
-						<div className="py-8 text-center text-muted">暂无工作可选</div>
+						<div className="py-8 text-center text-muted">暂无可选项</div>
 					)}
 					{filtered.map((p) => {
 						const on = selected.includes(p.id);
@@ -464,9 +475,11 @@ export function ProjectScopeModal({
 										</div>
 									)}
 								</div>
-								<span className="num shrink-0 text-[11px] text-muted">
-									{p.average_progress ?? 0}%
-								</span>
+								{p.average_progress !== undefined && (
+									<span className="num shrink-0 text-[11px] text-muted">
+										{p.average_progress}%
+									</span>
+								)}
 							</button>
 						);
 					})}
@@ -475,7 +488,7 @@ export function ProjectScopeModal({
 				<div className="flex items-center justify-between gap-2 pt-1">
 					<span className="text-muted">
 						已选 <strong className="num text-foreground">{selected.length}</strong>{" "}
-						个工作
+						{itemUnit}
 					</span>
 					<div className="flex items-center gap-2">
 						<button

@@ -1,4 +1,5 @@
 import type { FormSummaryDTO } from "@entities/form/model/types";
+import { useAdminMembersOverview } from "@features/projects/api/members-api";
 import { cn } from "@shared/lib/cn";
 import { ProgressRing } from "@shared/ui/ProgressRing";
 import { ScrollArea } from "@shared/ui/ScrollArea";
@@ -6,11 +7,12 @@ import { useNavigate } from "@tanstack/react-router";
 import {
 	AlertTriangle,
 	BarChart3,
-	FolderKanban,
 	Inbox,
+	LayoutGrid,
 	Plus,
 	Search,
 	ShieldCheck,
+	User,
 	Users,
 } from "lucide-react";
 import {
@@ -36,7 +38,7 @@ const STATUS_LABEL = { open: "收集中", draft: "草稿", closed: "已关闭" }
 
 interface PaletteItem {
 	key: string;
-	group: "操作" | "工作" | "表单";
+	group: "操作" | "人员" | "表单";
 	label: string;
 	hint?: string;
 	icon: ReactNode;
@@ -44,7 +46,7 @@ interface PaletteItem {
 }
 
 /**
- * ⌘K / Ctrl+K 命令面板：搜索表单并跳转，或执行常用操作。
+ * ⌘K / Ctrl+K 命令面板：搜索人员、整改表单并跳转，或执行常用操作。
  * 方向键移动高亮、回车执行、Esc 关闭；高亮只改背景色，不改变行高。
  */
 export function CommandPaletteProvider({
@@ -61,6 +63,8 @@ export function CommandPaletteProvider({
 	const [active, setActive] = useState(0);
 	const navigate = useNavigate();
 	const listRef = useRef<HTMLDivElement>(null);
+	const { data: membersResp } = useAdminMembersOverview();
+	const members = membersResp?.items ?? [];
 
 	const show = useCallback(() => {
 		setQ("");
@@ -90,8 +94,8 @@ export function CommandPaletteProvider({
 			{
 				key: "hub",
 				group: "操作",
-				label: "全部工作（工作总览）",
-				icon: <FolderKanban className="size-4" />,
+				label: "工作总览（全员看板与统计图表）",
+				icon: <LayoutGrid className="size-4" />,
 				run: go(() => void navigate({ to: "/admin" })),
 			},
 			{
@@ -111,14 +115,14 @@ export function CommandPaletteProvider({
 			{
 				key: "users",
 				group: "操作",
-				label: "用户管理（工作成员与账号）",
+				label: "用户管理（人员账号与批量导入）",
 				icon: <Users className="size-4" />,
 				run: go(() => void navigate({ to: "/admin/users" })),
 			},
 			{
 				key: "new",
 				group: "操作",
-				label: "新建整改表单",
+				label: "发布新整改表单",
 				icon: <Plus className="size-4" />,
 				run: go(() => void navigate({ to: "/admin/forms/new" })),
 			},
@@ -139,19 +143,19 @@ export function CommandPaletteProvider({
 				run: go(() => void navigate({ to: "/admin/accounts" })),
 			});
 		}
-		const projectItems: PaletteItem[] = forms
-			.filter((f) => f.kind === "project")
-			.map((f) => ({
-				key: f.id,
-				group: "工作",
-				label: f.title,
-				hint: `${STATUS_LABEL[f.status]} · ${f.average_progress ?? 0}%`,
-				icon: <FolderKanban className="size-4 text-brand" />,
+		const memberItems: PaletteItem[] = members
+			.filter((m) => !m.disabled)
+			.map((m) => ({
+				key: `m-${m.id}`,
+				group: "人员",
+				label: m.department ? `${m.display_name}（${m.department}）` : m.display_name,
+				hint: `${m.task_total} 任务 · ${m.average_progress}%`,
+				icon: <User className="size-4 text-brand" />,
 				run: go(
 					() =>
 						void navigate({
-							to: "/admin/projects/$projectId",
-							params: { projectId: f.id },
+							to: "/admin/members/$userId",
+							params: { userId: m.id },
 						}),
 				),
 			}));
@@ -183,10 +187,10 @@ export function CommandPaletteProvider({
 		const match = (s: string) => !kw || s.toLowerCase().includes(kw);
 		return [
 			...actions.filter((a) => match(a.label)),
-			...projectItems.filter((p) => match(p.label)).slice(0, 8),
+			...memberItems.filter((m) => match(m.label)).slice(0, 8),
 			...formItems.filter((f) => match(f.label)).slice(0, 8),
 		];
-	}, [forms, isSuperAdmin, navigate, q]);
+	}, [forms, isSuperAdmin, members, navigate, q]);
 
 	useEffect(() => {
 		listRef.current

@@ -26,6 +26,7 @@ export function useCreateAccount() {
 				department?: string;
 				phone?: string;
 				project_ids?: string[];
+				member_ids?: string[];
 			},
 		) =>
 			apiRequest<AdminDTO>("/api/v1/admin/accounts", {
@@ -34,6 +35,7 @@ export function useCreateAccount() {
 			}),
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: accountKeys.list() });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
 		},
 	});
 }
@@ -51,6 +53,8 @@ export function useUpdateAccount() {
 			new_password?: string;
 			project_ids?: string[];
 			set_projects?: boolean;
+			member_ids?: string[];
+			set_members?: boolean;
 		}) => {
 			const { id, ...patch } = input;
 			return apiRequest<AdminDTO>(`/api/v1/admin/accounts/${id}`, {
@@ -60,6 +64,7 @@ export function useUpdateAccount() {
 		},
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: accountKeys.list() });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
 		},
 	});
 }

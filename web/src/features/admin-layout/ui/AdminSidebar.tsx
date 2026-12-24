@@ -1,49 +1,27 @@
 import type { AdminDTO } from "@entities/admin/model/types";
-import {
-	type FormSummaryDTO,
-	getIssueDisplayTitle,
-	type IssueDTO,
-} from "@entities/form/model/types";
-import {
-	computeAverageProgress,
-	computeTaskAlert,
-	getTaskProgressPct,
-} from "@entities/project/model/deadline";
-import {
-	useAdminAssignees,
-	useAdminIssues,
-	useDeleteForm,
-} from "@features/admin-forms/api/forms-api";
-import {
-	useAdminProjects,
-	useAdminUsers,
-	useCreateProject,
-	useProjectRiskOverview,
-	useUpdateProjectById,
-} from "@features/projects/api/projects-api";
-import { ProjectFormModal } from "@features/projects/ui/ProjectModals";
+import type { FormSummaryDTO } from "@entities/form/model/types";
+import { useAdminMembersOverview } from "@features/projects/api/members-api";
+import { useCreateAdminUser, useProjectRiskOverview } from "@features/projects/api/projects-api";
 import { cn } from "@shared/lib/cn";
+import { DialogShell } from "@shared/ui/DialogShell";
 import { Logo, LogoMark } from "@shared/ui/Logo";
 import { ProgressRing } from "@shared/ui/ProgressRing";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
 	AlertTriangle,
+	ArrowDownUp,
 	BarChart3,
-	ChevronRight,
-	FolderKanban,
 	LayoutGrid,
 	LogOut,
 	Menu,
-	Pencil,
-	Plus,
 	Search,
 	ShieldCheck,
-	Trash2,
+	UserPlus,
 	Users,
 	X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useOpenCommandPalette } from "./CommandPalette";
 
@@ -73,10 +51,10 @@ function NavIcon({ active, children }: { active: boolean; children: ReactNode })
 }
 
 /**
- * 管理员看板左侧侧边栏（深石板灰工程风 + 三级工作树导航 + 移动端完整抽屉）：
- * - 分组 1「工作概览」：工作总览、待办与风险中心、报表与导出；
- * - 分组 2「我的工作 / 全部工作」：可展开三级树（工作 ▸ 工作成员 ▸ 成员任务），支持搜工作或成员名；
- *   当前管理员可对自己创建的工作（及超管对全部工作）直接修改与删除；
+ * 管理员看板左侧侧边栏（以「人员列表」为核心）：
+ * - 分组 1「工作概览」：工作总览、待办与风险、报表与导出；
+ * - 分组 2「人员列表」：支持按姓名/部门/手机号搜索、按部门筛选与「风险优先」排序，
+ *   点击任意人员直达其专属工作看板（甘特图 / 任务清单 / 整改表单 / 整改进度），支持一键新增人员；
  * - 分组 3「组织与权限」：用户管理、管理员管理（仅超级管理员可见）。
  */
 export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarProps) {
@@ -84,25 +62,49 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 	const openPalette = useOpenCommandPalette();
 	const searchStr = useRouterState({ select: (s) => s.location.searchStr });
 
-	const [projectQuery, setProjectQuery] = useState("");
-	const [createProjOpen, setCreateProjOpen] = useState(false);
-	const [editingProject, setEditingProject] = useState<FormSummaryDTO | null>(null);
+	const [memberQuery, setMemberQuery] = useState("");
+	const [deptFilter, setDeptFilter] = useState("all");
+	const [sortMode, setSortMode] = useState<"default" | "risk">("default");
+	const [addMemberOpen, setAddMemberOpen] = useState(false);
 	const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-	const { data: projects = [] } = useAdminProjects("");
-	const { data: systemUsers = [] } = useAdminUsers();
+	const { data: membersResp } = useAdminMembersOverview();
 	const { data: riskIssues = [] } = useProjectRiskOverview();
-	const createProject = useCreateProject();
-	const updateProjectById = useUpdateProjectById();
-	const deleteProject = useDeleteForm();
+	const createUser = useCreateAdminUser();
 
-	const activeParams = useMemo(() => {
-		const sp = new URLSearchParams(searchStr);
-		return {
-			assignee: sp.get("assignee"),
-			task: sp.get("task"),
-		};
-	}, [searchStr]);
+	const members = membersResp?.items ?? [];
+	const activeMembers = useMemo(() => members.filter((m) => !m.disabled), [members]);
+
+	const departments = useMemo(() => {
+		const set = new Set<string>();
+		for (const m of activeMembers) {
+			if (m.department.trim()) set.add(m.department.trim());
+		}
+		return Array.from(set).sort((a, b) => a.localeCompare(b, "zh-CN"));
+	}, [activeMembers]);
+
+	const filteredMembers = useMemo(() => {
+		const kw = memberQuery.trim().toLowerCase();
+		const list = activeMembers.filter((m) => {
+			if (deptFilter !== "all" && m.department.trim() !== deptFilter) return false;
+			if (!kw) return true;
+			return [m.display_name, m.department, m.phone].some((s) =>
+				s.toLowerCase().includes(kw),
+			);
+		});
+		if (sortMode === "risk") {
+			return [...list].sort((a, b) => {
+				if (b.task_risk_count !== a.task_risk_count) {
+					return b.task_risk_count - a.task_risk_count;
+				}
+				if (b.rect_rejected !== a.rect_rejected) {
+					return b.rect_rejected - a.rect_rejected;
+				}
+				return a.average_progress - b.average_progress;
+			});
+		}
+		return list;
+	}, [activeMembers, deptFilter, memberQuery, sortMode]);
 
 	const isSuper = admin.role === "super_admin";
 	const isHome = pathname === "/admin" || pathname === "/admin/";
@@ -121,39 +123,6 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 	);
 	const totalAlertCount = riskIssues.length + rectReviewCount;
 
-	// 支持按工作名称或工作成员姓名同时检索，命中成员时自动展开所属工作
-	const { filteredProjects, memberMatchedProjectIds } = useMemo(() => {
-		const kw = projectQuery.trim().toLowerCase();
-		if (!kw) {
-			return {
-				filteredProjects: projects,
-				memberMatchedProjectIds: new Set<string>(),
-			};
-		}
-		const matchedByMember = new Set<string>();
-		for (const u of systemUsers) {
-			const hit = [u.display_name, u.department ?? "", u.phone ?? ""].some((s) =>
-				s.toLowerCase().includes(kw),
-			);
-			if (hit) {
-				for (const p of u.projects ?? []) {
-					matchedByMember.add(p.id);
-				}
-			}
-		}
-		const list = projects.filter(
-			(p) =>
-				p.title.toLowerCase().includes(kw) ||
-				p.description.toLowerCase().includes(kw) ||
-				matchedByMember.has(p.id),
-		);
-		return {
-			filteredProjects: list,
-			memberMatchedProjectIds: matchedByMember,
-		};
-	}, [projects, systemUsers, projectQuery]);
-
-	// 路由或查询参数变化时自动关闭移动端抽屉
 	useEffect(() => {
 		if (pathname || searchStr) setMobileDrawerOpen(false);
 	}, [pathname, searchStr]);
@@ -164,25 +133,12 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 		if (isReports) return "报表与导出";
 		if (isUsers) return "用户管理";
 		if (isAccounts) return "管理员管理";
-		const proj = projects.find((p) => pathname === `/admin/projects/${p.id}`);
-		if (proj) return proj.title;
+		const mem = members.find((m) => pathname === `/admin/members/${m.id}`);
+		if (mem) return mem.display_name;
 		const rectForm = forms.find((f) => pathname.startsWith(`/admin/forms/${f.id}`));
 		if (rectForm) return rectForm.title;
 		return "LiteGrid";
-	}, [pathname, isHome, isRisk, isReports, isUsers, isAccounts, projects, forms]);
-
-	const handleDeleteProject = async (p: FormSummaryDTO) => {
-		if (!window.confirm(`确定删除工作「${p.title}」及其全部任务和整改表单吗？`)) return;
-		try {
-			await deleteProject.mutateAsync(p.id);
-			toast.success(`已删除工作「${p.title}」`);
-			if (pathname === `/admin/projects/${p.id}`) {
-				await navigate({ to: "/admin" });
-			}
-		} catch (err) {
-			toast.error(err instanceof Error ? err.message : "删除工作失败");
-		}
-	};
+	}, [pathname, isHome, isRisk, isReports, isUsers, isAccounts, members, forms]);
 
 	const sidebarContent = (
 		<div className="flex h-full flex-col bg-[#0f172a] text-slate-200 select-none">
@@ -217,7 +173,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 					className="mt-3 flex h-8 w-full items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-800/70 px-2.5 text-xs text-slate-400 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-slate-200"
 				>
 					<Search className="size-3.5 shrink-0" />
-					<span className="flex-1 text-left">快速跳转工作或表单…</span>
+					<span className="flex-1 text-left">快速跳转人员或整改表单…</span>
 					<kbd className="hidden rounded border border-slate-600 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 sm:inline-block">
 						⌘K
 					</kbd>
@@ -240,7 +196,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 						</NavIcon>
 						<span className="flex-1 truncate">工作总览</span>
 						<span className="num rounded bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-400">
-							{projects.length}
+							{activeMembers.length}
 						</span>
 					</Link>
 
@@ -273,86 +229,149 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 				</nav>
 			</div>
 
-			{/* 分组 2：可展开三级工作树（工作 ▸ 成员 ▸ 任务） */}
+			{/* 分组 2：人员列表（支持搜索、按部门筛选、风险优先排序、点击进入个人工作看板） */}
 			<div className="flex min-h-0 flex-1 flex-col border-t border-slate-800/80 px-3 pt-3">
 				<div className="mb-2 flex items-center justify-between px-2">
 					<span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-						<FolderKanban className="size-3.5 text-indigo-400" />
-						{isSuper ? "全部工作" : "我的工作"} ({filteredProjects.length})
+						<Users className="size-3.5 text-indigo-400" />
+						人员列表 ({filteredMembers.length})
 					</span>
 					<button
 						type="button"
 						onClick={() => {
 							setMobileDrawerOpen(false);
-							setCreateProjOpen(true);
+							setAddMemberOpen(true);
 						}}
-						aria-label="新建工作"
-						title="新建工作"
+						aria-label="新增人员"
+						title="新增人员"
 						className="inline-flex h-6 items-center gap-0.5 rounded-md bg-indigo-500/20 px-1.5 text-[11px] font-medium text-indigo-300 transition-colors hover:bg-indigo-500 hover:text-white"
 					>
-						<Plus className="size-3.5" />
-						<span>新建</span>
+						<UserPlus className="size-3" />
+						<span>新增</span>
 					</button>
 				</div>
 
-				<label className="relative mb-2 block">
+				<label className="relative mb-1.5 block">
 					<Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-500" />
 					<input
 						type="text"
-						value={projectQuery}
-						onChange={(e) => setProjectQuery(e.target.value)}
-						placeholder="筛选工作或成员姓名…"
-						aria-label="筛选工作或成员"
+						value={memberQuery}
+						onChange={(e) => setMemberQuery(e.target.value)}
+						placeholder="搜索姓名、部门或手机号…"
+						aria-label="搜索人员列表"
 						className="h-8 w-full rounded-lg border border-slate-800 bg-slate-900/90 pr-2.5 pl-8 text-xs text-slate-200 placeholder:text-slate-500 outline-none focus:border-indigo-500"
 					/>
 				</label>
 
+				{/* 部门筛选 + 风险优先排序 */}
+				<div className="mb-2 flex items-center gap-1.5">
+					{departments.length > 0 && (
+						<select
+							aria-label="按部门筛选人员"
+							value={deptFilter}
+							onChange={(e) => setDeptFilter(e.target.value)}
+							className="h-7 min-w-0 flex-1 rounded-md border border-slate-800 bg-slate-900/90 px-2 text-[11px] text-slate-300 outline-none focus:border-indigo-500"
+						>
+							<option value="all">全部部门</option>
+							{departments.map((d) => (
+								<option key={d} value={d}>
+									{d}
+								</option>
+							))}
+						</select>
+					)}
+					<button
+						type="button"
+						onClick={() => setSortMode((s) => (s === "default" ? "risk" : "default"))}
+						title="切换排序方式"
+						className={cn(
+							"inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors",
+							sortMode === "risk"
+								? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+								: "border-slate-800 bg-slate-900/90 text-slate-400 hover:border-slate-700 hover:text-slate-200",
+						)}
+					>
+						<ArrowDownUp className="size-3" />
+						<span>{sortMode === "risk" ? "风险优先" : "默认序"}</span>
+					</button>
+				</div>
+
 				<ScrollArea
 					className="min-h-0 flex-1"
 					fadeColor="#0f172a"
-					viewportClassName="flex flex-col gap-0.5 p-0 pb-2"
-					aria-label="工作列表"
+					viewportClassName="flex flex-col gap-1 p-0 pb-2"
+					aria-label="人员列表"
 				>
-					{filteredProjects.length === 0 && (
+					{filteredMembers.length === 0 && (
 						<div className="px-2 py-6 text-center text-xs text-slate-500">
-							{projects.length === 0 ? "暂无工作，点击上方新建" : "无匹配工作或成员"}
+							{activeMembers.length === 0
+								? "暂无人员，点击上方「新增」添加"
+								: "无匹配人员"}
 						</div>
 					)}
-					{filteredProjects.map((p) => {
-						const isActiveProject = pathname === `/admin/projects/${p.id}`;
-						const canManageProject = isSuper || p.created_by === admin.id;
+					{filteredMembers.map((m) => {
+						const active = pathname === `/admin/members/${m.id}`;
 						return (
-							<ProjectTreeNode
-								key={p.id}
-								project={p}
-								isActiveProject={isActiveProject}
-								activeAssigneeId={isActiveProject ? activeParams.assignee : null}
-								activeTaskId={isActiveProject ? activeParams.task : null}
-								canManageProject={canManageProject}
-								searchQuery={projectQuery.trim()}
-								forceExpand={memberMatchedProjectIds.has(p.id)}
-								onEdit={() => {
-									setMobileDrawerOpen(false);
-									setEditingProject(p);
-								}}
-								onDelete={() => void handleDeleteProject(p)}
-								onSelectMember={(assigneeId) => {
-									setMobileDrawerOpen(false);
-									void navigate({
-										to: "/admin/projects/$projectId",
-										params: { projectId: p.id },
-										search: { assignee: assigneeId },
-									});
-								}}
-								onSelectTask={(assigneeId, taskId) => {
-									setMobileDrawerOpen(false);
-									void navigate({
-										to: "/admin/projects/$projectId",
-										params: { projectId: p.id },
-										search: { assignee: assigneeId, task: taskId },
-									});
-								}}
-							/>
+							<Link
+								key={m.id}
+								to="/admin/members/$userId"
+								params={{ userId: m.id }}
+								aria-current={active ? "page" : undefined}
+								className={cn(
+									"group flex items-center gap-2 rounded-lg px-2 py-2 transition-colors",
+									active
+										? "bg-indigo-500/20 text-white shadow-[inset_0_0_0_1px_rgba(129,140,248,0.34)]"
+										: "text-slate-300 hover:bg-slate-800/80 hover:text-white",
+								)}
+							>
+								<span
+									className={cn(
+										"flex size-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold",
+										active
+											? "bg-indigo-500 text-white"
+											: "bg-slate-800 text-slate-200 group-hover:bg-slate-700",
+									)}
+								>
+									{m.display_name.slice(0, 1)}
+								</span>
+								<div className="min-w-0 flex-1 leading-tight">
+									<div className="flex items-center gap-1.5">
+										<span className="truncate text-[13px] font-medium">
+											{m.display_name}
+										</span>
+										{m.task_risk_count > 0 && (
+											<span className="num shrink-0 rounded bg-rose-500/25 px-1 py-0.5 text-[10px] font-semibold text-rose-300">
+												{m.task_risk_count} 警
+											</span>
+										)}
+									</div>
+									<div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+										<span className="truncate">
+											{m.department || "未设部门"}
+										</span>
+										<span className="text-slate-600">·</span>
+										<span className="num shrink-0">{m.task_total} 任务</span>
+									</div>
+								</div>
+								<div className="flex shrink-0 items-center gap-1">
+									<ProgressRing
+										value={m.average_progress / 100}
+										size={16}
+										stroke={2.2}
+										trackColor="rgba(148,163,184,0.22)"
+										color={
+											m.average_progress >= 100
+												? "#34d399"
+												: m.task_risk_count > 0
+													? "#fb7185"
+													: "#818cf8"
+										}
+									/>
+									<span className="num w-7 text-right text-[10.5px] text-slate-400">
+										{m.average_progress}%
+									</span>
+								</div>
+							</Link>
 						);
 					})}
 				</ScrollArea>
@@ -363,7 +382,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 				<div className="px-2 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
 					组织与权限
 				</div>
-				<nav className="flex flex-col gap-0.5" aria-label="组织管理">
+				<nav className="flex flex-col gap-0.5" aria-label="权限导航">
 					<Link
 						to="/admin/users"
 						aria-current={isUsers ? "page" : undefined}
@@ -390,488 +409,230 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 			</div>
 
 			{/* 底部账号卡片 */}
-			<div className="flex shrink-0 items-center gap-2.5 border-t border-slate-800 bg-slate-950/60 px-3.5 py-3">
-				<span className="font-num flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/25 text-xs font-bold text-indigo-200 ring-1 ring-inset ring-indigo-400/30">
-					{admin.display_name.slice(0, 1).toUpperCase()}
-				</span>
-				<div className="min-w-0 flex-1 leading-tight">
-					<div className="truncate text-[13px] font-medium text-white">
-						{admin.display_name}
+			<div className="shrink-0 border-t border-slate-800 bg-slate-950/50 px-3.5 py-3">
+				<div className="flex items-center gap-2.5">
+					<div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/20 text-xs font-bold text-indigo-300 ring-1 ring-indigo-500/30">
+						{admin.display_name.slice(0, 1)}
 					</div>
-					<div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
-						<span
-							className={cn(
-								"inline-block size-1.5 rounded-full",
-								isSuper ? "bg-indigo-400" : "bg-emerald-400",
-							)}
-						/>
-						<span>{isSuper ? "超级管理员" : "工作管理员"}</span>
+					<div className="min-w-0 flex-1 leading-tight">
+						<div className="truncate text-[13px] font-medium text-white">
+							{admin.display_name}
+						</div>
+						<div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+							<span>{isSuper ? "超级管理员" : "管理员"}</span>
+							<span>·</span>
+							<span className="truncate font-mono">{admin.username}</span>
+						</div>
 					</div>
+					<button
+						type="button"
+						onClick={onLogout}
+						aria-label="退出登录"
+						title="退出登录"
+						className="flex size-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+					>
+						<LogOut className="size-4" />
+					</button>
 				</div>
-				<button
-					type="button"
-					onClick={onLogout}
-					aria-label="退出登录"
-					title="退出登录"
-					className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs text-slate-400 transition-colors hover:bg-rose-500/15 hover:text-rose-300"
-				>
-					<LogOut className="size-3.5" />
-					<span className="sr-only sm:not-sr-only">退出</span>
-				</button>
 			</div>
 		</div>
 	);
 
 	return (
 		<>
-			{/* 移动端顶部紧凑导航条 */}
-			<header className="flex h-13 shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-[#0f172a] px-3 text-white md:hidden">
+			{/* 移动端顶部固定栏 */}
+			<header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-[#0f172a] px-3 text-white md:hidden">
 				<div className="flex min-w-0 items-center gap-2">
 					<button
 						type="button"
 						onClick={() => setMobileDrawerOpen(true)}
 						aria-label="打开导航菜单"
-						className="flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-200 hover:bg-slate-800 active:bg-slate-700"
+						className="flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white"
 					>
 						<Menu className="size-5" />
 					</button>
-					<Link to="/admin" aria-label="LiteGrid 首页" className="shrink-0">
-						<LogoMark size={24} />
-					</Link>
-					<span className="truncate text-sm font-semibold text-white">
-						{currentTitle}
-					</span>
+					<LogoMark size={22} />
+					<span className="truncate text-sm font-semibold">{currentTitle}</span>
 				</div>
-
 				<div className="flex shrink-0 items-center gap-1">
 					<button
 						type="button"
 						onClick={openPalette}
-						aria-label="快速搜索"
-						className="flex size-9 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800"
+						aria-label="全局搜索"
+						className="flex size-9 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white"
 					>
 						<Search className="size-4" />
 					</button>
-					<Link
-						to="/admin/projects/risk"
-						aria-label="待办与风险"
-						className="relative flex size-9 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800"
+					<button
+						type="button"
+						onClick={() => setAddMemberOpen(true)}
+						aria-label="新增人员"
+						className="inline-flex h-8 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 text-xs font-medium text-white hover:bg-indigo-500"
 					>
-						<AlertTriangle className="size-4" />
-						{totalAlertCount > 0 && (
-							<span className="num absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
-								{totalAlertCount > 99 ? "99+" : totalAlertCount}
-							</span>
-						)}
-					</Link>
+						<UserPlus className="size-3.5" />
+						<span>人员</span>
+					</button>
 				</div>
 			</header>
 
-			{/* 移动端左侧滑出完整导航抽屉 */}
+			{/* 移动端抽屉遮罩与侧栏 */}
 			{mobileDrawerOpen && (
-				<div
-					className="fixed inset-0 z-50 flex md:hidden"
-					role="dialog"
-					aria-modal="true"
-					aria-label="导航菜单"
-				>
-					<div
-						className="fixed inset-0 bg-slate-950/60 backdrop-blur-[2px]"
+				<div className="fixed inset-0 z-50 flex md:hidden">
+					<button
+						type="button"
+						aria-label="关闭菜单遮罩"
 						onClick={() => setMobileDrawerOpen(false)}
+						className="fixed inset-0 bg-slate-950/60 backdrop-blur-[1px]"
 					/>
-					<div className="relative z-10 flex h-full w-[290px] max-w-[88vw] flex-col shadow-2xl">
+					<aside className="relative z-10 flex h-full w-[280px] max-w-[84vw] flex-col shadow-2xl">
 						{sidebarContent}
-					</div>
+					</aside>
 				</div>
 			)}
 
 			{/* 桌面端固定左侧侧边栏 */}
-			<aside
-				className="hidden w-[268px] shrink-0 flex-col border-r border-slate-800 md:flex"
-				aria-label="侧栏"
-			>
+			<aside className="hidden h-full w-[256px] shrink-0 flex-col border-r border-slate-800 md:flex">
 				{sidebarContent}
 			</aside>
 
-			<ProjectFormModal
-				open={createProjOpen}
-				onClose={() => setCreateProjOpen(false)}
-				submitting={createProject.isPending}
+			{/* 侧栏快捷新增人员弹窗 */}
+			<QuickAddMemberModal
+				open={addMemberOpen}
+				onClose={() => setAddMemberOpen(false)}
+				submitting={createUser.isPending}
 				onSubmit={async (payload) => {
-					const created = await createProject.mutateAsync(payload);
-					toast.success(`已创建工作「${created.title}」`);
-					setCreateProjOpen(false);
+					const created = await createUser.mutateAsync(payload);
+					toast.success(`已新增人员「${created.display_name}」`);
+					setAddMemberOpen(false);
 					await navigate({
-						to: "/admin/projects/$projectId",
-						params: { projectId: created.id },
+						to: "/admin/members/$userId",
+						params: { userId: created.id },
 					});
-				}}
-			/>
-
-			<ProjectFormModal
-				open={Boolean(editingProject)}
-				editing={editingProject}
-				onClose={() => setEditingProject(null)}
-				submitting={updateProjectById.isPending}
-				onSubmit={async (payload) => {
-					if (!editingProject) return;
-					await updateProjectById.mutateAsync({
-						projectId: editingProject.id,
-						...payload,
-					});
-					toast.success("工作信息已更新");
-					setEditingProject(null);
 				}}
 			/>
 		</>
 	);
 }
 
-interface ProjectTreeNodeProps {
-	project: FormSummaryDTO;
-	isActiveProject: boolean;
-	activeAssigneeId: string | null;
-	activeTaskId: string | null;
-	canManageProject: boolean;
-	searchQuery: string;
-	forceExpand: boolean;
-	onEdit: () => void;
-	onDelete: () => void;
-	onSelectMember: (assigneeId: string) => void;
-	onSelectTask: (assigneeId: string, taskId: string) => void;
-}
-
-function ProjectTreeNode({
-	project,
-	isActiveProject,
-	activeAssigneeId,
-	activeTaskId,
-	canManageProject,
-	searchQuery,
-	forceExpand,
-	onEdit,
-	onDelete,
-	onSelectMember,
-	onSelectTask,
-}: ProjectTreeNodeProps) {
-	const [expanded, setExpanded] = useState(isActiveProject || forceExpand);
-
-	useEffect(() => {
-		if (isActiveProject || forceExpand) {
-			setExpanded(true);
-		}
-	}, [isActiveProject, forceExpand]);
-
-	const avg = project.average_progress ?? project.progress.completion_rate ?? 0;
-	const hasRisk = (project.overdue_count ?? 0) + (project.red_alert_count ?? 0) > 0;
-	const projectRowActive = isActiveProject && !activeAssigneeId && !activeTaskId;
-
-	return (
-		<div className="space-y-0.5">
-			<div
-				className={cn(
-					"group flex h-9 w-full items-center gap-1 rounded-lg px-1.5 text-[13px] font-medium transition-colors",
-					projectRowActive
-						? NAV_ON
-						: isActiveProject
-							? "bg-slate-800/75 text-white"
-							: NAV_OFF,
-				)}
-			>
-				<button
-					type="button"
-					onClick={() => setExpanded((v) => !v)}
-					aria-label={
-						expanded ? `收起工作：${project.title}` : `展开工作：${project.title}`
-					}
-					aria-expanded={expanded}
-					className="flex size-5 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-700/80 hover:text-white"
-				>
-					<ChevronRight
-						className={cn("size-3.5 transition-transform", expanded && "rotate-90")}
-					/>
-				</button>
-
-				<Link
-					to="/admin/projects/$projectId"
-					params={{ projectId: project.id }}
-					aria-current={projectRowActive ? "page" : undefined}
-					className="flex min-w-0 flex-1 items-center gap-2 py-1"
-				>
-					<ProgressRing
-						value={avg / 100}
-						size={15}
-						stroke={2.2}
-						className={isActiveProject ? "text-indigo-400" : "text-slate-400"}
-					/>
-					<span className="min-w-0 flex-1 truncate">{project.title}</span>
-				</Link>
-
-				{canManageProject && (
-					<div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
-						<button
-							type="button"
-							aria-label={`修改工作：${project.title}`}
-							title="修改工作"
-							onClick={(e) => {
-								e.stopPropagation();
-								onEdit();
-							}}
-							className="flex size-5 items-center justify-center rounded text-slate-400 hover:bg-slate-700 hover:text-white"
-						>
-							<Pencil className="size-3" />
-						</button>
-						<button
-							type="button"
-							aria-label={`删除工作：${project.title}`}
-							title="删除工作"
-							onClick={(e) => {
-								e.stopPropagation();
-								onDelete();
-							}}
-							className="flex size-5 items-center justify-center rounded text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
-						>
-							<Trash2 className="size-3" />
-						</button>
-					</div>
-				)}
-
-				{hasRisk && (
-					<span
-						className="size-1.5 shrink-0 rounded-full bg-rose-400"
-						title="含超期或红色预警任务"
-					/>
-				)}
-				<span className="num shrink-0 pr-1 text-[11px] font-semibold text-slate-400">
-					{avg}%
-				</span>
-			</div>
-
-			{expanded && (
-				<ProjectTreeChildren
-					project={project}
-					activeAssigneeId={activeAssigneeId}
-					activeTaskId={activeTaskId}
-					searchQuery={searchQuery}
-					onSelectMember={onSelectMember}
-					onSelectTask={onSelectTask}
-				/>
-			)}
-		</div>
-	);
-}
-
-function ProjectTreeChildren({
-	project,
-	activeAssigneeId,
-	activeTaskId,
-	searchQuery,
-	onSelectMember,
-	onSelectTask,
+function QuickAddMemberModal({
+	open,
+	onClose,
+	submitting,
+	onSubmit,
 }: {
-	project: FormSummaryDTO;
-	activeAssigneeId: string | null;
-	activeTaskId: string | null;
-	searchQuery: string;
-	onSelectMember: (assigneeId: string) => void;
-	onSelectTask: (assigneeId: string, taskId: string) => void;
+	open: boolean;
+	onClose: () => void;
+	submitting?: boolean;
+	onSubmit: (payload: {
+		display_name: string;
+		phone?: string;
+		department?: string;
+		password?: string;
+	}) => Promise<void>;
 }) {
-	const { data: assignees = [], isLoading: loadingAssignees } = useAdminAssignees(project.id);
-	const { data: issues = [], isLoading: loadingIssues } = useAdminIssues(project.id, {});
-	const [expandedMembers, setExpandedMembers] = useState<Record<string, boolean>>({});
+	const [name, setName] = useState("");
+	const [phone, setPhone] = useState("");
+	const [dept, setDept] = useState("");
+	const [password, setPassword] = useState("");
 
-	const warnDays = project.warn_days_before ?? 5;
-	const urgentDays = project.urgent_days_before ?? 2;
-
-	const issuesByMember = useMemo(() => {
-		const map = new Map<string, IssueDTO[]>();
-		for (const iss of issues) {
-			const key = iss.assignee_id ?? "unassigned";
-			const arr = map.get(key) ?? [];
-			arr.push(iss);
-			map.set(key, arr);
-		}
-		return map;
-	}, [issues]);
-
-	const memberNodes = useMemo(() => {
-		const kw = searchQuery.toLowerCase();
-		const titleMatched =
-			!kw ||
-			project.title.toLowerCase().includes(kw) ||
-			project.description.toLowerCase().includes(kw);
-
-		const list: Array<{
-			id: string;
-			name: string;
-			subLabel: string;
-			tasks: IssueDTO[];
-			avg: number;
-			matchedByQuery: boolean;
-		}> = [];
-
-		for (const a of assignees) {
-			const tasks = issuesByMember.get(a.id) ?? [];
-			const matchedMember =
-				Boolean(kw) &&
-				(a.name.toLowerCase().includes(kw) ||
-					a.label.toLowerCase().includes(kw) ||
-					a.display_name.toLowerCase().includes(kw));
-			if (!titleMatched && !matchedMember) continue;
-			list.push({
-				id: a.id,
-				name: a.name,
-				subLabel: a.label,
-				tasks,
-				avg: computeAverageProgress(tasks),
-				matchedByQuery: matchedMember,
-			});
-		}
-
-		const unassignedTasks = issuesByMember.get("unassigned") ?? [];
-		if (unassignedTasks.length > 0 && titleMatched) {
-			list.push({
-				id: "unassigned",
-				name: "暂未指派",
-				subLabel: "",
-				tasks: unassignedTasks,
-				avg: computeAverageProgress(unassignedTasks),
-				matchedByQuery: false,
-			});
-		}
-		return list;
-	}, [assignees, issuesByMember, searchQuery, project.title, project.description]);
-
-	// 选中某成员或搜索命中该成员时自动展开其任务清单
 	useEffect(() => {
-		if (activeAssigneeId) {
-			setExpandedMembers((prev) =>
-				prev[activeAssigneeId] ? prev : { ...prev, [activeAssigneeId]: true },
-			);
+		if (!open) return;
+		setName("");
+		setPhone("");
+		setDept("");
+		setPassword("");
+	}, [open]);
+
+	const handleSubmit = async (e: FormEvent) => {
+		e.preventDefault();
+		if (!name.trim()) {
+			toast.error("请输入人员姓名");
+			return;
 		}
-	}, [activeAssigneeId]);
-
-	if (loadingAssignees || loadingIssues) {
-		return <div className="py-1.5 pl-7 text-[11px] text-slate-500">正在加载成员与任务…</div>;
-	}
-
-	if (memberNodes.length === 0) {
-		return (
-			<div className="py-1.5 pl-7 text-[11px] text-slate-500">
-				暂无工作成员（点击工作添加）
-			</div>
-		);
-	}
+		try {
+			await onSubmit({
+				display_name: name.trim(),
+				phone: phone.trim() || undefined,
+				department: dept.trim() || undefined,
+				password: password.trim() || undefined,
+			});
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : "新增人员失败");
+		}
+	};
 
 	return (
-		<div className="ml-3.5 space-y-0.5 border-l border-slate-800 pl-2">
-			{memberNodes.map((m) => {
-				const isMemberOpen = Boolean(expandedMembers[m.id] || m.matchedByQuery);
-				const isMemberActive = activeAssigneeId === m.id && !activeTaskId;
-				return (
-					<div key={m.id} className="space-y-0.5">
-						<div
-							className={cn(
-								"flex h-8 items-center gap-1 rounded-md px-1.5 text-xs transition-colors",
-								isMemberActive
-									? "bg-indigo-500/25 font-semibold text-white ring-1 ring-inset ring-indigo-400/35"
-									: "text-slate-300 hover:bg-slate-800/80 hover:text-white",
-							)}
-						>
-							<button
-								type="button"
-								onClick={() =>
-									setExpandedMembers((prev) => ({
-										...prev,
-										[m.id]: !isMemberOpen,
-									}))
-								}
-								aria-label={
-									isMemberOpen ? `收起${m.name}的任务` : `展开${m.name}的任务`
-								}
-								aria-expanded={isMemberOpen}
-								className="flex size-4 shrink-0 items-center justify-center rounded text-slate-500 hover:bg-slate-700 hover:text-slate-200"
-							>
-								<ChevronRight
-									className={cn(
-										"size-3 transition-transform",
-										isMemberOpen && "rotate-90",
-									)}
-								/>
-							</button>
-							<button
-								type="button"
-								onClick={() => {
-									setExpandedMembers((prev) => ({ ...prev, [m.id]: true }));
-									onSelectMember(m.id);
-								}}
-								className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left"
-							>
-								<span className="flex size-4 shrink-0 items-center justify-center rounded bg-slate-800 text-[10px] font-bold text-indigo-300">
-									{m.name.slice(0, 1)}
-								</span>
-								<span className="min-w-0 flex-1 truncate">{m.name}</span>
-								<span className="num shrink-0 text-[10px] text-slate-400">
-									{m.tasks.length}项 · {m.avg}%
-								</span>
-							</button>
-						</div>
-
-						{isMemberOpen && (
-							<div className="ml-3 space-y-0.5 border-l border-slate-800/80 pl-2">
-								{m.tasks.length === 0 ? (
-									<div className="py-1 pl-1.5 text-[11px] text-slate-500">
-										暂无指派任务
-									</div>
-								) : (
-									m.tasks.map((t) => {
-										const pct = getTaskProgressPct(t);
-										const alert = computeTaskAlert(t, warnDays, urgentDays);
-										const isTaskActive = activeTaskId === t.id;
-										const dotCls =
-											alert.level === "completed"
-												? "bg-emerald-400"
-												: alert.level === "overdue" ||
-														alert.level === "red" ||
-														t.status === "rejected"
-													? "bg-rose-400"
-													: alert.level === "yellow" ||
-															t.status === "partial"
-														? "bg-amber-400"
-														: "bg-indigo-400";
-										return (
-											<button
-												key={t.id}
-												type="button"
-												onClick={() => onSelectTask(m.id, t.id)}
-												className={cn(
-													"flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-[11px] transition-colors",
-													isTaskActive
-														? "bg-indigo-500/30 font-semibold text-white ring-1 ring-inset ring-indigo-400/40"
-														: "text-slate-400 hover:bg-slate-800/75 hover:text-slate-100",
-												)}
-											>
-												<span
-													className={cn(
-														"size-1.5 shrink-0 rounded-full",
-														dotCls,
-													)}
-												/>
-												<span className="min-w-0 flex-1 truncate">
-													{getIssueDisplayTitle(t)}
-												</span>
-												<span className="num shrink-0 text-[10px] text-slate-400">
-													{pct}%
-												</span>
-											</button>
-										);
-									})
-								)}
-							</div>
-						)}
+		<DialogShell
+			open={open}
+			onClose={onClose}
+			title="新增人员"
+			description="填写姓名即可创建；填入手机号后对方可用手机号+密码（默认 123456）登录个人看板。"
+			size="sm"
+		>
+			<form onSubmit={handleSubmit} className="space-y-4 px-1 pb-2">
+				<div className="space-y-3">
+					<label className="block space-y-1 text-xs">
+						<span className="font-semibold text-foreground">姓名 *</span>
+						<input
+							type="text"
+							required
+							value={name}
+							onChange={(e) => setName(e.target.value)}
+							placeholder="例如：张伟"
+							className="h-9 w-full rounded-lg border border-line bg-white px-3 text-xs outline-none focus:border-brand"
+						/>
+					</label>
+					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+						<label className="block space-y-1 text-xs">
+							<span className="font-semibold text-foreground">部门 / 岗位</span>
+							<input
+								type="text"
+								value={dept}
+								onChange={(e) => setDept(e.target.value)}
+								placeholder="例如：研发一组"
+								className="h-9 w-full rounded-lg border border-line bg-white px-3 text-xs outline-none focus:border-brand"
+							/>
+						</label>
+						<label className="block space-y-1 text-xs">
+							<span className="font-semibold text-foreground">手机号</span>
+							<input
+								type="text"
+								value={phone}
+								onChange={(e) => setPhone(e.target.value)}
+								placeholder="用于手机号登录（选填）"
+								className="h-9 w-full rounded-lg border border-line bg-white px-3 text-xs outline-none focus:border-brand"
+							/>
+						</label>
 					</div>
-				);
-			})}
-		</div>
+					<label className="block space-y-1 text-xs">
+						<span className="font-semibold text-foreground">初始登录密码</span>
+						<input
+							type="text"
+							value={password}
+							onChange={(e) => setPassword(e.target.value)}
+							placeholder="留空默认 123456"
+							className="h-9 w-full rounded-lg border border-line bg-white px-3 text-xs outline-none focus:border-brand"
+						/>
+					</label>
+				</div>
+
+				<div className="flex justify-end gap-2 pt-1">
+					<button
+						type="button"
+						onClick={onClose}
+						className="h-9 rounded-lg border border-line bg-white px-4 text-xs font-medium text-foreground hover:bg-paper"
+					>
+						取消
+					</button>
+					<button
+						type="submit"
+						disabled={submitting}
+						className="h-9 rounded-lg bg-brand px-4 text-xs font-semibold text-white hover:bg-brand-deep disabled:opacity-50"
+					>
+						{submitting ? "创建中…" : "创建并查看看板"}
+					</button>
+				</div>
+			</form>
+		</DialogShell>
 	);
 }

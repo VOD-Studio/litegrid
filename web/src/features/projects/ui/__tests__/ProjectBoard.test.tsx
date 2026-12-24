@@ -402,4 +402,46 @@ describe("ProjectGanttChart", () => {
 		fireEvent.click(screen.getByText("需求梳理"));
 		expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "t-1" }));
 	});
+
+	it("groups cross-container tasks into per-person swimlanes when assignees list is empty", () => {
+		const tasks = [
+			makeTask({
+				id: "t-a",
+				form_id: "f-1",
+				assignee_id: "old-a1",
+				assignee_user_id: "u-1",
+				assignee_name: "林晨",
+				assignee_label: "研发组",
+				title: "接口开发",
+				progress_pct: 50,
+			}),
+			makeTask({
+				id: "t-b",
+				form_id: "f-2",
+				assignee_id: "old-a2",
+				assignee_user_id: "u-1",
+				assignee_name: "林晨",
+				assignee_label: "研发组",
+				title: "联调自测",
+				progress_pct: 100,
+				status: "rectified",
+			}),
+			makeTask({
+				id: "t-c",
+				form_id: "f-2",
+				assignee_id: null,
+				assignee_user_id: null,
+				assignee_name: "",
+				assignee_label: "",
+				title: "未指派任务",
+				progress_pct: 0,
+				status: "pending",
+			}),
+		];
+
+		render(<ProjectGanttChart tasks={tasks} groupByMember onSelectTask={vi.fn()} />);
+
+		expect(screen.getByText(/林晨（研发组） · 2 项 · 均进度 75%/)).toBeTruthy();
+		expect(screen.getByText(/待认领 \/ 未指派 · 1 项/)).toBeTruthy();
+	});
 });

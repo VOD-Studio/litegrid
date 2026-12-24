@@ -78,6 +78,8 @@ export interface MultiTaskComposerSheetProps {
 	/** 当前管理员账号下「用户管理」中的全部普通用户（支持直接搜索并指派，后端自动加入本工作） */
 	systemUsers?: AdminDTO[];
 	defaultAssigneeId?: string;
+	/** 预设选中的系统用户 ID（来自「人员列表」详情看板时直接锁定目标人员） */
+	defaultUserId?: string;
 	memberDisplayName?: string;
 	projectWarnDays?: number;
 	projectUrgentDays?: number;
@@ -106,6 +108,7 @@ export function MultiTaskComposerSheet({
 	assignees = [],
 	systemUsers = [],
 	defaultAssigneeId,
+	defaultUserId,
 	memberDisplayName = "本人",
 	projectWarnDays = 5,
 	projectUrgentDays = 2,
@@ -114,7 +117,9 @@ export function MultiTaskComposerSheet({
 	onSubmit,
 }: MultiTaskComposerSheetProps) {
 	const todayISO = toISODate(new Date());
-	const initialAssignee = defaultAssigneeId || assignees[0]?.id || "";
+	const initialAssignee =
+		defaultAssigneeId ||
+		(defaultUserId ? `${USER_PREFIX}${defaultUserId}` : assignees[0]?.id || "");
 
 	// single_user: 批量指派给某位指定用户；per_task: 每行独立指定负责人
 	const [assignMode, setAssignMode] = useState<"single_user" | "per_task">("single_user");
@@ -219,7 +224,9 @@ export function MultiTaskComposerSheet({
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 每次打开重置草稿
 	useEffect(() => {
 		if (!open) return;
-		const aId = defaultAssigneeId || assignees[0]?.id || "";
+		const aId =
+			defaultAssigneeId ||
+			(defaultUserId ? `${USER_PREFIX}${defaultUserId}` : assignees[0]?.id || "");
 		setAssignMode("single_user");
 		setDefAssignee(aId);
 		setDefStart(todayISO);
@@ -234,7 +241,7 @@ export function MultiTaskComposerSheet({
 		setQuickUserPhone("");
 		setQuickUserDept("");
 		setQuickUserPwd("");
-	}, [open, defaultAssigneeId]);
+	}, [open, defaultAssigneeId, defaultUserId]);
 
 	const openQuickAddUser = (targetRowKey: string | null, presetName = "") => {
 		setQuickUserRowKey(targetRowKey);

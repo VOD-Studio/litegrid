@@ -161,11 +161,11 @@ export function ProjectGanttChart({
 	const groups = useMemo(() => {
 		if (!groupByMember) return [{ key: "all", header: null as string | null, items: tasks }];
 		const out: Array<{ key: string; header: string; items: IssueDTO[] }> = [];
-		const seen = new Set<string>();
+		const assignedIds = new Set<string>();
 		for (const a of assignees) {
 			const list = tasks.filter((t) => t.assignee_id === a.id);
 			if (list.length > 0) {
-				seen.add(a.id);
+				for (const t of list) assignedIds.add(t.id);
 				out.push({
 					key: a.id,
 					header: `${a.name}${a.label ? `（${a.label}）` : ""} · ${list.length} 项 · 均进度 ${computeAverageProgress(list)}%`,
@@ -173,12 +173,38 @@ export function ProjectGanttChart({
 				});
 			}
 		}
-		const rest = tasks.filter((t) => !t.assignee_id || !seen.has(t.assignee_id));
-		if (rest.length > 0) {
+		const remaining = tasks.filter((t) => !assignedIds.has(t.id));
+		const byPerson = new Map<string, { name: string; label: string; items: IssueDTO[] }>();
+		const unassigned: IssueDTO[] = [];
+		for (const t of remaining) {
+			const personKey = t.assignee_user_id || t.assignee_name.trim();
+			if (!personKey) {
+				unassigned.push(t);
+				continue;
+			}
+			const existing = byPerson.get(personKey);
+			if (existing) {
+				existing.items.push(t);
+			} else {
+				byPerson.set(personKey, {
+					name: t.assignee_name.trim() || "未命名成员",
+					label: t.assignee_label.trim(),
+					items: [t],
+				});
+			}
+		}
+		for (const [k, g] of byPerson.entries()) {
+			out.push({
+				key: `u:${k}`,
+				header: `${g.name}${g.label ? `（${g.label}）` : ""} · ${g.items.length} 项 · 均进度 ${computeAverageProgress(g.items)}%`,
+				items: g.items,
+			});
+		}
+		if (unassigned.length > 0) {
 			out.push({
 				key: "unassigned",
-				header: `待认领 / 其他 · ${rest.length} 项`,
-				items: rest,
+				header: `待认领 / 未指派 · ${unassigned.length} 项`,
+				items: unassigned,
 			});
 		}
 		return out;

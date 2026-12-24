@@ -1,21 +1,19 @@
 import type { AdminDTO } from "@entities/admin/model/types";
 import { useMe } from "@features/auth/api/auth-api";
+import { useAdminMembersOverview } from "@features/projects/api/members-api";
 import {
-	useAdminProjects,
 	useAdminUsers,
 	useBatchImportUsers,
 	useCreateAdminUser,
 	useDeleteAdminUser,
 	useImportUsersXlsx,
-	useSetUserProjects,
 	useUpdateAdminUser,
 } from "@features/projects/api/projects-api";
-import { ProjectScopeModal } from "@features/projects/ui/ProjectActionModals";
 import { BatchImportMembersModal } from "@features/projects/ui/ProjectModals";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Sheet } from "@shared/ui/Sheet";
-import { createFileRoute } from "@tanstack/react-router";
-import { FileInput, FolderKanban, Plus, Search, Trash2, X } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowRight, FileInput, Plus, Search, Trash2, X } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -25,40 +23,57 @@ export const Route = createFileRoute("/admin/users")({
 
 /**
  * 用户管理中心：
- * - 以工作为纽带组织和连接普通用户，支持查看/配置每位用户参与的多个工作，并按参与工作筛选；
- * - 管理员可新增/修改普通用户及配置其工作参与关系；禁用或删除全局账号仅限超级管理员操作；
- * - 批量导入使用准确的向内进入图标（FileInput），移动端自动切换为卡片式排版。
+ * - 维护人员账号（姓名、手机号、部门、登录密码），实时展示每位人员的任务与整改进度；
+ * - 点击任意人员的「查看看板」即可直达其个人甘特图、任务清单与整改表单；
+ * - 禁用或删除全局账号仅限超级管理员操作。
  */
 function AdminUsersPage() {
 	const { data: me } = useMe();
 	const isSuper = me?.role === "super_admin";
 
 	const { data: users = [], isLoading } = useAdminUsers();
-	const { data: projects = [] } = useAdminProjects("");
+	const { data: overviewResp } = useAdminMembersOverview();
 	const createUser = useCreateAdminUser();
 	const updateUser = useUpdateAdminUser();
 	const deleteUser = useDeleteAdminUser();
 	const batchImport = useBatchImportUsers();
 	const importXlsx = useImportUsersXlsx();
-	const setUserProjects = useSetUserProjects();
+
+	const statsById = useMemo(() => {
+		const m = new Map<
+			string,
+			typeof overviewResp extends { items: (infer T)[] } | undefined ? T : never
+		>();
+		for (const item of overviewResp?.items ?? []) {
+			m.set(item.id, item);
+		}
+		return m;
+	}, [overviewResp]);
 
 	const [q, setQ] = useState("");
-	const [projectFilter, setProjectFilter] = useState("all");
+	const [deptFilter, setDeptFilter] = useState("all");
 	const [formModal, setFormModal] = useState<{ open: boolean; editing: AdminDTO | null }>({
 		open: false,
 		editing: null,
 	});
-	const [projectModalUser, setProjectModalUser] = useState<AdminDTO | null>(null);
 	const [importOpen, setImportOpen] = useState(false);
+
+	const departments = useMemo(() => {
+		const set = new Set<string>();
+		for (const u of users) {
+			if (u.department?.trim()) set.add(u.department.trim());
+		}
+		return Array.from(set).sort((a, b) => a.localeCompare(b, "zh-CN"));
+	}, [users]);
 
 	const filtered = useMemo(() => {
 		const kw = q.trim().toLowerCase();
 		return users.filter((u) => {
-			if (projectFilter === "none" && (u.projects?.length ?? 0) > 0) return false;
+			if (deptFilter === "none" && u.department?.trim()) return false;
 			if (
-				projectFilter !== "all" &&
-				projectFilter !== "none" &&
-				!(u.projects ?? []).some((p) => p.id === projectFilter)
+				deptFilter !== "all" &&
+				deptFilter !== "none" &&
+				u.department?.trim() !== deptFilter
 			) {
 				return false;
 			}
@@ -67,7 +82,7 @@ function AdminUsersPage() {
 				s.toLowerCase().includes(kw),
 			);
 		});
-	}, [users, q, projectFilter]);
+	}, [users, q, deptFilter]);
 
 	const existingKeys = useMemo(
 		() => new Set(users.map((u) => `${u.display_name}\u0000${u.department ?? ""}`)),
@@ -83,7 +98,7 @@ function AdminUsersPage() {
 							用户管理
 						</h1>
 						<p className="mt-1 text-xs text-muted">
-							维护系统普通用户账号及多工作参与关系；用户加入工作后即可参与对应工作的任务推进与验收整改。
+							集中维护人员账号、登录手机号与部门信息，支持批量文本/Excel 导入。
 							{!isSuper && "（全局禁用/删除账号仅限超级管理员）"}
 						</p>
 					</div>
@@ -119,16 +134,16 @@ function AdminUsersPage() {
 						/>
 					</label>
 					<select
-						aria-label="按参与工作筛选"
-						value={projectFilter}
-						onChange={(e) => setProjectFilter(e.target.value)}
+						aria-label="按部门筛选"
+						value={deptFilter}
+						onChange={(e) => setDeptFilter(e.target.value)}
 						className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-foreground outline-none focus:border-brand"
 					>
-						<option value="all">全部工作成员</option>
-						<option value="none">未加入任何工作</option>
-						{projects.map((p) => (
-							<option key={p.id} value={p.id}>
-								{p.title}
+						<option value="all">全部部门</option>
+						<option value="none">未设部门</option>
+						{departments.map((d) => (
+							<option key={d} value={d}>
+								{d}
 							</option>
 						))}
 					</select>
@@ -153,115 +168,126 @@ function AdminUsersPage() {
 							暂无符合条件的用户
 						</div>
 					)}
-					{filtered.map((u) => (
-						<div
-							key={u.id}
-							className="space-y-2.5 rounded-xl border border-border bg-white p-3.5 text-xs"
-						>
-							<div className="flex items-start justify-between gap-2">
-								<div className="flex min-w-0 items-center gap-2.5">
-									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft font-bold text-brand-deep">
-										{u.display_name.slice(0, 1)}
-									</span>
-									<div className="min-w-0">
-										<div className="truncate font-semibold text-foreground">
-											{u.display_name}
-										</div>
-										<div className="mt-0.5 text-[11px] text-muted">
-											{u.phone ? (
-												<span className="num font-medium text-ink-2">
-													{u.phone}
-												</span>
-											) : (
-												<span>未填手机号</span>
-											)}
-											{u.department ? ` · ${u.department}` : ""}
+					{filtered.map((u) => {
+						const st = statsById.get(u.id);
+						return (
+							<div
+								key={u.id}
+								className="space-y-2.5 rounded-xl border border-border bg-white p-3.5 text-xs"
+							>
+								<div className="flex items-start justify-between gap-2">
+									<div className="flex min-w-0 items-center gap-2.5">
+										<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft font-bold text-brand-deep">
+											{u.display_name.slice(0, 1)}
+										</span>
+										<div className="min-w-0">
+											<div className="truncate font-semibold text-foreground">
+												{u.display_name}
+											</div>
+											<div className="mt-0.5 text-[11px] text-muted">
+												{u.phone ? (
+													<span className="num font-medium text-ink-2">
+														{u.phone}
+													</span>
+												) : (
+													<span>未填手机号</span>
+												)}
+												{u.department ? ` · ${u.department}` : ""}
+											</div>
 										</div>
 									</div>
+									<span
+										className={
+											u.disabled
+												? "shrink-0 rounded-md bg-st-rej-soft px-2 py-0.5 text-[11px] font-medium text-st-rej-fg"
+												: "shrink-0 rounded-md bg-st-ok-soft px-2 py-0.5 text-[11px] font-medium text-st-ok-fg"
+										}
+									>
+										{u.disabled ? "已禁用" : "正常"}
+									</span>
 								</div>
-								<span
-									className={
-										u.disabled
-											? "shrink-0 rounded-md bg-st-rej-soft px-2 py-0.5 text-[11px] font-medium text-st-rej-fg"
-											: "shrink-0 rounded-md bg-st-ok-soft px-2 py-0.5 text-[11px] font-medium text-st-ok-fg"
-									}
-								>
-									{u.disabled ? "已禁用" : "正常"}
-								</span>
-							</div>
 
-							<div className="flex flex-wrap items-center gap-1">
-								{(u.projects?.length ?? 0) === 0 ? (
-									<span className="text-[11px] text-muted">尚未加入工作</span>
-								) : (
-									(u.projects ?? []).map((p) => (
-										<span
-											key={p.id}
-											className="rounded border border-indigo-200 bg-brand-soft px-1.5 py-0.5 text-[11px] font-medium text-brand-deep"
-										>
-											{p.title}
-										</span>
-									))
-								)}
-							</div>
+								<div className="flex flex-wrap items-center gap-3 rounded-lg bg-paper px-3 py-2 text-[11px] text-muted">
+									<span>
+										任务{" "}
+										<strong className="num text-foreground">
+											{st?.task_total ?? 0}
+										</strong>
+									</span>
+									<span>
+										均进度{" "}
+										<strong className="num text-brand">
+											{st?.average_progress ?? 0}%
+										</strong>
+									</span>
+									<span>
+										整改{" "}
+										<strong className="num text-foreground">
+											{st?.rect_rectified ?? 0}/{st?.rect_total ?? 0}
+										</strong>
+									</span>
+								</div>
 
-							<div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-border pt-2.5">
-								<button
-									type="button"
-									onClick={() => setProjectModalUser(u)}
-									className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-soft px-2.5 font-semibold whitespace-nowrap text-brand-deep"
-								>
-									<FolderKanban className="size-3.5" />
-									配置工作
-								</button>
-								<button
-									type="button"
-									onClick={() => setFormModal({ open: true, editing: u })}
-									className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 font-medium whitespace-nowrap text-ink-2"
-								>
-									编辑
-								</button>
-								{isSuper && (
-									<>
-										<button
-											type="button"
-											onClick={async () => {
-												await updateUser.mutateAsync({
-													id: u.id,
-													disabled: !u.disabled,
-												});
-												toast.success(
-													u.disabled
-														? `已启用「${u.display_name}」`
-														: `已禁用「${u.display_name}」`,
-												);
-											}}
-											className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 font-medium whitespace-nowrap text-muted"
-										>
-											{u.disabled ? "启用" : "禁用"}
-										</button>
-										<button
-											type="button"
-											aria-label="删除用户"
-											onClick={async () => {
-												if (
-													!window.confirm(
-														`确定删除用户「${u.display_name}」吗？`,
+								<div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-border pt-2.5">
+									<Link
+										to="/admin/members/$userId"
+										params={{ userId: u.id }}
+										className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-soft px-2.5 font-semibold whitespace-nowrap text-brand-deep"
+									>
+										查看看板
+										<ArrowRight className="size-3.5" />
+									</Link>
+									<button
+										type="button"
+										onClick={() => setFormModal({ open: true, editing: u })}
+										className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 font-medium whitespace-nowrap text-ink-2"
+									>
+										编辑
+									</button>
+									{isSuper && (
+										<>
+											<button
+												type="button"
+												onClick={async () => {
+													await updateUser.mutateAsync({
+														id: u.id,
+														disabled: !u.disabled,
+													});
+													toast.success(
+														u.disabled
+															? `已启用「${u.display_name}」`
+															: `已禁用「${u.display_name}」`,
+													);
+												}}
+												className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 font-medium whitespace-nowrap text-muted"
+											>
+												{u.disabled ? "启用" : "禁用"}
+											</button>
+											<button
+												type="button"
+												aria-label="删除用户"
+												onClick={async () => {
+													if (
+														!window.confirm(
+															`确定删除用户「${u.display_name}」吗？`,
+														)
 													)
-												)
-													return;
-												await deleteUser.mutateAsync(u.id);
-												toast.success(`已删除用户「${u.display_name}」`);
-											}}
-											className="flex size-8 items-center justify-center rounded-lg border border-rose-200 text-st-rej-fg"
-										>
-											<Trash2 className="size-3.5" />
-										</button>
-									</>
-								)}
+														return;
+													await deleteUser.mutateAsync(u.id);
+													toast.success(
+														`已删除用户「${u.display_name}」`,
+													);
+												}}
+												className="flex size-8 items-center justify-center rounded-lg border border-rose-200 text-st-rej-fg"
+											>
+												<Trash2 className="size-3.5" />
+											</button>
+										</>
+									)}
+								</div>
 							</div>
-						</div>
-					))}
+						);
+					})}
 				</div>
 
 				{/* 桌面端表格 */}
@@ -272,7 +298,7 @@ function AdminUsersPage() {
 								<tr className="border-b border-border bg-paper text-muted">
 									<th className="px-4 py-2.5 font-semibold">姓名</th>
 									<th className="px-3 py-2.5 font-semibold">登录手机号 / 部门</th>
-									<th className="px-3 py-2.5 font-semibold">参与工作</th>
+									<th className="px-3 py-2.5 font-semibold">任务与整改进度</th>
 									<th className="px-3 py-2.5 font-semibold">状态</th>
 									<th className="px-4 py-2.5 text-right font-semibold">操作</th>
 								</tr>
@@ -292,120 +318,136 @@ function AdminUsersPage() {
 										</td>
 									</tr>
 								)}
-								{filtered.map((u) => (
-									<tr key={u.id} className="hover:bg-paper">
-										<td className="px-4 py-2.5">
-											<div className="flex items-center gap-2.5">
-												<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-xs font-bold text-brand-deep">
-													{u.display_name.slice(0, 1)}
-												</span>
-												<div className="font-semibold text-foreground">
-													{u.display_name}
+								{filtered.map((u) => {
+									const st = statsById.get(u.id);
+									return (
+										<tr key={u.id} className="hover:bg-paper">
+											<td className="px-4 py-2.5">
+												<div className="flex items-center gap-2.5">
+													<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-xs font-bold text-brand-deep">
+														{u.display_name.slice(0, 1)}
+													</span>
+													<Link
+														to="/admin/members/$userId"
+														params={{ userId: u.id }}
+														className="font-semibold text-foreground hover:text-brand"
+													>
+														{u.display_name}
+													</Link>
 												</div>
-											</div>
-										</td>
-										<td className="px-3 py-2.5 text-muted">
-											<div className="num font-medium text-foreground">
-												{u.phone || (
-													<span className="text-muted">未填手机号</span>
-												)}
-											</div>
-											{u.department && (
-												<div className="text-[11px] text-muted">
-													{u.department}
-												</div>
-											)}
-										</td>
-										<td className="px-3 py-2.5">
-											<div className="flex max-w-xs flex-wrap gap-1">
-												{(u.projects?.length ?? 0) === 0 ? (
-													<span className="text-muted">暂未分配工作</span>
-												) : (
-													(u.projects ?? []).map((p) => (
-														<span
-															key={p.id}
-															className="rounded border border-indigo-200 bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand-deep"
-														>
-															{p.title}
+											</td>
+											<td className="px-3 py-2.5 text-muted">
+												<div className="num font-medium text-foreground">
+													{u.phone || (
+														<span className="text-muted">
+															未填手机号
 														</span>
-													))
+													)}
+												</div>
+												{u.department && (
+													<div className="text-[11px] text-muted">
+														{u.department}
+													</div>
 												)}
-											</div>
-										</td>
-										<td className="px-3 py-2.5 whitespace-nowrap">
-											<span
-												className={
-													u.disabled
-														? "rounded-md border border-rose-200 bg-st-rej-soft px-2 py-0.5 font-medium text-st-rej-fg"
-														: "rounded-md border border-emerald-200 bg-st-ok-soft px-2 py-0.5 font-medium text-st-ok-fg"
-												}
-											>
-												{u.disabled ? "已禁用" : "正常"}
-											</span>
-										</td>
-										<td className="px-4 py-2.5 text-right whitespace-nowrap">
-											<div className="inline-flex items-center gap-1.5">
-												<button
-													type="button"
-													onClick={() => setProjectModalUser(u)}
-													className="inline-flex items-center gap-1 rounded-md bg-brand-soft px-2.5 py-1 font-semibold text-brand-deep hover:bg-indigo-100"
-												>
-													<FolderKanban className="size-3.5" />
-													配置工作
-												</button>
-												<button
-													type="button"
-													onClick={() =>
-														setFormModal({ open: true, editing: u })
+											</td>
+											<td className="px-3 py-2.5">
+												<div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+													<span className="num font-medium text-foreground">
+														{st?.task_total ?? 0} 任务 · 均进度{" "}
+														<strong className="text-brand">
+															{st?.average_progress ?? 0}%
+														</strong>
+													</span>
+													{(st?.task_risk_count ?? 0) > 0 && (
+														<span className="num rounded bg-rose-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-700">
+															{st?.task_risk_count} 预警
+														</span>
+													)}
+													{(st?.rect_total ?? 0) > 0 && (
+														<span className="num text-muted">
+															整改 {st?.rect_rectified}/
+															{st?.rect_total}
+														</span>
+													)}
+												</div>
+											</td>
+											<td className="px-3 py-2.5 whitespace-nowrap">
+												<span
+													className={
+														u.disabled
+															? "rounded-md border border-rose-200 bg-st-rej-soft px-2 py-0.5 font-medium text-st-rej-fg"
+															: "rounded-md border border-emerald-200 bg-st-ok-soft px-2 py-0.5 font-medium text-st-ok-fg"
 													}
-													className="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-ink-2 hover:bg-paper-2"
 												>
-													修改信息
-												</button>
-												{isSuper && (
-													<>
-														<button
-															type="button"
-															onClick={async () => {
-																await updateUser.mutateAsync({
-																	id: u.id,
-																	disabled: !u.disabled,
-																});
-																toast.success(
-																	u.disabled
-																		? `已启用「${u.display_name}」`
-																		: `已禁用「${u.display_name}」`,
-																);
-															}}
-															className="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-muted hover:bg-paper-2"
-														>
-															{u.disabled ? "启用" : "禁用"}
-														</button>
-														<button
-															type="button"
-															aria-label="删除用户"
-															onClick={async () => {
-																if (
-																	!window.confirm(
-																		`确定删除用户「${u.display_name}」吗？`,
+													{u.disabled ? "已禁用" : "正常"}
+												</span>
+											</td>
+											<td className="px-4 py-2.5 text-right whitespace-nowrap">
+												<div className="inline-flex items-center gap-1.5">
+													<Link
+														to="/admin/members/$userId"
+														params={{ userId: u.id }}
+														className="inline-flex items-center gap-1 rounded-md bg-brand-soft px-2.5 py-1 font-semibold text-brand-deep hover:bg-indigo-100"
+													>
+														查看看板
+														<ArrowRight className="size-3.5" />
+													</Link>
+													<button
+														type="button"
+														onClick={() =>
+															setFormModal({ open: true, editing: u })
+														}
+														className="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-ink-2 hover:bg-paper-2"
+													>
+														修改信息
+													</button>
+													{isSuper && (
+														<>
+															<button
+																type="button"
+																onClick={async () => {
+																	await updateUser.mutateAsync({
+																		id: u.id,
+																		disabled: !u.disabled,
+																	});
+																	toast.success(
+																		u.disabled
+																			? `已启用「${u.display_name}」`
+																			: `已禁用「${u.display_name}」`,
+																	);
+																}}
+																className="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-muted hover:bg-paper-2"
+															>
+																{u.disabled ? "启用" : "禁用"}
+															</button>
+															<button
+																type="button"
+																aria-label="删除用户"
+																onClick={async () => {
+																	if (
+																		!window.confirm(
+																			`确定删除用户「${u.display_name}」吗？`,
+																		)
 																	)
-																)
-																	return;
-																await deleteUser.mutateAsync(u.id);
-																toast.success(
-																	`已删除用户「${u.display_name}」`,
-																);
-															}}
-															className="rounded-md p-1.5 text-st-rej-fg hover:bg-st-rej-soft"
-														>
-															<Trash2 className="size-3.5" />
-														</button>
-													</>
-												)}
-											</div>
-										</td>
-									</tr>
-								))}
+																		return;
+																	await deleteUser.mutateAsync(
+																		u.id,
+																	);
+																	toast.success(
+																		`已删除用户「${u.display_name}」`,
+																	);
+																}}
+																className="rounded-md p-1.5 text-st-rej-fg hover:bg-st-rej-soft"
+															>
+																<Trash2 className="size-3.5" />
+															</button>
+														</>
+													)}
+												</div>
+											</td>
+										</tr>
+									);
+								})}
 							</tbody>
 						</table>
 					</div>
@@ -437,25 +479,6 @@ function AdminUsersPage() {
 					} catch (err) {
 						toast.error(err instanceof Error ? err.message : "保存失败");
 					}
-				}}
-			/>
-
-			<ProjectScopeModal
-				open={Boolean(projectModalUser)}
-				onClose={() => setProjectModalUser(null)}
-				title={`配置「${projectModalUser?.display_name ?? ""}」参与的工作`}
-				description="勾选后该用户将自动加入对应工作，参与该工作的任务推进与验收整改。"
-				projects={projects}
-				initialSelectedIds={(projectModalUser?.projects ?? []).map((p) => p.id)}
-				submitting={setUserProjects.isPending}
-				onSave={async (projectIds) => {
-					if (!projectModalUser) return;
-					await setUserProjects.mutateAsync({
-						userId: projectModalUser.id,
-						project_ids: projectIds,
-					});
-					toast.success(`已更新「${projectModalUser.display_name}」的工作参与列表`);
-					setProjectModalUser(null);
 				}}
 			/>
 

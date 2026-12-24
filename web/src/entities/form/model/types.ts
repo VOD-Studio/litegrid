@@ -251,6 +251,7 @@ export interface IssueDTO {
 	form_id: string;
 	form_title?: string;
 	assignee_id: string | null;
+	assignee_user_id?: string | null;
 	assignee_name: string;
 	assignee_label: string;
 	title: string;

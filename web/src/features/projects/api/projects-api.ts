@@ -361,6 +361,7 @@ export function useCreateAdminUser() {
 			}),
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: projectKeys.users() });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
 		},
 	});
 }
@@ -384,6 +385,7 @@ export function useQuickAddProjectUser(projectId: string) {
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: ["admin", "forms", projectId] });
 			void qc.invalidateQueries({ queryKey: projectKeys.users() });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
 			void qc.invalidateQueries({ queryKey: projectKeys.all });
 		},
 	});
@@ -409,6 +411,7 @@ export function useUpdateAdminUser() {
 		},
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: projectKeys.users() });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
 		},
 	});
 }
@@ -420,6 +423,7 @@ export function useDeleteAdminUser() {
 			apiRequest<void>(`/api/v1/admin/users/${id}`, { method: "DELETE" }),
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: projectKeys.users() });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
 		},
 	});
 }
@@ -434,6 +438,7 @@ export function useBatchImportUsers() {
 			}),
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: projectKeys.users() });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
 		},
 	});
 }
@@ -451,6 +456,7 @@ export function useImportUsersXlsx() {
 		},
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: projectKeys.users() });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
 		},
 	});
 }
