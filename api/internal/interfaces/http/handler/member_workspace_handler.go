@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -198,9 +199,20 @@ func (h *FormHandler) resolveMemberAccess(r *http.Request, memberID uuid.UUID) (
 	return nil, shared.Forbidden("无权查看或操作该人员")
 }
 
-// ListMembersOverview 返回左侧「人员列表」所需的全量（或管理员负责范围内）人员汇总卡片与默认任务空间 ID。
-func (h *FormHandler) ListMembersOverview(w http.ResponseWriter, r *http.Request) {
+func (h *FormHandler) ensureActorShareWorkspace(r *http.Request) (*form.Form, error) {
 	actor := middleware.CurrentAdmin(r.Context())
+	if actor == nil {
+		return nil, shared.Unauthorized("请先登录")
+	}
+	var bind func(ctx context.Context, adminID, formID uuid.UUID) error
+	if h.authSvc != nil {
+		bind = h.authSvc.SetShareFormID
+	}
+	return h.formSvc.EnsureAdminShareWorkspace(r.Context(), actor, bind)
+}
+
+// ListMembersOverview 返回左侧「人员列表」所需的全量（或管理员负责范围内）人员汇总卡片、默认任务空间 ID 与管理员专属分享链接。
+func (h *FormHandler) ListMembersOverview(w http.ResponseWriter, r *http.Request) {
 	members, scopedUserIDs, err := h.loadScopedMembers(r)
 	if err != nil {
 		response.RespondError(w, r, err)
@@ -217,16 +229,34 @@ func (h *FormHandler) ListMembersOverview(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var defaultFormID uuid.UUID
-	if actor != nil {
-		aid := actor.ID
-		if c, cErr := h.formSvc.EnsureDefaultTaskContainer(r.Context(), actor.ID, &aid); cErr == nil && c != nil {
-			defaultFormID = c.ID
-		}
+	var sharePath string
+	if ws, wErr := h.ensureActorShareWorkspace(r); wErr == nil && ws != nil {
+		defaultFormID = ws.ID
+		sharePath = "/p/" + ws.ShareToken
 	}
 	items := buildMemberOverviews(members, tasks, rectIssues, time.Now())
 	response.WriteJSON(w, http.StatusOK, map[string]any{
 		"default_form_id": defaultFormID,
+		"share_path":      sharePath,
 		"items":           items,
+	})
+}
+
+// RotateAdminShareLink 重置当前管理员专属分享链接与二维码，旧链接立即失效。
+func (h *FormHandler) RotateAdminShareLink(w http.ResponseWriter, r *http.Request) {
+	ws, err := h.ensureActorShareWorkspace(r)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	updated, err := h.formSvc.RotateShareLink(r.Context(), ws.ID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{
+		"default_form_id": updated.ID,
+		"share_path":      "/p/" + updated.ShareToken,
 	})
 }
 
@@ -295,11 +325,10 @@ func (h *FormHandler) GetGlobalMemberWorkspace(w http.ResponseWriter, r *http.Re
 	}
 
 	var defaultFormID uuid.UUID
-	if actor != nil {
-		aid := actor.ID
-		if c, cErr := h.formSvc.EnsureDefaultTaskContainer(r.Context(), actor.ID, &aid); cErr == nil && c != nil {
-			defaultFormID = c.ID
-		}
+	var sharePath string
+	if ws, wErr := h.ensureActorShareWorkspace(r); wErr == nil && ws != nil {
+		defaultFormID = ws.ID
+		sharePath = "/p/" + ws.ShareToken
 	}
 
 	memberOverviews := buildMemberOverviews(members, tasks, rectIssues, time.Now())
@@ -338,6 +367,7 @@ func (h *FormHandler) GetGlobalMemberWorkspace(w http.ResponseWriter, r *http.Re
 
 	response.WriteJSON(w, http.StatusOK, map[string]any{
 		"default_form_id":     defaultFormID,
+		"share_path":          sharePath,
 		"members":             memberOverviews,
 		"tasks":               taskDTOs,
 		"rectification_forms": rectFormDTOs,
@@ -346,9 +376,8 @@ func (h *FormHandler) GetGlobalMemberWorkspace(w http.ResponseWriter, r *http.Re
 	})
 }
 
-// GetMemberWorkspace 返回单个人员的专属看板数据（档案指标、甘特图/任务清单、整改表单、整改进度趋势、动态日志与个人分享链接）。
+// GetMemberWorkspace 返回单个人员的专属看板数据（档案指标、甘特图/任务清单、整改表单、整改进度趋势与动态日志）。
 func (h *FormHandler) GetMemberWorkspace(w http.ResponseWriter, r *http.Request) {
-	actor := middleware.CurrentAdmin(r.Context())
 	memberID, err := parseUUIDParam(r, "userId", "人员 ID")
 	if err != nil {
 		response.RespondError(w, r, err)
@@ -385,14 +414,9 @@ func (h *FormHandler) GetMemberWorkspace(w http.ResponseWriter, r *http.Request)
 
 	var defaultFormID uuid.UUID
 	var sharePath string
-	if actor != nil {
-		aid := actor.ID
-		if c, cErr := h.formSvc.EnsureDefaultTaskContainer(r.Context(), actor.ID, &aid); cErr == nil && c != nil {
-			defaultFormID = c.ID
-		}
-		if sp, sErr := h.formSvc.EnsureMemberShareLink(r.Context(), actor.ID, member); sErr == nil {
-			sharePath = sp
-		}
+	if ws, wErr := h.ensureActorShareWorkspace(r); wErr == nil && ws != nil {
+		defaultFormID = ws.ID
+		sharePath = "/p/" + ws.ShareToken
 	}
 
 	flatRectIssues := make([]*form.Issue, 0)
@@ -467,9 +491,8 @@ type createMemberTasksBatchRequest struct {
 	Issues           []batchIssueItemRequest `json:"issues" validate:"required,min=1,max=200,dive"`
 }
 
-// CreateMemberTasksBatch 管理员在「工作总览」或「人员看板」直接按人员指派批量任务（自动落入默认任务空间）。
+// CreateMemberTasksBatch 管理员在「工作总览」或「人员看板」直接按人员指派批量任务（自动落入当前管理员专属任务空间）。
 func (h *FormHandler) CreateMemberTasksBatch(w http.ResponseWriter, r *http.Request) {
-	actor := middleware.CurrentAdmin(r.Context())
 	var req createMemberTasksBatchRequest
 	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
 		response.RespondError(w, r, err)
@@ -479,13 +502,12 @@ func (h *FormHandler) CreateMemberTasksBatch(w http.ResponseWriter, r *http.Requ
 	if req.FormID != nil && *req.FormID != uuid.Nil {
 		formID = *req.FormID
 	} else {
-		aid := actor.ID
-		c, err := h.formSvc.EnsureDefaultTaskContainer(r.Context(), actor.ID, &aid)
+		ws, err := h.ensureActorShareWorkspace(r)
 		if err != nil {
 			response.RespondError(w, r, err)
 			return
 		}
-		formID = c.ID
+		formID = ws.ID
 	}
 
 	items := make([]appform.BatchIssueItemInput, 0, len(req.Issues))

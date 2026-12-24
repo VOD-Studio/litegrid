@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
+	appauth "litegrid-api/internal/application/auth"
+	"litegrid-api/internal/domain/admin"
 	"litegrid-api/internal/domain/form"
 	"litegrid-api/internal/domain/media"
 	"litegrid-api/internal/domain/shared"
@@ -41,11 +43,29 @@ type PublicFormMeta struct {
 type Service struct {
 	forms         form.Repository
 	media         media.Repository
+	auth          *appauth.Service
 	sessionSecret string
 }
 
 func NewService(forms form.Repository, mediaRepo media.Repository, sessionSecret string) *Service {
 	return &Service{forms: forms, media: mediaRepo, sessionSecret: sessionSecret}
+}
+
+// WithAuthService 注入账号服务，支持管理员专属分享链接自动同步名下人员并将扫码新建账户自动加入该管理员用户列表。
+func (s *Service) WithAuthService(authSvc *appauth.Service) *Service {
+	s.auth = authSvc
+	return s
+}
+
+func (s *Service) resolveAdminWorkspaceOwner(ctx context.Context, f *form.Form) *admin.Admin {
+	if s.auth == nil || f == nil || f.Kind != form.FormKindProject {
+		return nil
+	}
+	owner, err := s.auth.GetByShareFormID(ctx, f.ID)
+	if err != nil || owner == nil {
+		return nil
+	}
+	return owner
 }
 
 // GetFormMeta 返回分享链接对应的表单元信息；draft 状态不可对外暴露；已解锁时附带全表进度与待认领数。
@@ -119,11 +139,88 @@ func (s *Service) AuthorizePublicAccess(ctx context.Context, shareToken, scopeCo
 }
 
 // ListAssignees 返回分享链接下可供选择的责任人名单、全表整体进度与未指派问题数。
+// 若该链接是管理员专属分享任务空间，则自动同步该管理员名下所有启用中的普通用户，并汇总其跨容器全部工作任务进度。
 func (s *Service) ListAssignees(ctx context.Context, shareToken, scopeCookie string) ([]*form.AssigneeProgress, form.Progress, int, error) {
 	f, err := s.AuthorizePublicAccess(ctx, shareToken, scopeCookie, true)
 	if err != nil {
 		return nil, form.Progress{}, 0, err
 	}
+	if owner := s.resolveAdminWorkspaceOwner(ctx, f); owner != nil {
+		members, mErr := s.auth.ListMembersForActor(ctx, owner)
+		if mErr != nil {
+			return nil, form.Progress{}, 0, mErr
+		}
+		activeMembers := make([]*admin.Admin, 0, len(members))
+		activeIDs := make([]uuid.UUID, 0, len(members))
+		for _, m := range members {
+			if m.Disabled {
+				continue
+			}
+			activeMembers = append(activeMembers, m)
+			activeIDs = append(activeIDs, m.ID)
+		}
+		var scopedIDs []uuid.UUID
+		if owner.Role != admin.RoleSuperAdmin {
+			scopedIDs = activeIDs
+		}
+		tasks, tErr := s.forms.ListAllProjectTasks(ctx, scopedIDs)
+		if tErr != nil {
+			return nil, form.Progress{}, 0, tErr
+		}
+		type stat struct{ pending, partial, rectified, rejected int }
+		byUserID := make(map[uuid.UUID]*stat, len(activeMembers))
+		byName := make(map[string]*stat, len(activeMembers))
+		for _, m := range activeMembers {
+			st := &stat{}
+			byUserID[m.ID] = st
+			if key := strings.TrimSpace(m.DisplayName); key != "" {
+				if _, exists := byName[key]; !exists {
+					byName[key] = st
+				}
+			}
+		}
+		var totalP, totalPart, totalRect, totalRej int
+		for _, t := range tasks {
+			var st *stat
+			if t.AssigneeUserID != nil {
+				st = byUserID[*t.AssigneeUserID]
+			}
+			if st == nil {
+				st = byName[strings.TrimSpace(t.AssigneeName)]
+			}
+			if st == nil {
+				continue
+			}
+			switch {
+			case t.Status == form.IssueStatusRejected:
+				st.rejected++
+				totalRej++
+			case t.ProgressPct >= 100 || t.Status == form.IssueStatusRectified:
+				st.rectified++
+				totalRect++
+			case t.ProgressPct > 0 || t.Status == form.IssueStatusPartial:
+				st.partial++
+				totalPart++
+			default:
+				st.pending++
+				totalP++
+			}
+		}
+		result := make([]*form.AssigneeProgress, 0, len(activeMembers))
+		for _, m := range activeMembers {
+			a, aErr := s.forms.FindOrCreateProjectMemberForUser(ctx, f.ID, m.ID, m.DisplayName, m.Department, m.Phone, m.PinCode)
+			if aErr != nil {
+				return nil, form.Progress{}, 0, aErr
+			}
+			st := byUserID[m.ID]
+			result = append(result, &form.AssigneeProgress{
+				Assignee: a,
+				Progress: form.ComputeProgress(st.pending, st.partial, st.rectified, st.rejected),
+			})
+		}
+		return result, form.ComputeProgress(totalP, totalPart, totalRect, totalRej), 0, nil
+	}
+
 	list, err := s.forms.ListAssigneeProgress(ctx, f.ID)
 	if err != nil {
 		return nil, form.Progress{}, 0, err
@@ -156,6 +253,7 @@ func (s *Service) ListUnassignedIssues(ctx context.Context, shareToken, scopeCoo
 }
 
 // GetAssigneeIssues 返回指定责任人名下的全部问题项（按已退回 → 部分整改 → 待整改 → 完全整改排序）。
+// 在管理员专属分享任务空间中，自动聚合该成员名下跨容器的全部工作任务。
 func (s *Service) GetAssigneeIssues(ctx context.Context, shareToken, scopeCookie string, assigneeID uuid.UUID) (*form.Assignee, form.Progress, []*form.Issue, error) {
 	f, err := s.AuthorizePublicAccess(ctx, shareToken, scopeCookie, true)
 	if err != nil {
@@ -165,20 +263,25 @@ func (s *Service) GetAssigneeIssues(ctx context.Context, shareToken, scopeCookie
 	if err != nil {
 		return nil, form.Progress{}, nil, err
 	}
-	issues, err := s.forms.ListIssues(ctx, f.ID, form.IssueListFilter{AssigneeID: &assigneeID})
+	var issues []*form.Issue
+	if s.resolveAdminWorkspaceOwner(ctx, f) != nil && a.UserID != nil {
+		issues, err = s.forms.ListIssuesByUserID(ctx, *a.UserID, nil)
+	} else {
+		issues, err = s.forms.ListIssues(ctx, f.ID, form.IssueListFilter{AssigneeID: &assigneeID})
+	}
 	if err != nil {
 		return nil, form.Progress{}, nil, err
 	}
 
 	var pending, partial, rectified, rejected int
 	for _, iss := range issues {
-		switch iss.Status {
-		case form.IssueStatusRectified:
-			rectified++
-		case form.IssueStatusPartial:
-			partial++
-		case form.IssueStatusRejected:
+		switch {
+		case iss.Status == form.IssueStatusRejected:
 			rejected++
+		case iss.ProgressPct >= 100 || iss.Status == form.IssueStatusRectified:
+			rectified++
+		case iss.ProgressPct > 0 || iss.Status == form.IssueStatusPartial:
+			partial++
 		default:
 			pending++
 		}

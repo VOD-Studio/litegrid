@@ -2,6 +2,7 @@ import type { AdminDTO } from "@entities/admin/model/types";
 import type { FormSummaryDTO } from "@entities/form/model/types";
 import { useAdminMembersOverview } from "@features/projects/api/members-api";
 import { useCreateAdminUser, useProjectRiskOverview } from "@features/projects/api/projects-api";
+import { AdminShareDialog } from "@features/projects/ui/AdminShareDialog";
 import { cn } from "@shared/lib/cn";
 import { DialogShell } from "@shared/ui/DialogShell";
 import { Logo, LogoMark } from "@shared/ui/Logo";
@@ -14,6 +15,7 @@ import {
 	LayoutGrid,
 	LogOut,
 	Menu,
+	QrCode,
 	Search,
 	ShieldCheck,
 	UserPlus,
@@ -54,7 +56,7 @@ function NavIcon({ active, children }: { active: boolean; children: ReactNode })
  * - 分组 1「工作概览」：工作总览、待办与风险；
  * - 分组 2「人员列表」：支持按姓名/部门/手机号搜索、按部门筛选与「风险优先」排序，
  *   点击任意人员直达其专属工作看板（甘特图 / 任务清单 / 整改表单 / 整改进度），支持一键新增人员；
- * - 分组 3「组织与权限」：用户管理、管理员管理（仅超级管理员可见）。
+ * - 分组 3「组织与权限」：用户管理、管理员管理（仅超级管理员可见），并提供当前管理员专属扫码分享入口。
  */
 export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarProps) {
 	const navigate = useNavigate();
@@ -65,6 +67,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 	const [deptFilter, setDeptFilter] = useState("all");
 	const [sortMode, setSortMode] = useState<"default" | "risk">("default");
 	const [addMemberOpen, setAddMemberOpen] = useState(false);
+	const [shareOpen, setShareOpen] = useState(false);
 	const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
 	const { data: membersResp } = useAdminMembersOverview();
@@ -72,6 +75,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 	const createUser = useCreateAdminUser();
 
 	const members = membersResp?.items ?? [];
+	const adminSharePath = membersResp?.share_path ?? "";
 	const activeMembers = useMemo(() => members.filter((m) => !m.disabled), [members]);
 
 	const departments = useMemo(() => {
@@ -397,7 +401,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 
 			{/* 底部账号卡片 */}
 			<div className="shrink-0 border-t border-slate-800 bg-slate-950/50 px-3.5 py-3">
-				<div className="flex items-center gap-2.5">
+				<div className="flex items-center gap-2">
 					<div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/20 text-xs font-bold text-indigo-300 ring-1 ring-indigo-500/30">
 						{admin.display_name.slice(0, 1)}
 					</div>
@@ -411,6 +415,18 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 							<span className="truncate font-mono">{admin.username}</span>
 						</div>
 					</div>
+					<button
+						type="button"
+						onClick={() => {
+							setMobileDrawerOpen(false);
+							setShareOpen(true);
+						}}
+						aria-label="管理员扫码分享"
+						title="我的填报二维码与分享链接"
+						className="flex size-8 shrink-0 items-center justify-center rounded-lg text-indigo-300 transition-colors hover:bg-slate-800 hover:text-white"
+					>
+						<QrCode className="size-4" />
+					</button>
 					<button
 						type="button"
 						onClick={onLogout}
@@ -442,6 +458,15 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 					<span className="truncate text-sm font-semibold">{currentTitle}</span>
 				</div>
 				<div className="flex shrink-0 items-center gap-1">
+					<button
+						type="button"
+						onClick={() => setShareOpen(true)}
+						aria-label="扫码分享"
+						title="管理员专属填报二维码"
+						className="flex size-9 items-center justify-center rounded-lg text-indigo-300 hover:bg-slate-800 hover:text-white"
+					>
+						<QrCode className="size-4" />
+					</button>
 					<button
 						type="button"
 						onClick={openPalette}
@@ -496,6 +521,14 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 						params: { userId: created.id },
 					});
 				}}
+			/>
+
+			{/* 管理员专属填报二维码与分享链接弹窗 */}
+			<AdminShareDialog
+				open={shareOpen}
+				onClose={() => setShareOpen(false)}
+				sharePath={adminSharePath}
+				adminName={admin.display_name}
 			/>
 		</>
 	);

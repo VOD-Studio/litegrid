@@ -58,6 +58,61 @@ func (s *Service) EnsureDefaultTaskContainer(ctx context.Context, creatorID uuid
 	return f, nil
 }
 
+// EnsureAdminShareWorkspace 为指定管理员返回（或自动创建）专属的开放任务分享空间（绑定 admins.share_form_id），
+// 确保每位管理员拥有唯一二维码与分享链接，且不混入历史旧工作表单的标题或残留数据。
+func (s *Service) EnsureAdminShareWorkspace(ctx context.Context, actor *admin.Admin, bindShareForm func(ctx context.Context, adminID, formID uuid.UUID) error) (*form.Form, error) {
+	if actor == nil {
+		return nil, shared.Unauthorized("请先登录")
+	}
+	if actor.ShareFormID != nil && *actor.ShareFormID != uuid.Nil {
+		existing, err := s.forms.GetFormByID(ctx, *actor.ShareFormID)
+		if err == nil && existing != nil && existing.Kind == form.FormKindProject && existing.Status == form.FormStatusOpen {
+			return existing, nil
+		}
+	}
+	shareToken, err := shared.NewHighEntropyToken(24)
+	if err != nil {
+		return nil, shared.Internal("生成管理员分享链接令牌失败", err)
+	}
+	ownerName := strings.TrimSpace(actor.DisplayName)
+	title := "工作任务填报空间"
+	if ownerName != "" {
+		title = ownerName + "的工作任务空间"
+	}
+	now := time.Now().UTC()
+	f := &form.Form{
+		ID:                       uuid.New(),
+		Kind:                     form.FormKindProject,
+		CollectionMode:           form.CollectionModeAssigned,
+		Title:                    title,
+		Description:              "选择您的姓名进入个人任务看板，或新建账户加入协作，随时填报任务进度与上传现场照片。",
+		Status:                   form.FormStatusOpen,
+		RequireRectificationNote: false,
+		MaxItemsPerAssignee:      50,
+		MaxPhotosPerField:        form.DefaultMaxPhotos,
+		DueDays:                  0,
+		WarnDaysBefore:           form.DefaultWarnDaysBefore,
+		UrgentDaysBefore:         form.DefaultUrgentDaysBefore,
+		AllowSelfJoin:            true,
+		RequireMemberPin:         false,
+		ShareToken:               shareToken,
+		CreatedBy:                actor.ID,
+		CreatedAt:                now,
+		UpdatedAt:                now,
+	}
+	if err := s.forms.CreateForm(ctx, f); err != nil {
+		return nil, err
+	}
+	if bindShareForm != nil {
+		if err := bindShareForm(ctx, actor.ID, f.ID); err != nil {
+			return nil, err
+		}
+	}
+	idCopy := f.ID
+	actor.ShareFormID = &idCopy
+	return f, nil
+}
+
 // ListAllProjectTasks 返回全量或指定人员集合的全部工作任务。
 func (s *Service) ListAllProjectTasks(ctx context.Context, userIDs []uuid.UUID) ([]*form.Issue, error) {
 	return s.forms.ListAllProjectTasks(ctx, userIDs)

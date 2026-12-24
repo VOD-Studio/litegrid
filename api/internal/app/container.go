@@ -79,7 +79,7 @@ func NewContainer(ctx context.Context, cfg *config.Config) (*Container, error) {
 
 	mediaSvc := appmedia.NewService(mediaRepo, localStore)
 	formSvc := appform.NewService(formRepo, mediaRepo)
-	pubSvc := apppub.NewService(formRepo, mediaRepo, cfg.SessionSecret)
+	pubSvc := apppub.NewService(formRepo, mediaRepo, cfg.SessionSecret).WithAuthService(authSvc)
 	exportSvc := appexport.NewService(exportRepo, formRepo, mediaRepo, localStore, zipExporter)
 
 	router := routing.NewRouter(&routing.Deps{

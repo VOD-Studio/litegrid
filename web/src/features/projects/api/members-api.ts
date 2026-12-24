@@ -47,11 +47,13 @@ export interface MemberDailyTrendPointDTO {
 
 export interface AdminMembersOverviewResponse {
 	default_form_id: string;
+	share_path: string;
 	items: MemberOverviewDTO[];
 }
 
 export interface GlobalMemberWorkspaceDTO {
 	default_form_id: string;
+	share_path: string;
 	members: MemberOverviewDTO[];
 	tasks: IssueDTO[];
 	rectification_forms: FormSummaryDTO[];
@@ -90,6 +92,21 @@ export function useAdminMembersOverview() {
 	return useQuery({
 		queryKey: memberWorkspaceKeys.overview(),
 		queryFn: () => apiRequest<AdminMembersOverviewResponse>("/api/v1/admin/members/overview"),
+	});
+}
+
+/** 重置当前管理员专属分享链接与二维码 */
+export function useRotateAdminShareLink() {
+	const qc = useQueryClient();
+	return useMutation({
+		mutationFn: () =>
+			apiRequest<{ default_form_id: string; share_path: string }>(
+				"/api/v1/admin/members/share-link/rotate",
+				{ method: "POST" },
+			),
+		onSuccess: () => {
+			void qc.invalidateQueries({ queryKey: memberWorkspaceKeys.all });
+		},
 	});
 }
 

@@ -208,6 +208,21 @@ func (s *Service) CanAdminManageMember(ctx context.Context, actor *admin.Admin, 
 	return false, nil
 }
 
+// GetByID 根据账号 ID 查询账号实体。
+func (s *Service) GetByID(ctx context.Context, id uuid.UUID) (*admin.Admin, error) {
+	return s.repo.GetByID(ctx, id)
+}
+
+// GetByShareFormID 根据专属分享空间表单 ID 反查所属管理员。
+func (s *Service) GetByShareFormID(ctx context.Context, formID uuid.UUID) (*admin.Admin, error) {
+	return s.repo.GetByShareFormID(ctx, formID)
+}
+
+// SetShareFormID 为管理员绑定专属分享任务空间 ID。
+func (s *Service) SetShareFormID(ctx context.Context, adminID, formID uuid.UUID) error {
+	return s.repo.SetShareFormID(ctx, adminID, formID)
+}
+
 // ListMemberProjectsMap 批量查询各普通用户参与的工作列表。
 func (s *Service) ListMemberProjectsMap(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]admin.ProjectBrief, error) {
 	return s.repo.ListMemberProjectsMap(ctx, userIDs)

@@ -45,9 +45,9 @@ func (r *AdminRepository) GetByID(ctx context.Context, id uuid.UUID) (*admin.Adm
 	var a admin.Admin
 	var role string
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, created_at, updated_at
+		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, share_form_id, created_at, updated_at
 		FROM admins WHERE id = $1
-	`, id).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt)
+	`, id).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.ShareFormID, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("账号")
 	}
@@ -58,13 +58,39 @@ func (r *AdminRepository) GetByID(ctx context.Context, id uuid.UUID) (*admin.Adm
 	return &a, nil
 }
 
+func (r *AdminRepository) GetByShareFormID(ctx context.Context, formID uuid.UUID) (*admin.Admin, error) {
+	var a admin.Admin
+	var role string
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, share_form_id, created_at, updated_at
+		FROM admins WHERE share_form_id = $1
+		LIMIT 1
+	`, formID).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.ShareFormID, &a.CreatedAt, &a.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, shared.NotFound("管理员")
+	}
+	if err != nil {
+		return nil, shared.Internal("按分享空间查询管理员失败", err)
+	}
+	a.Role = admin.Role(role)
+	return &a, nil
+}
+
+func (r *AdminRepository) SetShareFormID(ctx context.Context, adminID, formID uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `UPDATE admins SET share_form_id = $2, updated_at = NOW() WHERE id = $1`, adminID, formID)
+	if err != nil {
+		return shared.Internal("绑定管理员分享空间失败", err)
+	}
+	return nil
+}
+
 func (r *AdminRepository) GetByUsername(ctx context.Context, username string) (*admin.Admin, error) {
 	var a admin.Admin
 	var role string
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, created_at, updated_at
+		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, share_form_id, created_at, updated_at
 		FROM admins WHERE username = $1
-	`, username).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt)
+	`, username).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.ShareFormID, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("账号")
 	}
@@ -80,12 +106,12 @@ func (r *AdminRepository) GetByUsernameOrPhone(ctx context.Context, identifier s
 	var a admin.Admin
 	var role string
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, created_at, updated_at
+		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, share_form_id, created_at, updated_at
 		FROM admins
 		WHERE username = $1 OR (phone <> '' AND phone = $1)
 		ORDER BY (username = $1) DESC, created_at ASC
 		LIMIT 1
-	`, idStr).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt)
+	`, idStr).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.ShareFormID, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("账号")
 	}
@@ -104,11 +130,11 @@ func (r *AdminRepository) GetByPhone(ctx context.Context, phone string) (*admin.
 	var a admin.Admin
 	var role string
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, created_at, updated_at
+		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, share_form_id, created_at, updated_at
 		FROM admins
 		WHERE phone <> '' AND phone = $1
 		LIMIT 1
-	`, trimmed).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt)
+	`, trimmed).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.ShareFormID, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("账号")
 	}
@@ -127,12 +153,12 @@ func (r *AdminRepository) GetMemberByDisplayName(ctx context.Context, displayNam
 	var a admin.Admin
 	var role string
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, created_at, updated_at
+		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, share_form_id, created_at, updated_at
 		FROM admins
 		WHERE role = 'member' AND BTRIM(display_name) = $1
 		ORDER BY created_at ASC
 		LIMIT 1
-	`, trimmed).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt)
+	`, trimmed).Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.ShareFormID, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, shared.NotFound("账号")
 	}
@@ -182,7 +208,7 @@ func (r *AdminRepository) BindAssigneesByDisplayName(ctx context.Context, userID
 
 func (r *AdminRepository) List(ctx context.Context) ([]*admin.Admin, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, created_at, updated_at
+		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, share_form_id, created_at, updated_at
 		FROM admins ORDER BY created_at ASC
 	`)
 	if err != nil {
@@ -194,7 +220,7 @@ func (r *AdminRepository) List(ctx context.Context) ([]*admin.Admin, error) {
 	for rows.Next() {
 		var a admin.Admin
 		var role string
-		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.ShareFormID, &a.CreatedAt, &a.UpdatedAt); err != nil {
 			return nil, shared.Internal("读取账号列表失败", err)
 		}
 		a.Role = admin.Role(role)
@@ -205,7 +231,7 @@ func (r *AdminRepository) List(ctx context.Context) ([]*admin.Admin, error) {
 
 func (r *AdminRepository) ListAdminAccounts(ctx context.Context) ([]*admin.Admin, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, created_at, updated_at
+		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, share_form_id, created_at, updated_at
 		FROM admins
 		WHERE role IN ('super_admin', 'admin')
 		ORDER BY (role = 'super_admin') DESC, created_at ASC
@@ -219,7 +245,7 @@ func (r *AdminRepository) ListAdminAccounts(ctx context.Context) ([]*admin.Admin
 	for rows.Next() {
 		var a admin.Admin
 		var role string
-		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.ShareFormID, &a.CreatedAt, &a.UpdatedAt); err != nil {
 			return nil, shared.Internal("读取管理员列表失败", err)
 		}
 		a.Role = admin.Role(role)
@@ -230,7 +256,7 @@ func (r *AdminRepository) ListAdminAccounts(ctx context.Context) ([]*admin.Admin
 
 func (r *AdminRepository) ListByRole(ctx context.Context, targetRole admin.Role) ([]*admin.Admin, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, created_at, updated_at
+		SELECT id, username, display_name, department, phone, pin_code, password_hash, role, disabled, share_form_id, created_at, updated_at
 		FROM admins WHERE role = $1 ORDER BY created_at DESC
 	`, string(targetRole))
 	if err != nil {
@@ -242,7 +268,7 @@ func (r *AdminRepository) ListByRole(ctx context.Context, targetRole admin.Role)
 	for rows.Next() {
 		var a admin.Admin
 		var role string
-		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.ShareFormID, &a.CreatedAt, &a.UpdatedAt); err != nil {
 			return nil, shared.Internal("读取用户列表失败", err)
 		}
 		a.Role = admin.Role(role)
@@ -328,7 +354,7 @@ func (r *AdminRepository) SetAdminManagedProjects(ctx context.Context, adminID u
 func (r *AdminRepository) ListMembersForAdmin(ctx context.Context, adminID uuid.UUID) ([]*admin.Admin, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT DISTINCT u.id, u.username, u.display_name, u.department, u.phone, u.pin_code,
-		       u.password_hash, u.role, u.disabled, u.created_at, u.updated_at
+		       u.password_hash, u.role, u.disabled, u.share_form_id, u.created_at, u.updated_at
 		FROM admins u
 		WHERE u.role = 'member'
 		  AND (
@@ -360,7 +386,7 @@ func (r *AdminRepository) ListMembersForAdmin(ctx context.Context, adminID uuid.
 	for rows.Next() {
 		var a admin.Admin
 		var role string
-		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.ShareFormID, &a.CreatedAt, &a.UpdatedAt); err != nil {
 			return nil, shared.Internal("读取管理员负责人员失败", err)
 		}
 		a.Role = admin.Role(role)
@@ -494,6 +520,41 @@ func (r *AdminRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	var targetRole, targetName string
+	err = tx.QueryRow(ctx, `SELECT role, display_name FROM admins WHERE id = $1`, id).Scan(&targetRole, &targetName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return shared.NotFound("账号")
+	}
+	if err != nil {
+		return shared.Internal("查询待删除账号失败", err)
+	}
+
+	if targetRole == string(admin.RoleMember) {
+		// 将该普通用户在工作任务容器中的任务置为未指派，并移除其任务空间成员占位记录，避免删除后仍残留在分享链接选人名单中
+		if _, err := tx.Exec(ctx, `
+			UPDATE issues
+			SET assignee_id = NULL
+			WHERE assignee_id IN (
+				SELECT a.id
+				FROM assignees a
+				JOIN forms f ON f.id = a.form_id
+				WHERE f.kind = 'project'
+				  AND (a.user_id = $1 OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM($2)))
+			)
+		`, id, targetName); err != nil {
+			return shared.Internal("解除已删用户任务关联失败", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			DELETE FROM assignees a
+			USING forms f
+			WHERE a.form_id = f.id
+			  AND f.kind = 'project'
+			  AND (a.user_id = $1 OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM($2)))
+		`, id, targetName); err != nil {
+			return shared.Internal("清理已删用户任务空间成员记录失败", err)
+		}
+	}
+
 	var fallbackID uuid.UUID
 	if err := tx.QueryRow(ctx, `
 		SELECT id FROM admins
@@ -539,13 +600,13 @@ func (r *AdminRepository) GetSessionByTokenHash(ctx context.Context, tokenHash s
 	var role string
 	err := r.pool.QueryRow(ctx, `
 		SELECT s.id, s.admin_id, s.token_hash, s.expires_at, s.created_at,
-		       a.id, a.username, a.display_name, a.department, a.phone, a.pin_code, a.password_hash, a.role, a.disabled, a.created_at, a.updated_at
+		       a.id, a.username, a.display_name, a.department, a.phone, a.pin_code, a.password_hash, a.role, a.disabled, a.share_form_id, a.created_at, a.updated_at
 		FROM admin_sessions s
 		JOIN admins a ON a.id = s.admin_id
 		WHERE s.token_hash = $1
 	`, tokenHash).Scan(
 		&s.ID, &s.AdminID, &s.TokenHash, &s.ExpiresAt, &s.CreatedAt,
-		&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt,
+		&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.ShareFormID, &a.CreatedAt, &a.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, shared.Unauthorized("登录已失效，请重新登录")

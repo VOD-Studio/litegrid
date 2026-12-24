@@ -10,13 +10,14 @@ import (
 )
 
 type joinProjectRequest struct {
-	Name    string `json:"name" validate:"required,max=64"`
-	Label   string `json:"label" validate:"max=64"`
-	Phone   string `json:"phone" validate:"max=32"`
-	PinCode string `json:"pin_code" validate:"max=16"`
+	Name     string `json:"name" validate:"required,max=64"`
+	Label    string `json:"label" validate:"max=64"`
+	Phone    string `json:"phone" validate:"max=32"`
+	Password string `json:"password" validate:"omitempty,min=6,max=128"`
+	PinCode  string `json:"pin_code" validate:"max=16"`
 }
 
-// JoinProject 普通用户通过分享链接/二维码自助加入任务组。
+// JoinProject 普通用户通过管理员分享链接/二维码新建账户并自动加入当前管理员用户列表。
 func (h *PublicHandler) JoinProject(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
 	var req joinProjectRequest
@@ -25,10 +26,11 @@ func (h *PublicHandler) JoinProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, err := h.pubSvc.JoinProject(r.Context(), token, readScopeCookie(r, token), apppub.JoinProjectInput{
-		Name:    req.Name,
-		Label:   req.Label,
-		Phone:   req.Phone,
-		PinCode: req.PinCode,
+		Name:     req.Name,
+		Label:    req.Label,
+		Phone:    req.Phone,
+		Password: req.Password,
+		PinCode:  req.PinCode,
 	})
 	if err != nil {
 		response.RespondError(w, r, err)

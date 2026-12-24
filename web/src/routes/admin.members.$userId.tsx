@@ -34,10 +34,8 @@ import { ProjectGanttChart } from "@features/projects/ui/ProjectGanttChart";
 import { BatchScheduleModal, EditSingleTaskModal } from "@features/projects/ui/ProjectModals";
 import { ReassignUserModal } from "@features/projects/ui/ReassignUserModal";
 import { TaskProgressDrawer } from "@features/projects/ui/TaskProgressDrawer";
-import { copyText } from "@shared/lib/clipboard";
 import { cn } from "@shared/lib/cn";
 import { offsetLocalISODate } from "@shared/lib/date";
-import { DialogShell } from "@shared/ui/DialogShell";
 import { PageSkeleton } from "@shared/ui/Loading";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -46,18 +44,15 @@ import {
 	ArrowRightLeft,
 	Calendar,
 	ClipboardCheck,
-	Copy,
 	Download,
 	GanttChartSquare,
 	ListTodo,
 	Phone,
 	Plus,
-	QrCode,
 	Search,
 	Trash2,
 	TrendingUp,
 } from "lucide-react";
-import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -95,7 +90,7 @@ const RECT_ISSUE_BADGE = {
 /**
  * 管理员 · 人员专属工作看板（/admin/members/$userId）：
  * - 点击左侧「人员列表」中的任意人员后展示；
- * - 顶部呈现个人档案与 4 项核心指标 + 指派任务给 TA / 发布整改表单 / 导出进度 Excel / 扫码分享入口；
+ * - 顶部呈现个人档案与 4 项核心指标 + 指派任务给 TA / 发布整改表单 / 导出进度 Excel；
  * - 4 个核心标签页：甘特图 / 任务清单 / 整改表单 / 整改进度。
  */
 function AdminMemberWorkspacePage() {
@@ -124,7 +119,6 @@ function AdminMemberWorkspacePage() {
 	const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
 
 	const [composerOpen, setComposerOpen] = useState(false);
-	const [shareOpen, setShareOpen] = useState(false);
 	const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
 	const [editingTask, setEditingTask] = useState<IssueDTO | null>(null);
 	const [reassignTargets, setReassignTargets] = useState<IssueDTO[] | null>(null);
@@ -140,7 +134,6 @@ function AdminMemberWorkspacePage() {
 		setEditingTask(null);
 		setReassignTargets(null);
 		setComposerOpen(false);
-		setShareOpen(false);
 		setBatchScheduleOpen(false);
 	}, [userId]);
 
@@ -153,7 +146,6 @@ function AdminMemberWorkspacePage() {
 	const recentLogs = data?.recent_logs ?? [];
 	const dailyTrend = data?.daily_trend ?? [];
 	const defaultFormId = data?.default_form_id ?? "";
-	const shareUrl = data?.share_path ? `${window.location.origin}${data.share_path}` : "";
 
 	const activeTask = useMemo(
 		() => (activeTaskId ? (tasks.find((t) => t.id === activeTaskId) ?? null) : null),
@@ -385,17 +377,6 @@ function AdminMemberWorkspacePage() {
 								<Download className="size-3.5 text-slate-500" />
 								<span className="hidden sm:inline">导出 Excel</span>
 							</a>
-							{shareUrl && (
-								<button
-									type="button"
-									onClick={() => setShareOpen(true)}
-									className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 text-xs font-medium text-foreground transition hover:bg-paper"
-									title="个人任务免登扫码链接"
-								>
-									<QrCode className="size-3.5 text-slate-500" />
-									<span className="hidden sm:inline">扫码分享</span>
-								</button>
-							)}
 						</div>
 					</div>
 
@@ -1171,34 +1152,6 @@ function AdminMemberWorkspacePage() {
 					setSelectedTaskIds(new Set());
 				}}
 			/>
-
-			{/* 个人任务免登扫码分享弹窗 */}
-			<DialogShell
-				open={shareOpen}
-				onClose={() => setShareOpen(false)}
-				title={`${member.display_name} · 个人任务直达链接`}
-				description="微信扫码或打开链接即可免登查看并填报个人任务进度，与手机号登录数据实时互通。"
-				size="sm"
-			>
-				<div className="space-y-4 px-1 pb-2 text-center">
-					{shareUrl && (
-						<div className="inline-flex rounded-2xl border border-line bg-white p-4 shadow-xs">
-							<QRCodeSVG value={shareUrl} size={172} fgColor="#0f172a" />
-						</div>
-					)}
-					<div className="flex items-center gap-2 rounded-lg border border-line bg-paper px-3 py-2 text-left text-[11px] text-muted">
-						<span className="min-w-0 flex-1 truncate font-mono">{shareUrl}</span>
-						<button
-							type="button"
-							onClick={() => copyText(shareUrl, "个人任务分享链接")}
-							className="inline-flex shrink-0 items-center gap-1 rounded-md bg-brand px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-deep"
-						>
-							<Copy className="size-3" />
-							<span>复制</span>
-						</button>
-					</div>
-				</div>
-			</DialogShell>
 		</div>
 	);
 }

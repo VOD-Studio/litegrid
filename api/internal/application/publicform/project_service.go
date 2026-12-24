@@ -7,19 +7,23 @@ import (
 
 	"github.com/google/uuid"
 
+	appauth "litegrid-api/internal/application/auth"
+	"litegrid-api/internal/domain/admin"
 	"litegrid-api/internal/domain/form"
 	"litegrid-api/internal/domain/shared"
 )
 
-// JoinProjectInput 扫码/分享链接普通用户自主加入任务组输入。
+// JoinProjectInput 扫码/分享链接普通用户新建账户或自主加入任务组输入。
 type JoinProjectInput struct {
-	Name    string
-	Label   string
-	Phone   string
-	PinCode string
+	Name     string
+	Label    string
+	Phone    string
+	Password string
+	PinCode  string
 }
 
-// JoinProject 允许用户在开启 allow_self_join 的工作中自助加入成员名单（若姓名+标签已存在则直接返回既有成员）。
+// JoinProject 允许用户在开启 allow_self_join 的工作中自助新建账户并进入填报系统：
+// 若已配置账号服务，则自动创建/关联系统普通用户账号，并将其加入当前管理员的用户列表中。
 func (s *Service) JoinProject(ctx context.Context, shareToken, scopeCookie string, in JoinProjectInput) (*form.Assignee, error) {
 	f, err := s.AuthorizePublicAccess(ctx, shareToken, scopeCookie, false)
 	if err != nil {
@@ -30,9 +34,38 @@ func (s *Service) JoinProject(ctx context.Context, shareToken, scopeCookie strin
 	}
 	name := strings.TrimSpace(in.Name)
 	label := strings.TrimSpace(in.Label)
+	phone := strings.TrimSpace(in.Phone)
+	pinCode := strings.TrimSpace(in.PinCode)
+	password := strings.TrimSpace(in.Password)
 	if name == "" {
 		return nil, shared.Validation("请输入您的姓名")
 	}
+
+	if s.auth != nil && f.Kind == form.FormKindProject {
+		member, _, err := s.auth.QuickCreateOrReuseMember(ctx, appauth.CreateAdminInput{
+			DisplayName: name,
+			Department:  label,
+			Phone:       phone,
+			PinCode:     pinCode,
+			Password:    password,
+			Role:        admin.RoleMember,
+		})
+		if err != nil {
+			return nil, err
+		}
+		owner := s.resolveAdminWorkspaceOwner(ctx, f)
+		if owner == nil && f.CreatedBy != uuid.Nil {
+			owner, _ = s.auth.GetByID(ctx, f.CreatedBy)
+		}
+		if owner != nil {
+			s.auth.AddAdminManagedMember(ctx, owner, member.ID)
+		}
+		return s.forms.FindOrCreateProjectMemberForUser(
+			ctx, f.ID, member.ID,
+			member.DisplayName, member.Department, member.Phone, member.PinCode,
+		)
+	}
+
 	existing, err := s.forms.ListAssignees(ctx, f.ID)
 	if err != nil {
 		return nil, err
@@ -42,7 +75,6 @@ func (s *Service) JoinProject(ctx context.Context, shareToken, scopeCookie strin
 			return a, nil
 		}
 	}
-	phone := strings.TrimSpace(in.Phone)
 	matchedUID, _ := s.forms.FindMemberUserIDByNameOrPhone(ctx, name, phone)
 	a := form.Assignee{
 		ID:        uuid.New(),
@@ -51,7 +83,7 @@ func (s *Service) JoinProject(ctx context.Context, shareToken, scopeCookie strin
 		Name:      name,
 		Label:     label,
 		Phone:     phone,
-		PinCode:   strings.TrimSpace(in.PinCode),
+		PinCode:   pinCode,
 		CreatedAt: time.Now().UTC(),
 	}
 	created, _, err := s.forms.CreateAssigneesBatch(ctx, f.ID, []form.Assignee{a})
@@ -168,18 +200,40 @@ func (s *Service) CreateAssigneeTasksBatch(ctx context.Context, shareToken, scop
 	return out, nil
 }
 
+func (s *Service) resolvePublicMemberTask(ctx context.Context, f *form.Form, a *form.Assignee, issueID uuid.UUID) (*form.Issue, error) {
+	iss, err := s.forms.GetIssueByID(ctx, f.ID, issueID)
+	if err == nil {
+		if iss.AssigneeID == nil || *iss.AssigneeID != a.ID {
+			return nil, shared.Forbidden("只能操作本人名下的任务")
+		}
+		return iss, nil
+	}
+	if s.resolveAdminWorkspaceOwner(ctx, f) != nil && a.UserID != nil {
+		allTasks, lErr := s.forms.ListIssuesByUserID(ctx, *a.UserID, nil)
+		if lErr == nil {
+			for _, candidate := range allTasks {
+				if candidate.ID == issueID {
+					return candidate, nil
+				}
+			}
+		}
+	}
+	return nil, err
+}
+
 // UpdateAssigneeSelfTask 普通用户编辑本人自建任务（可修改起止时间与图文说明；管理员指派任务禁止修改）。
 func (s *Service) UpdateAssigneeSelfTask(ctx context.Context, shareToken, scopeCookie string, assigneeID, issueID uuid.UUID, in PublicSelfTaskItem) (*form.Issue, error) {
 	f, err := s.AuthorizePublicAccess(ctx, shareToken, scopeCookie, false)
 	if err != nil {
 		return nil, err
 	}
-	iss, err := s.forms.GetIssueByID(ctx, f.ID, issueID)
+	a, err := s.forms.GetAssigneeByID(ctx, f.ID, assigneeID)
 	if err != nil {
 		return nil, err
 	}
-	if iss.AssigneeID == nil || *iss.AssigneeID != assigneeID {
-		return nil, shared.Forbidden("只能修改本人名下的任务")
+	iss, err := s.resolvePublicMemberTask(ctx, f, a, issueID)
+	if err != nil {
+		return nil, err
 	}
 	if iss.CreatedByRole != "member" {
 		return nil, shared.Forbidden("管理员指派任务的起止时间仅可由管理员修改")
@@ -192,8 +246,12 @@ func (s *Service) UpdateAssigneeSelfTask(ctx context.Context, shareToken, scopeC
 	if err := form.ValidateTaskSchedule(in.StartAt, in.DueAt); err != nil {
 		return nil, err
 	}
-	if err := s.media.VerifyBelongsToForm(ctx, f.ID, in.PhotoIDs); err != nil {
-		return nil, err
+	if len(in.PhotoIDs) > 0 {
+		if err := s.media.VerifyBelongsToForm(ctx, f.ID, in.PhotoIDs); err != nil {
+			if iss.FormID == f.ID || s.media.VerifyBelongsToForm(ctx, iss.FormID, in.PhotoIDs) != nil {
+				return nil, err
+			}
+		}
 	}
 	iss.Title = title
 	iss.Description = desc
@@ -203,7 +261,7 @@ func (s *Service) UpdateAssigneeSelfTask(ctx context.Context, shareToken, scopeC
 	if err := s.forms.UpdateIssue(ctx, iss, in.PhotoIDs); err != nil {
 		return nil, err
 	}
-	return s.forms.GetIssueByID(ctx, f.ID, issueID)
+	return s.forms.GetIssueByID(ctx, iss.FormID, issueID)
 }
 
 // DeleteAssigneeSelfTask 普通用户删除本人自建任务。
@@ -212,14 +270,18 @@ func (s *Service) DeleteAssigneeSelfTask(ctx context.Context, shareToken, scopeC
 	if err != nil {
 		return err
 	}
-	iss, err := s.forms.GetIssueByID(ctx, f.ID, issueID)
+	a, err := s.forms.GetAssigneeByID(ctx, f.ID, assigneeID)
 	if err != nil {
 		return err
 	}
-	if iss.AssigneeID == nil || *iss.AssigneeID != assigneeID || iss.CreatedByRole != "member" {
+	iss, err := s.resolvePublicMemberTask(ctx, f, a, issueID)
+	if err != nil {
+		return err
+	}
+	if iss.CreatedByRole != "member" {
 		return shared.Forbidden("只能删除本人自建的任务")
 	}
-	return s.forms.DeleteIssue(ctx, f.ID, issueID)
+	return s.forms.DeleteIssue(ctx, iss.FormID, issueID)
 }
 
 // SubmitTaskProgress 普通用户免登录填报任务进度百分比（0-100）、说明与多张现场照片。
@@ -241,32 +303,52 @@ func (s *Service) SubmitTaskProgress(ctx context.Context, shareToken, scopeCooki
 	if err != nil {
 		return nil, err
 	}
-	iss, err := s.forms.GetIssueByID(ctx, f.ID, issueID)
+	iss, err := s.resolvePublicMemberTask(ctx, f, a, issueID)
 	if err != nil {
 		return nil, err
 	}
-	if iss.AssigneeID == nil || *iss.AssigneeID != assigneeID {
-		return nil, shared.Forbidden("只能填报本人名下的任务进度")
-	}
-	aidCopy := assigneeID
 	entry := &form.TaskProgressLog{
-		ID:          uuid.New(),
-		FormID:      f.ID,
-		IssueID:     issueID,
-		AssigneeID:  &aidCopy,
-		ActorName:   a.Name,
-		ProgressPct: progressPct,
-		Note:        strings.TrimSpace(note),
-		CreatedAt:   time.Now().UTC(),
+		ID:                uuid.New(),
+		FormID:            iss.FormID,
+		IssueID:           iss.ID,
+		AssigneeID:        iss.AssigneeID,
+		SubmittedByUserID: a.UserID,
+		ActorName:         a.Name,
+		ProgressPct:       progressPct,
+		Note:              strings.TrimSpace(note),
+		CreatedAt:         time.Now().UTC(),
 	}
 	return s.forms.RecordTaskProgress(ctx, entry, photoIDs, form.StatusForProgress(progressPct))
 }
 
-// ListTaskProgressLogs 查看任务的进度填报时间线。
+// ListTaskProgressLogs 查看任务的进度填报时间线（在管理员专属分享空间中自动兼容跨容器历史任务）。
 func (s *Service) ListTaskProgressLogs(ctx context.Context, shareToken, scopeCookie string, issueID uuid.UUID) ([]*form.TaskProgressLog, error) {
 	f, err := s.AuthorizePublicAccess(ctx, shareToken, scopeCookie, true)
 	if err != nil {
 		return nil, err
 	}
-	return s.forms.ListTaskProgressLogs(ctx, f.ID, issueID)
+	logs, err := s.forms.ListTaskProgressLogs(ctx, f.ID, issueID)
+	if err != nil {
+		return nil, err
+	}
+	if len(logs) > 0 {
+		return logs, nil
+	}
+	if owner := s.resolveAdminWorkspaceOwner(ctx, f); owner != nil {
+		var scopedIDs []uuid.UUID
+		if owner.Role != admin.RoleSuperAdmin {
+			members, _ := s.auth.ListMembersForActor(ctx, owner)
+			for _, m := range members {
+				scopedIDs = append(scopedIDs, m.ID)
+			}
+		}
+		if allTasks, tErr := s.forms.ListAllProjectTasks(ctx, scopedIDs); tErr == nil {
+			for _, t := range allTasks {
+				if t.ID == issueID && t.FormID != f.ID {
+					return s.forms.ListTaskProgressLogs(ctx, t.FormID, issueID)
+				}
+			}
+		}
+	}
+	return logs, nil
 }

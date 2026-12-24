@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"image/color"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -274,4 +275,175 @@ func TestRegularAdminUserManagementRBACIntegration(t *testing.T) {
 
 	resp, body = doJSON(t, superClient, http.MethodDelete, ts.URL+"/api/v1/admin/accounts/"+adminB.ID, nil)
 	require.Equal(t, http.StatusNoContent, resp.StatusCode, string(body))
+}
+
+func TestAdminShareLinkSelfRegisterAndDeleteReaddIntegration(t *testing.T) {
+	ts, _ := setupTestServer(t)
+	superClient := newHTTPClient(t)
+	adminAClient := newHTTPClient(t)
+	adminBClient := newHTTPClient(t)
+	publicClient := newHTTPClient(t)
+	memberClient := newHTTPClient(t)
+
+	// 1. 超管登录，并预先制造一个包含「环境」字样的历史旧项目，验证不会被管理员专属二维码复用
+	resp, body := doJSON(t, superClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]any{
+		"username": "admin",
+		"password": "admin123456",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, superClient, http.MethodPost, ts.URL+"/api/v1/admin/forms", map[string]any{
+		"kind":        "project",
+		"title":       "历史环境排查旧工作",
+		"description": "历史环境残留数据",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var legacyProj struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(body, &legacyProj))
+	resp, body = doJSON(t, superClient, http.MethodPatch, ts.URL+"/api/v1/admin/forms/"+legacyProj.ID, map[string]any{
+		"status": "open",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	// 创建两位普通管理员
+	resp, body = doJSON(t, superClient, http.MethodPost, ts.URL+"/api/v1/admin/accounts", map[string]any{
+		"username":     "mgr_a",
+		"display_name": "主管甲",
+		"password":     "pass123456",
+		"role":         "admin",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, superClient, http.MethodPost, ts.URL+"/api/v1/admin/accounts", map[string]any{
+		"username":     "mgr_b",
+		"display_name": "主管乙",
+		"password":     "pass123456",
+		"role":         "admin",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, adminAClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]any{
+		"username": "mgr_a",
+		"password": "pass123456",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, adminBClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]any{
+		"username": "mgr_b",
+		"password": "pass123456",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	// 2. 验证两位管理员各自拥有独立唯一的专属分享链接，且不带「环境」历史残留
+	resp, body = doJSON(t, adminAClient, http.MethodGet, ts.URL+"/api/v1/admin/members/overview", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var ovA struct {
+		SharePath string `json:"share_path"`
+	}
+	require.NoError(t, json.Unmarshal(body, &ovA))
+	require.True(t, strings.HasPrefix(ovA.SharePath, "/p/"))
+	tokenA := strings.TrimPrefix(ovA.SharePath, "/p/")
+
+	resp, body = doJSON(t, adminBClient, http.MethodGet, ts.URL+"/api/v1/admin/members/overview", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var ovB struct {
+		SharePath string `json:"share_path"`
+	}
+	require.NoError(t, json.Unmarshal(body, &ovB))
+	require.True(t, strings.HasPrefix(ovB.SharePath, "/p/"))
+	require.NotEqual(t, ovA.SharePath, ovB.SharePath)
+
+	resp, body = doJSON(t, publicClient, http.MethodGet, ts.URL+"/api/v1/public/forms/"+tokenA, nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var pubMeta struct {
+		Title       string `json:"title"`
+		Description string `json:"description"`
+	}
+	require.NoError(t, json.Unmarshal(body, &pubMeta))
+	require.Equal(t, "主管甲的工作任务空间", pubMeta.Title)
+	require.NotContains(t, pubMeta.Title, "环境")
+	require.NotContains(t, pubMeta.Description, "环境")
+
+	// 3. 普通用户扫码主管甲的分享链接并通过「新建账户」进入填报系统
+	resp, body = doJSON(t, publicClient, http.MethodPost, ts.URL+"/api/v1/public/forms/"+tokenA+"/join", map[string]any{
+		"name":     "扫码新成员",
+		"label":    "现场组",
+		"phone":    "13900008888",
+		"password": "member123",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var joinedAssignee struct {
+		ID     string `json:"id"`
+		UserID string `json:"user_id"`
+		Name   string `json:"name"`
+	}
+	require.NoError(t, json.Unmarshal(body, &joinedAssignee))
+	require.NotEmpty(t, joinedAssignee.UserID)
+
+	// 验证该新用户已自动出现在主管甲的用户列表中，且不会出现在主管乙的用户列表中
+	resp, body = doJSON(t, adminAClient, http.MethodGet, ts.URL+"/api/v1/admin/users", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var usersA struct {
+		Items []struct {
+			ID          string `json:"id"`
+			DisplayName string `json:"display_name"`
+			Phone       string `json:"phone"`
+		} `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(body, &usersA))
+	require.Len(t, usersA.Items, 1)
+	require.Equal(t, "扫码新成员", usersA.Items[0].DisplayName)
+	require.Equal(t, "13900008888", usersA.Items[0].Phone)
+
+	resp, body = doJSON(t, adminBClient, http.MethodGet, ts.URL+"/api/v1/admin/users", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var usersB struct {
+		Items []map[string]any `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(body, &usersB))
+	require.Empty(t, usersB.Items)
+
+	// 验证该新用户既可通过分享链接自建任务并填报进度，也可用手机号+密码登录个人看板
+	resp, body = doJSON(t, publicClient, http.MethodPost, ts.URL+"/api/v1/public/forms/"+tokenA+"/assignees/"+joinedAssignee.ID+"/tasks/batch", map[string]any{
+		"tasks": []map[string]any{
+			{"title": "扫码自建巡检任务", "description": "完成今日巡检"},
+		},
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, memberClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]any{
+		"username": "13900008888",
+		"password": "member123",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	// 4. 主管甲删除该普通用户后，彻底消失（用户管理与分享链接选人列表均不含该人），并可立即重新添加同名用户
+	resp, body = doJSON(t, adminAClient, http.MethodDelete, ts.URL+"/api/v1/admin/users/"+usersA.Items[0].ID, nil)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, adminAClient, http.MethodGet, ts.URL+"/api/v1/admin/users", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var usersAAfter struct {
+		Items []map[string]any `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(body, &usersAAfter))
+	require.Empty(t, usersAAfter.Items)
+
+	resp, body = doJSON(t, publicClient, http.MethodGet, ts.URL+"/api/v1/public/forms/"+tokenA+"/assignees", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var pubAssigneesAfter struct {
+		Items []map[string]any `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(body, &pubAssigneesAfter))
+	require.Empty(t, pubAssigneesAfter.Items)
+
+	// 重新创建完全同名且同手机号的用户应成功返回 201 Created
+	resp, body = doJSON(t, adminAClient, http.MethodPost, ts.URL+"/api/v1/admin/users", map[string]any{
+		"display_name": "扫码新成员",
+		"phone":        "13900008888",
+		"department":   "现场二组",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
 }
