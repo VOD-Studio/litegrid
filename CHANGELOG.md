@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.0](https://github.com/VOD-Studio/litegrid/compare/v0.8.0...v0.9.0) (2026-12-24)
+
+
+### 新增
+
+* **api:** add user-centric workspace, member scope RBAC, direct tasks, and member Excel export ([643895d](https://github.com/VOD-Studio/litegrid/commit/643895da144f1cd228d4be86ae3b20ff4c8976f2))
+* **web:** redesign admin board around members and simplify member board without sidebar ([a0a5dfc](https://github.com/VOD-Studio/litegrid/commit/a0a5dfc33f639e6e44c65cd49e45f3fa3da74ee3))
+* 重构为以人员为核心的管理员总控与个人看板，并移除普通用户侧边栏 ([28d94ad](https://github.com/VOD-Studio/litegrid/commit/28d94ad9cbe0b4048c01cd12c760e9391eb4f8bc))
+
 ## [0.8.0](https://github.com/VOD-Studio/litegrid/compare/v0.7.0...v0.8.0) (2026-12-22)
 
 
