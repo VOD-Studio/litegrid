@@ -302,7 +302,7 @@ func (h *AuthHandler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 // ============================================================
-// 系统普通用户管理（管理员可查看/新增/编辑/配置人员；禁用或删除全局账号仅限超级管理员）
+// 系统普通用户管理（超级管理员可管理全部普通用户；普通管理员可管理其账号下的普通用户：新建、编辑、启停、删除与批量导入）
 // ============================================================
 
 func (h *AuthHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
@@ -383,8 +383,13 @@ func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := middleware.CurrentAdmin(r.Context())
-	if req.Disabled != nil && actor.Role != admin.RoleSuperAdmin {
-		response.RespondError(w, r, shared.Forbidden("仅超级管理员可启用或禁用全局用户账号"))
+	allowed, err := h.authSvc.CanAdminManageMember(r.Context(), actor, targetID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	if !allowed {
+		response.RespondError(w, r, shared.Forbidden("无权管理该普通用户账号"))
 		return
 	}
 	updated, err := h.authSvc.UpdateMember(r.Context(), actor.ID, targetID, appauth.UpdateAdminInput{
@@ -405,13 +410,18 @@ func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 	actor := middleware.CurrentAdmin(r.Context())
-	if actor == nil || actor.Role != admin.RoleSuperAdmin {
-		response.RespondError(w, r, shared.Forbidden("仅超级管理员可删除全局用户账号"))
-		return
-	}
 	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		response.RespondError(w, r, shared.BadRequest("无效的用户 ID"))
+		return
+	}
+	allowed, err := h.authSvc.CanAdminManageMember(r.Context(), actor, targetID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	if !allowed {
+		response.RespondError(w, r, shared.Forbidden("无权删除该普通用户账号"))
 		return
 	}
 	if err := h.authSvc.DeleteMember(r.Context(), targetID); err != nil {
