@@ -25,7 +25,7 @@ export const Route = createFileRoute("/admin/users")({
  * 用户管理中心：
  * - 维护人员账号（姓名、手机号、部门、登录密码），实时展示每位人员的任务与整改进度；
  * - 点击任意人员的「查看看板」即可直达其个人甘特图、任务清单与整改表单；
- * - 禁用或删除全局账号仅限超级管理员操作。
+ * - 超级管理员可管理全系统所有普通用户；普通管理员可新建、编辑、启停及删除其账号下的普通用户。
  */
 function AdminUsersPage() {
 	const { data: me } = useMe();
@@ -98,8 +98,9 @@ function AdminUsersPage() {
 							用户管理
 						</h1>
 						<p className="mt-1 text-xs text-muted">
-							集中维护人员账号、登录手机号与部门信息，支持批量文本/Excel 导入。
-							{!isSuper && "（全局禁用/删除账号仅限超级管理员）"}
+							{isSuper
+								? "管理全系统普通用户账号、登录手机号与部门信息，支持新建、编辑、启停、删除与批量导入。"
+								: "管理当前管理员账号下的普通用户信息，支持新建、编辑、启停、删除与批量导入。"}
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center gap-2">
@@ -244,46 +245,56 @@ function AdminUsersPage() {
 									>
 										编辑
 									</button>
-									{isSuper && (
-										<>
-											<button
-												type="button"
-												onClick={async () => {
-													await updateUser.mutateAsync({
-														id: u.id,
-														disabled: !u.disabled,
-													});
-													toast.success(
-														u.disabled
-															? `已启用「${u.display_name}」`
-															: `已禁用「${u.display_name}」`,
-													);
-												}}
-												className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 font-medium whitespace-nowrap text-muted"
-											>
-												{u.disabled ? "启用" : "禁用"}
-											</button>
-											<button
-												type="button"
-												aria-label="删除用户"
-												onClick={async () => {
-													if (
-														!window.confirm(
-															`确定删除用户「${u.display_name}」吗？`,
-														)
-													)
-														return;
-													await deleteUser.mutateAsync(u.id);
-													toast.success(
-														`已删除用户「${u.display_name}」`,
-													);
-												}}
-												className="flex size-8 items-center justify-center rounded-lg border border-rose-200 text-st-rej-fg"
-											>
-												<Trash2 className="size-3.5" />
-											</button>
-										</>
-									)}
+									<button
+										type="button"
+										onClick={async () => {
+											try {
+												await updateUser.mutateAsync({
+													id: u.id,
+													disabled: !u.disabled,
+												});
+												toast.success(
+													u.disabled
+														? `已启用「${u.display_name}」`
+														: `已禁用「${u.display_name}」`,
+												);
+											} catch (err) {
+												toast.error(
+													err instanceof Error
+														? err.message
+														: "更新状态失败",
+												);
+											}
+										}}
+										className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 font-medium whitespace-nowrap text-muted"
+									>
+										{u.disabled ? "启用" : "禁用"}
+									</button>
+									<button
+										type="button"
+										aria-label="删除用户"
+										onClick={async () => {
+											if (
+												!window.confirm(
+													`确定删除用户「${u.display_name}」吗？`,
+												)
+											)
+												return;
+											try {
+												await deleteUser.mutateAsync(u.id);
+												toast.success(`已删除用户「${u.display_name}」`);
+											} catch (err) {
+												toast.error(
+													err instanceof Error
+														? err.message
+														: "删除用户失败",
+												);
+											}
+										}}
+										className="flex size-8 items-center justify-center rounded-lg border border-rose-200 text-st-rej-fg"
+									>
+										<Trash2 className="size-3.5" />
+									</button>
 								</div>
 							</div>
 						);
@@ -401,48 +412,58 @@ function AdminUsersPage() {
 													>
 														修改信息
 													</button>
-													{isSuper && (
-														<>
-															<button
-																type="button"
-																onClick={async () => {
-																	await updateUser.mutateAsync({
-																		id: u.id,
-																		disabled: !u.disabled,
-																	});
-																	toast.success(
-																		u.disabled
-																			? `已启用「${u.display_name}」`
-																			: `已禁用「${u.display_name}」`,
-																	);
-																}}
-																className="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-muted hover:bg-paper-2"
-															>
-																{u.disabled ? "启用" : "禁用"}
-															</button>
-															<button
-																type="button"
-																aria-label="删除用户"
-																onClick={async () => {
-																	if (
-																		!window.confirm(
-																			`确定删除用户「${u.display_name}」吗？`,
-																		)
-																	)
-																		return;
-																	await deleteUser.mutateAsync(
-																		u.id,
-																	);
-																	toast.success(
-																		`已删除用户「${u.display_name}」`,
-																	);
-																}}
-																className="rounded-md p-1.5 text-st-rej-fg hover:bg-st-rej-soft"
-															>
-																<Trash2 className="size-3.5" />
-															</button>
-														</>
-													)}
+													<button
+														type="button"
+														onClick={async () => {
+															try {
+																await updateUser.mutateAsync({
+																	id: u.id,
+																	disabled: !u.disabled,
+																});
+																toast.success(
+																	u.disabled
+																		? `已启用「${u.display_name}」`
+																		: `已禁用「${u.display_name}」`,
+																);
+															} catch (err) {
+																toast.error(
+																	err instanceof Error
+																		? err.message
+																		: "更新状态失败",
+																);
+															}
+														}}
+														className="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-muted hover:bg-paper-2"
+													>
+														{u.disabled ? "启用" : "禁用"}
+													</button>
+													<button
+														type="button"
+														aria-label="删除用户"
+														onClick={async () => {
+															if (
+																!window.confirm(
+																	`确定删除用户「${u.display_name}」吗？`,
+																)
+															)
+																return;
+															try {
+																await deleteUser.mutateAsync(u.id);
+																toast.success(
+																	`已删除用户「${u.display_name}」`,
+																);
+															} catch (err) {
+																toast.error(
+																	err instanceof Error
+																		? err.message
+																		: "删除用户失败",
+																);
+															}
+														}}
+														className="rounded-md p-1.5 text-st-rej-fg hover:bg-st-rej-soft"
+													>
+														<Trash2 className="size-3.5" />
+													</button>
 												</div>
 											</td>
 										</tr>

@@ -11,7 +11,6 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
 	AlertTriangle,
 	ArrowDownUp,
-	BarChart3,
 	LayoutGrid,
 	LogOut,
 	Menu,
@@ -52,7 +51,7 @@ function NavIcon({ active, children }: { active: boolean; children: ReactNode })
 
 /**
  * 管理员看板左侧侧边栏（以「人员列表」为核心）：
- * - 分组 1「工作概览」：工作总览、待办与风险、报表与导出；
+ * - 分组 1「工作概览」：工作总览、待办与风险；
  * - 分组 2「人员列表」：支持按姓名/部门/手机号搜索、按部门筛选与「风险优先」排序，
  *   点击任意人员直达其专属工作看板（甘特图 / 任务清单 / 整改表单 / 整改进度），支持一键新增人员；
  * - 分组 3「组织与权限」：用户管理、管理员管理（仅超级管理员可见）。
@@ -110,7 +109,6 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 	const isHome = pathname === "/admin" || pathname === "/admin/";
 	const isRisk =
 		pathname.startsWith("/admin/projects/risk") || pathname.startsWith("/admin/review");
-	const isReports = pathname.startsWith("/admin/reports");
 	const isUsers = pathname.startsWith("/admin/users");
 	const isAccounts = pathname.startsWith("/admin/accounts");
 
@@ -130,7 +128,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 	const currentTitle = useMemo(() => {
 		if (isHome) return "工作总览";
 		if (isRisk) return "待办与风险";
-		if (isReports) return "报表与导出";
+		if (pathname.startsWith("/admin/reports")) return "报表与导出";
 		if (isUsers) return "用户管理";
 		if (isAccounts) return "管理员管理";
 		const mem = members.find((m) => pathname === `/admin/members/${m.id}`);
@@ -138,7 +136,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 		const rectForm = forms.find((f) => pathname.startsWith(`/admin/forms/${f.id}`));
 		if (rectForm) return rectForm.title;
 		return "LiteGrid";
-	}, [pathname, isHome, isRisk, isReports, isUsers, isAccounts, members, forms]);
+	}, [pathname, isHome, isRisk, isUsers, isAccounts, members, forms]);
 
 	const sidebarContent = (
 		<div className="flex h-full flex-col bg-[#0f172a] text-slate-200 select-none">
@@ -214,17 +212,6 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 								{totalAlertCount}
 							</span>
 						)}
-					</Link>
-
-					<Link
-						to="/admin/reports"
-						aria-current={isReports ? "page" : undefined}
-						className={cn(NAV_ITEM, isReports ? NAV_ON : NAV_OFF)}
-					>
-						<NavIcon active={isReports}>
-							<BarChart3 className="size-4" />
-						</NavIcon>
-						<span className="flex-1 truncate">报表与导出</span>
 					</Link>
 				</nav>
 			</div>

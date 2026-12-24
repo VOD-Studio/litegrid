@@ -488,12 +488,36 @@ func (r *AdminRepository) Update(ctx context.Context, a *admin.Admin) error {
 }
 
 func (r *AdminRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	tag, err := r.pool.Exec(ctx, `DELETE FROM admins WHERE id = $1`, id)
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return shared.Internal("开启删除账号事务失败", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var fallbackID uuid.UUID
+	if err := tx.QueryRow(ctx, `
+		SELECT id FROM admins
+		WHERE id <> $1 AND role IN ('super_admin', 'admin')
+		ORDER BY (role = 'super_admin') DESC, created_at ASC
+		LIMIT 1
+	`, id).Scan(&fallbackID); err == nil && fallbackID != uuid.Nil {
+		if _, err := tx.Exec(ctx, `UPDATE forms SET created_by = $2 WHERE created_by = $1`, id, fallbackID); err != nil {
+			return shared.Internal("转移账号关联表单失败", err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE export_jobs SET requested_by = $2 WHERE requested_by = $1`, id, fallbackID); err != nil {
+			return shared.Internal("转移账号关联导出任务失败", err)
+		}
+	}
+
+	tag, err := tx.Exec(ctx, `DELETE FROM admins WHERE id = $1`, id)
 	if err != nil {
 		return shared.Internal("删除账号失败", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return shared.NotFound("账号")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return shared.Internal("提交删除账号失败", err)
 	}
 	return nil
 }

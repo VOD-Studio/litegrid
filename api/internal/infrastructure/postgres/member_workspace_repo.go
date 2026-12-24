@@ -274,7 +274,7 @@ func (r *FormRepository) queryTaskProgressLogs(ctx context.Context, joinAndWhere
 	if len(logIDs) > 0 {
 		pRows, err := r.pool.Query(ctx, `
 			SELECT p.log_id, p.media_id, p.sort_order, m.width, m.height
-			FROM task_progress_log_photos p
+			FROM task_progress_photos p
 			JOIN media_files m ON m.id = p.media_id
 			WHERE p.log_id = ANY($1)
 			ORDER BY p.sort_order ASC
@@ -356,9 +356,9 @@ func (r *FormRepository) GetMemberDailyTrend(ctx context.Context, userID uuid.UU
 
 	// 2. 整改表单提交与完全整改事件
 	evRows, err := r.pool.Query(ctx, `
-		SELECT TO_CHAR(e.created_at AT TIME ZONE $4, 'YYYY-MM-DD') AS day_key,
-		       COUNT(*) FILTER (WHERE e.event_type IN ('submitted_partial', 'submitted_rectified')) AS rect_sub,
-		       COUNT(*) FILTER (WHERE e.event_type = 'submitted_rectified') AS rect_done
+		SELECT TO_CHAR(e.occurred_at AT TIME ZONE $4, 'YYYY-MM-DD') AS day_key,
+		       COUNT(*) FILTER (WHERE e.event_type IN ('partial', 'rectified')) AS rect_sub,
+		       COUNT(*) FILTER (WHERE e.event_type = 'rectified') AS rect_done
 		FROM issue_events e
 		JOIN forms f ON f.id = e.form_id
 		JOIN issues i ON i.id = e.issue_id
@@ -366,7 +366,7 @@ func (r *FormRepository) GetMemberDailyTrend(ctx context.Context, userID uuid.UU
 		JOIN admins u ON u.id = $1
 		WHERE f.kind = 'rectification'
 		  AND (a.user_id = u.id OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM(u.display_name)))
-		  AND e.created_at >= $2 AND e.created_at < $3
+		  AND e.occurred_at >= $2 AND e.occurred_at < $3
 		GROUP BY day_key
 	`, userID, startDay.UTC(), rangeEndExclusive.UTC(), tzName)
 	if err != nil {

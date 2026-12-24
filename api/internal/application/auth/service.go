@@ -185,6 +185,29 @@ func (s *Service) AddAdminManagedMember(ctx context.Context, actor *admin.Admin,
 	_ = s.repo.AddAdminManagedMember(ctx, actor.ID, memberID)
 }
 
+// CanAdminManageMember 判断操作者是否有权管理指定普通用户（超级管理员可管理全部普通用户，普通管理员仅可管理其账号负责范围内的普通用户）。
+func (s *Service) CanAdminManageMember(ctx context.Context, actor *admin.Admin, memberID uuid.UUID) (bool, error) {
+	if actor == nil {
+		return false, nil
+	}
+	if actor.Role == admin.RoleSuperAdmin {
+		return true, nil
+	}
+	if actor.Role != admin.RoleAdmin {
+		return false, nil
+	}
+	members, err := s.repo.ListMembersForAdmin(ctx, actor.ID)
+	if err != nil {
+		return false, err
+	}
+	for _, m := range members {
+		if m.ID == memberID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // ListMemberProjectsMap 批量查询各普通用户参与的工作列表。
 func (s *Service) ListMemberProjectsMap(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]admin.ProjectBrief, error) {
 	return s.repo.ListMemberProjectsMap(ctx, userIDs)

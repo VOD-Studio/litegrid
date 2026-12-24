@@ -58,7 +58,7 @@ import {
 	TrendingUp,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 type MemberTab = "gantt" | "tasks" | "rectifications" | "progress";
@@ -107,7 +107,7 @@ function AdminMemberWorkspacePage() {
 	const [from, setFrom] = useState(() => offsetLocalISODate(-13));
 	const [to, setTo] = useState(() => offsetLocalISODate(0));
 
-	const { data, isLoading } = useMemberWorkspace(userId, from, to);
+	const { data, isLoading, isError, error, refetch } = useMemberWorkspace(userId, from, to);
 	const { data: overviewResp } = useAdminMembersOverview();
 	const createTasksBatch = useCreateMemberTasksBatch();
 	const createAdminUser = useCreateAdminUser();
@@ -129,6 +129,20 @@ function AdminMemberWorkspacePage() {
 	const [editingTask, setEditingTask] = useState<IssueDTO | null>(null);
 	const [reassignTargets, setReassignTargets] = useState<IssueDTO[] | null>(null);
 	const [batchScheduleOpen, setBatchScheduleOpen] = useState(false);
+
+	// 切换左侧人员时重置本页筛选与抽屉/多选状态
+	useEffect(() => {
+		if (!userId) return;
+		setStatusFilter("all");
+		setTaskSearch("");
+		setSelectedTaskIds(new Set());
+		setActiveTaskId(null);
+		setEditingTask(null);
+		setReassignTargets(null);
+		setComposerOpen(false);
+		setShareOpen(false);
+		setBatchScheduleOpen(false);
+	}, [userId]);
 
 	const allMembers = overviewResp?.items ?? [];
 	const systemUsers = useMemo(() => memberOverviewsToAdminDTOs(allMembers), [allMembers]);
@@ -227,6 +241,33 @@ function AdminMemberWorkspacePage() {
 
 	if (isLoading && !member) {
 		return <PageSkeleton variant="workspace" label="正在打开人员工作看板" />;
+	}
+
+	if (isError && !member) {
+		return (
+			<div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+				<p className="text-sm font-medium text-foreground">加载人员工作看板失败</p>
+				<p className="mt-1 text-xs text-muted">
+					{error instanceof Error ? error.message : "请稍后重试"}
+				</p>
+				<div className="mt-4 flex items-center gap-2">
+					<button
+						type="button"
+						onClick={() => void refetch()}
+						className="inline-flex items-center gap-1 rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-deep"
+					>
+						<span>重新加载</span>
+					</button>
+					<Link
+						to="/admin"
+						className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-foreground hover:bg-paper"
+					>
+						<ArrowLeft className="size-3.5" />
+						<span>返回工作总览</span>
+					</Link>
+				</div>
+			</div>
+		);
 	}
 
 	if (!member) {

@@ -626,7 +626,20 @@ func (r *FormRepository) ListProjectRiskIssuesScoped(ctx context.Context, scoped
 	return r.queryIssues(ctx, `
 		WHERE f.kind = 'project'
 		  AND f.status = 'open'
-		  AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $1) OR f.created_by = $1)
+		  AND (
+		      EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $1)
+		      OR f.created_by = $1
+		      OR (
+		          a.id IS NOT NULL
+		          AND EXISTS (
+		              SELECT 1
+		              FROM admin_managed_members amm
+		              JOIN admins m ON m.id = amm.member_id
+		              WHERE amm.admin_id = $1
+		                AND (a.user_id = m.id OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM(m.display_name)))
+		          )
+		      )
+		  )
 		  AND (
 		      ((i.progress_pct < 100 OR i.status = 'rejected')
 		       AND i.due_at IS NOT NULL
