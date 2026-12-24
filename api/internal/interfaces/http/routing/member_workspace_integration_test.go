@@ -70,14 +70,15 @@ func TestMemberWorkspaceAndProgressLogsIntegration(t *testing.T) {
 	resp, body = uploadMultipartImage(t, client, ts.URL+"/api/v1/admin/forms/"+batchRes.FormID+"/media", "progress.jpg", jpg)
 	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
 	var uploaded struct {
-		MediaID string `json:"media_id"`
+		ID string `json:"id"`
 	}
 	require.NoError(t, json.Unmarshal(body, &uploaded))
+	require.NotEmpty(t, uploaded.ID)
 
 	resp, body = doJSON(t, client, http.MethodPost, ts.URL+"/api/v1/admin/forms/"+batchRes.FormID+"/issues/"+issueID+"/progress", map[string]any{
 		"progress_pct": 60,
 		"note":         "后端接口已完成联调",
-		"photo_ids":    []string{uploaded.MediaID},
+		"photo_ids":    []string{uploaded.ID},
 	})
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
 
