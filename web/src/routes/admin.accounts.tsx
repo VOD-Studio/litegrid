@@ -3,12 +3,12 @@ import {
 	useAdminAccounts,
 	useCreateAccount,
 	useDeleteAccount,
-	useSetAccountProjects,
 	useUpdateAccount,
 } from "@features/admin-accounts/api/accounts-api";
 import { PageShell } from "@features/admin-layout/ui/PageShell";
 import { useMe } from "@features/auth/api/auth-api";
-import { useAdminProjects } from "@features/projects/api/projects-api";
+import { useSetAccountMembers } from "@features/projects/api/members-api";
+import { useAdminUsers } from "@features/projects/api/projects-api";
 import { ProjectScopeModal } from "@features/projects/ui/ProjectActionModals";
 import { cn } from "@shared/lib/cn";
 import { formatDateTime } from "@shared/lib/date";
@@ -16,17 +16,17 @@ import { LoadingRegion, SkeletonRows } from "@shared/ui/Loading";
 import { Sheet } from "@shared/ui/Sheet";
 import { createFileRoute } from "@tanstack/react-router";
 import {
-	FolderKanban,
 	KeyRound,
 	Pencil,
 	Plus,
 	ShieldCheck,
 	Trash2,
 	UserCheck,
+	Users,
 	UserX,
 	X,
 } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/admin/accounts")({
@@ -34,19 +34,30 @@ export const Route = createFileRoute("/admin/accounts")({
 });
 
 /**
- * 超级管理员专属：管理员角色与工作管理范围配置中心。
- * - 超级管理员可查看全系统工作并管理所有管理员账号；
- * - 普通管理员仅可访问与管理其被分配（或自建）的工作及其下的任务与整改表单。
+ * 超级管理员专属：管理员角色与负责人员范围配置中心。
+ * - 超级管理员可查看全系统人员与整改表单并管理所有管理员账号；
+ * - 普通管理员仅负责管理其授权范围内（含自建）的人员及其任务与关联整改表单。
  */
 function AdminAccountsPage() {
 	const { data: me } = useMe();
 	const isSuperAdmin = me?.role === "super_admin";
 	const { data: accounts = [], isLoading } = useAdminAccounts(isSuperAdmin);
-	const { data: allProjects = [] } = useAdminProjects("");
+	const { data: allMembers = [] } = useAdminUsers();
 	const createAccount = useCreateAccount();
 	const updateAccount = useUpdateAccount();
-	const setAccountProjects = useSetAccountProjects();
+	const setAccountMembers = useSetAccountMembers();
 	const deleteAccount = useDeleteAccount();
+
+	const memberOptions = useMemo(
+		() =>
+			allMembers
+				.filter((u) => !u.disabled)
+				.map((u) => ({
+					id: u.id,
+					title: u.department ? `${u.display_name}（${u.department}）` : u.display_name,
+				})),
+		[allMembers],
+	);
 
 	const [formModal, setFormModal] = useState<{ open: boolean; editing: AdminDTO | null }>({
 		open: false,
@@ -58,7 +69,7 @@ function AdminAccountsPage() {
 		return (
 			<PageShell title="管理员管理">
 				<div className="rounded-xl border border-border bg-white py-16 text-center text-sm text-muted">
-					仅超级管理员可查看和管理管理员角色及工作范围。
+					仅超级管理员可查看和管理管理员角色及人员管理范围。
 				</div>
 			</PageShell>
 		);
@@ -82,7 +93,7 @@ function AdminAccountsPage() {
 	return (
 		<PageShell
 			title="管理员管理"
-			description="超级管理员拥有全部工作与管理员账号权限；普通工作管理员仅负责管理其授权范围内的工作及关联整改表单。"
+			description="超级管理员拥有全部人员与系统管理权限；普通管理员仅负责管理其授权范围内（及自建）的人员、任务与整改表单。"
 			action={
 				<button
 					type="button"
@@ -104,6 +115,7 @@ function AdminAccountsPage() {
 						{accounts.map((acc) => {
 							const isTargetSuper = acc.role === "super_admin";
 							const isSelf = acc.id === me?.id;
+							const managedMembers = acc.managed_members ?? [];
 							return (
 								<div
 									key={acc.id}
@@ -131,7 +143,7 @@ function AdminAccountsPage() {
 												{isTargetSuper && (
 													<ShieldCheck className="size-3" />
 												)}
-												{isTargetSuper ? "超级管理员" : "工作管理员"}
+												{isTargetSuper ? "超级管理员" : "普通管理员"}
 											</span>
 											{isSelf && (
 												<span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-muted">
@@ -145,24 +157,25 @@ function AdminAccountsPage() {
 											)}
 										</div>
 
-										{/* 管理范围展示 */}
+										{/* 负责人员范围展示 */}
 										<div className="flex flex-wrap items-center gap-1.5 pl-9 text-xs">
-											<span className="text-muted">管理范围：</span>
+											<span className="text-muted">负责人员：</span>
 											{isTargetSuper ? (
 												<span className="rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
-													全部工作与系统管理员权限
+													全部人员与系统管理员权限
 												</span>
-											) : (acc.projects?.length ?? 0) === 0 ? (
+											) : managedMembers.length === 0 ? (
 												<span className="text-[11px] text-amber-700">
-													暂未分配工作（仅可管理其自建工作）
+													暂未分配负责人员（仅可管理其自建人员）
 												</span>
 											) : (
-												(acc.projects ?? []).map((p) => (
+												managedMembers.map((m) => (
 													<span
-														key={p.id}
+														key={m.id}
 														className="rounded border border-border bg-paper px-2 py-0.5 text-[11px] font-medium text-ink-2"
 													>
-														{p.title}
+														{m.display_name}
+														{m.department ? `（${m.department}）` : ""}
 													</span>
 												))
 											)}
@@ -181,8 +194,8 @@ function AdminAccountsPage() {
 												onClick={() => setScopeTarget(acc)}
 												className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-soft px-2.5 text-xs font-semibold whitespace-nowrap text-brand-deep hover:bg-indigo-100"
 											>
-												<FolderKanban className="size-3.5" />
-												分配工作
+												<Users className="size-3.5" />
+												分配人员
 											</button>
 										)}
 										<button
@@ -286,7 +299,7 @@ function AdminAccountsPage() {
 				open={formModal.open}
 				editing={formModal.editing}
 				isSelf={formModal.editing?.id === me?.id}
-				allProjects={allProjects}
+				allMembers={memberOptions}
 				submitting={createAccount.isPending || updateAccount.isPending}
 				onClose={() => setFormModal({ open: false, editing: null })}
 				onSubmit={async (vals) => {
@@ -298,12 +311,20 @@ function AdminAccountsPage() {
 								department: vals.department,
 								phone: vals.phone,
 								role: formModal.editing.id === me?.id ? undefined : vals.role,
-								set_projects: vals.role === "admin",
-								project_ids: vals.role === "admin" ? vals.project_ids : [],
+								set_members: vals.role === "admin",
+								member_ids: vals.role === "admin" ? vals.member_ids : [],
 							});
 							toast.success("管理员信息已更新");
 						} else {
-							await createAccount.mutateAsync(vals);
+							await createAccount.mutateAsync({
+								username: vals.username,
+								display_name: vals.display_name,
+								department: vals.department,
+								phone: vals.phone,
+								password: vals.password,
+								role: vals.role,
+								member_ids: vals.role === "admin" ? vals.member_ids : [],
+							});
 							toast.success(`已创建管理员「${vals.display_name || vals.username}」`);
 						}
 						setFormModal({ open: false, editing: null });
@@ -316,18 +337,18 @@ function AdminAccountsPage() {
 			<ProjectScopeModal
 				open={Boolean(scopeTarget)}
 				onClose={() => setScopeTarget(null)}
-				title={`为「${scopeTarget?.display_name ?? ""}」分配负责工作`}
-				description="勾选后的工作及其下的任务、整改表单、报表与导出均纳入该管理员管理范围。"
-				projects={allProjects}
-				initialSelectedIds={(scopeTarget?.projects ?? []).map((p) => p.id)}
-				submitting={setAccountProjects.isPending}
-				onSave={async (projectIds) => {
+				title={`为「${scopeTarget?.display_name ?? ""}」分配负责人员`}
+				description="勾选后的人员及其名下的任务、关联整改表单与统计报表均纳入该管理员管理范围。"
+				projects={memberOptions}
+				initialSelectedIds={(scopeTarget?.managed_members ?? []).map((m) => m.id)}
+				submitting={setAccountMembers.isPending}
+				onSave={async (memberIds) => {
 					if (!scopeTarget) return;
-					await setAccountProjects.mutateAsync({
-						id: scopeTarget.id,
-						project_ids: projectIds,
+					await setAccountMembers.mutateAsync({
+						adminId: scopeTarget.id,
+						member_ids: memberIds,
 					});
-					toast.success(`已更新「${scopeTarget.display_name}」负责的工作范围`);
+					toast.success(`已更新「${scopeTarget.display_name}」负责的人员范围`);
 					setScopeTarget(null);
 				}}
 			/>
@@ -339,7 +360,7 @@ function AdminAccountFormModal({
 	open,
 	editing,
 	isSelf,
-	allProjects,
+	allMembers,
 	submitting,
 	onClose,
 	onSubmit,
@@ -347,7 +368,7 @@ function AdminAccountFormModal({
 	open: boolean;
 	editing: AdminDTO | null;
 	isSelf: boolean;
-	allProjects: { id: string; title: string }[];
+	allMembers: { id: string; title: string }[];
 	submitting: boolean;
 	onClose: () => void;
 	onSubmit: (v: {
@@ -357,7 +378,7 @@ function AdminAccountFormModal({
 		phone: string;
 		password: string;
 		role: "admin" | "super_admin";
-		project_ids: string[];
+		member_ids: string[];
 	}) => Promise<void>;
 }) {
 	const [username, setUsername] = useState("");
@@ -366,7 +387,7 @@ function AdminAccountFormModal({
 	const [phone, setPhone] = useState("");
 	const [password, setPassword] = useState("");
 	const [role, setRole] = useState<"admin" | "super_admin">("admin");
-	const [projectIds, setProjectIds] = useState<string[]>([]);
+	const [memberIds, setMemberIds] = useState<string[]>([]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -376,11 +397,11 @@ function AdminAccountFormModal({
 		setPhone(editing?.phone ?? "");
 		setPassword("");
 		setRole(editing?.role === "super_admin" ? "super_admin" : "admin");
-		setProjectIds((editing?.projects ?? []).map((p) => p.id));
+		setMemberIds((editing?.managed_members ?? []).map((m) => m.id));
 	}, [open, editing]);
 
-	const toggleProj = (id: string) =>
-		setProjectIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+	const toggleMember = (id: string) =>
+		setMemberIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
 	const handleSubmit = (e: FormEvent) => {
 		e.preventDefault();
@@ -391,7 +412,7 @@ function AdminAccountFormModal({
 			phone: phone.trim(),
 			password: password.trim(),
 			role,
-			project_ids: projectIds,
+			member_ids: memberIds,
 		});
 	};
 
@@ -485,8 +506,8 @@ function AdminAccountFormModal({
 					<div className="grid grid-cols-2 gap-2">
 						{(
 							[
-								["admin", "工作管理员", "仅管理分配范围内的工作"],
-								["super_admin", "超级管理员", "拥有全部工作与管理员权限"],
+								["admin", "普通管理员", "仅管理分配范围内的人员与整改单"],
+								["super_admin", "超级管理员", "拥有全部人员与系统管理员权限"],
 							] as const
 						).map(([val, lbl, hint]) => (
 							<button
@@ -508,26 +529,26 @@ function AdminAccountFormModal({
 					</div>
 				</div>
 
-				{role === "admin" && allProjects.length > 0 && (
+				{role === "admin" && allMembers.length > 0 && (
 					<div className="space-y-1.5">
 						<span className="font-semibold">
-							负责的工作范围（已选 {projectIds.length} 个）
+							负责的人员范围（已选 {memberIds.length} 人）
 						</span>
 						<div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-border bg-paper p-2">
-							{allProjects.map((p) => {
-								const checked = projectIds.includes(p.id);
+							{allMembers.map((m) => {
+								const checked = memberIds.includes(m.id);
 								return (
 									<label
-										key={p.id}
+										key={m.id}
 										className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-white"
 									>
 										<input
 											type="checkbox"
 											checked={checked}
-											onChange={() => toggleProj(p.id)}
+											onChange={() => toggleMember(m.id)}
 											className="accent-brand"
 										/>
-										<span className="truncate text-foreground">{p.title}</span>
+										<span className="truncate text-foreground">{m.title}</span>
 									</label>
 								);
 							})}

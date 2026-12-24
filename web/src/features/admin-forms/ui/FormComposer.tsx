@@ -263,7 +263,7 @@ export function FormComposer({
 		try {
 			await flushIssues();
 			toast.success("已存为草稿");
-			await navigate({ to: "/admin", search: { status: "draft" } });
+			await navigate({ to: "/admin", search: { tab: "rectifications" } });
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : "保存失败");
 		}

@@ -65,6 +65,8 @@ func NewRouter(d *Deps) chi.Router {
 		if d.MemberHandler != nil {
 			v1.Route("/me", func(me chi.Router) {
 				me.Use(middleware.SessionAuth(d.AuthService))
+				me.Get("/workspace", d.MemberHandler.GetMyWorkspace)
+				me.Post("/tasks/batch", d.MemberHandler.CreateMyTasksDirect)
 				me.Get("/projects", d.MemberHandler.ListMyProjects)
 				me.Get("/tasks", d.MemberHandler.ListMyTasks)
 				me.Get("/projects/{formId}/rectifications", d.MemberHandler.ListMyProjectRectifications)
@@ -85,13 +87,14 @@ func NewRouter(d *Deps) chi.Router {
 		v1.Route("/admin", func(adm chi.Router) {
 			adm.Use(middleware.AdminAuth(d.AuthService))
 
-			// 超级管理员账号管理（含工作范围授权与删除）
+			// 超级管理员账号管理（含人员/工作范围授权与删除）
 			adm.Route("/accounts", func(acc chi.Router) {
 				acc.Use(middleware.SuperAdminOnly)
 				acc.Get("/", d.AuthHandler.ListAccounts)
 				acc.Post("/", d.AuthHandler.CreateAccount)
 				acc.Patch("/{id}", d.AuthHandler.UpdateAccount)
 				acc.Put("/{id}/projects", d.AuthHandler.SetAccountProjects)
+				acc.Put("/{id}/members", d.AuthHandler.SetAccountMembers)
 				acc.Delete("/{id}", d.AuthHandler.DeleteAccount)
 			})
 
@@ -104,6 +107,16 @@ func NewRouter(d *Deps) chi.Router {
 				usr.Patch("/{id}", d.AuthHandler.UpdateUser)
 				usr.Put("/{id}/projects", d.FormHandler.SetUserProjects)
 				usr.Delete("/{id}", d.AuthHandler.DeleteUser)
+			})
+
+			// 以人员为核心的管理员工作台接口（人员列表汇总、工作总览、单人看板、直接指派、跨容器转派、单人 Excel 导出）
+			adm.Route("/members", func(mem chi.Router) {
+				mem.Get("/overview", d.FormHandler.ListMembersOverview)
+				mem.Get("/workspace", d.FormHandler.GetGlobalMemberWorkspace)
+				mem.Post("/tasks/batch", d.FormHandler.CreateMemberTasksBatch)
+				mem.Patch("/tasks/reassign", d.FormHandler.ReassignMemberTasks)
+				mem.Get("/{userId}/workspace", d.FormHandler.GetMemberWorkspace)
+				mem.Get("/{userId}/export.xlsx", d.FormHandler.DownloadMemberProgressXLSX)
 			})
 
 			// 标准 Excel 导入模板下载

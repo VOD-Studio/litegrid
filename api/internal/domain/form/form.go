@@ -221,6 +221,8 @@ type Issue struct {
 	FormTitle string
 	// AssigneeID 分配的责任人 ID；为 nil 表示暂未指派
 	AssigneeID *uuid.UUID
+	// AssigneeUserID 责任人绑定的系统普通用户 ID（读取视图回填，可为 nil）
+	AssigneeUserID *uuid.UUID
 	// AssigneeName 责任人姓名（读取视图回填，未指派时为空）
 	AssigneeName string
 	// AssigneeLabel 责任人区分标签（读取视图回填）
@@ -712,6 +714,15 @@ type BatchIssueRecord struct {
 	PhotoIDs []uuid.UUID
 }
 
+// MemberDailyTrendPoint 单个人员按日聚合的工作推进与整改趋势数据点。
+type MemberDailyTrendPoint struct {
+	Date            string
+	ProgressUpdates int
+	TasksCompleted  int
+	RectSubmitted   int
+	RectRectified   int
+}
+
 // Repository 定义表单域聚合与查询的持久化端口。
 type Repository interface {
 	CreateForm(ctx context.Context, f *Form) error
@@ -725,6 +736,14 @@ type Repository interface {
 	CanAdminAccessForm(ctx context.Context, adminID, formID uuid.UUID) (bool, error)
 	ListAccessibleFormIDs(ctx context.Context, adminID uuid.UUID) ([]uuid.UUID, error)
 	AddProjectAdmin(ctx context.Context, projectID, adminID uuid.UUID) error
+	FindFirstOpenProjectForm(ctx context.Context, preferredAdminID *uuid.UUID) (*Form, error)
+	ListAllProjectTasks(ctx context.Context, userIDs []uuid.UUID) ([]*Issue, error)
+	ListAllRectificationIssuesForUsers(ctx context.Context, userIDs []uuid.UUID) ([]*Issue, error)
+	ListAllMemberRectifications(ctx context.Context, userID uuid.UUID) ([]*MemberRectificationForm, error)
+	ListTaskProgressLogsByUserID(ctx context.Context, userID uuid.UUID, limit int) ([]*TaskProgressLog, error)
+	ListRecentTaskProgressLogs(ctx context.Context, userIDs []uuid.UUID, limit int) ([]*TaskProgressLog, error)
+	GetMemberDailyTrend(ctx context.Context, userID uuid.UUID, from, to time.Time, tzName string) ([]MemberDailyTrendPoint, error)
+	FindPrimaryMemberShareLink(ctx context.Context, userID uuid.UUID) (string, uuid.UUID, bool, error)
 	ListFormSummariesByUserID(ctx context.Context, userID uuid.UUID) ([]*FormSummary, error)
 	ListIssuesByUserID(ctx context.Context, userID uuid.UUID, formID *uuid.UUID) ([]*Issue, error)
 	ListMemberProjectRectifications(ctx context.Context, userID, projectID uuid.UUID) ([]*MemberRectificationForm, error)

@@ -153,7 +153,10 @@ function AdminProjectRiskPage() {
 									<div className="flex items-start justify-between gap-2">
 										<div className="min-w-0 flex-1">
 											<div className="text-[11px] font-medium text-muted">
-												{iss.form_title || "工作"}
+												{iss.assignee_name || "未指派"}
+												{iss.assignee_label
+													? ` · ${iss.assignee_label}`
+													: ""}
 											</div>
 											<div className="mt-0.5 font-semibold text-foreground">
 												{getIssueDisplayTitle(iss)}
@@ -174,21 +177,33 @@ function AdminProjectRiskPage() {
 									</div>
 									<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
 										<span className="text-muted">
-											{iss.assignee_name || "未指派"} · 截止{" "}
+											截止{" "}
 											<span className="num">
 												{extractISODate(iss.due_at) || "—"}
 											</span>{" "}
 											·{" "}
 											<strong className="num text-foreground">{pct}%</strong>
 										</span>
-										<Link
-											to="/admin/projects/$projectId"
-											params={{ projectId: iss.form_id }}
-											className="inline-flex items-center gap-1 font-semibold whitespace-nowrap text-brand"
-										>
-											去处理
-											<ArrowRight className="size-3.5" />
-										</Link>
+										{iss.assignee_user_id ? (
+											<Link
+												to="/admin/members/$userId"
+												params={{ userId: iss.assignee_user_id }}
+												search={{ tab: "tasks" }}
+												className="inline-flex items-center gap-1 font-semibold whitespace-nowrap text-brand"
+											>
+												去处理
+												<ArrowRight className="size-3.5" />
+											</Link>
+										) : (
+											<Link
+												to="/admin"
+												search={{ tab: "tasks" }}
+												className="inline-flex items-center gap-1 font-semibold whitespace-nowrap text-brand"
+											>
+												去处理
+												<ArrowRight className="size-3.5" />
+											</Link>
+										)}
 									</div>
 								</div>
 							);
@@ -201,9 +216,8 @@ function AdminProjectRiskPage() {
 							<table className="w-full border-collapse text-left text-xs">
 								<thead>
 									<tr className="border-b border-border bg-paper text-muted">
-										<th className="px-4 py-2.5 font-semibold">所属工作</th>
+										<th className="px-4 py-2.5 font-semibold">负责人</th>
 										<th className="px-3 py-2.5 font-semibold">任务名称</th>
-										<th className="px-3 py-2.5 font-semibold">负责人</th>
 										<th className="px-3 py-2.5 font-semibold">截止日期</th>
 										<th className="px-3 py-2.5 font-semibold">当前状态</th>
 										<th className="px-3 py-2.5 font-semibold">进度</th>
@@ -216,20 +230,20 @@ function AdminProjectRiskPage() {
 									{isLoading && (
 										<tr>
 											<td
-												colSpan={7}
+												colSpan={6}
 												className="py-10 text-center text-muted"
 											>
-												正在扫描工作风险…
+												正在扫描任务风险…
 											</td>
 										</tr>
 									)}
 									{!isLoading && issues.length === 0 && (
 										<tr>
 											<td
-												colSpan={7}
+												colSpan={6}
 												className="py-14 text-center text-muted"
 											>
-												管理范围内各工作运行平稳，当前无超期预警或待复核任务
+												管理范围内运行平稳，当前无超期预警或待复核任务
 											</td>
 										</tr>
 									)}
@@ -238,14 +252,16 @@ function AdminProjectRiskPage() {
 										const pct = getTaskProgressPct(iss);
 										return (
 											<tr key={iss.id} className="hover:bg-paper">
-												<td className="px-4 py-2.5 font-medium text-ink-2">
-													{iss.form_title || "工作"}
+												<td className="px-4 py-2.5 font-medium whitespace-nowrap text-ink-2">
+													{iss.assignee_name || "未指派"}
+													{iss.assignee_label && (
+														<span className="ml-1 text-[11px] text-muted">
+															（{iss.assignee_label}）
+														</span>
+													)}
 												</td>
 												<td className="px-3 py-2.5 font-semibold text-foreground">
 													{getIssueDisplayTitle(iss)}
-												</td>
-												<td className="px-3 py-2.5 whitespace-nowrap text-ink-2">
-													{iss.assignee_name || "未指派"}
 												</td>
 												<td className="num px-3 py-2.5 whitespace-nowrap text-muted">
 													{extractISODate(iss.due_at) || "—"}
@@ -269,14 +285,28 @@ function AdminProjectRiskPage() {
 													{pct}%
 												</td>
 												<td className="px-4 py-2.5 text-right whitespace-nowrap">
-													<Link
-														to="/admin/projects/$projectId"
-														params={{ projectId: iss.form_id }}
-														className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
-													>
-														处理
-														<ArrowRight className="size-3.5" />
-													</Link>
+													{iss.assignee_user_id ? (
+														<Link
+															to="/admin/members/$userId"
+															params={{
+																userId: iss.assignee_user_id,
+															}}
+															search={{ tab: "tasks" }}
+															className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
+														>
+															处理
+															<ArrowRight className="size-3.5" />
+														</Link>
+													) : (
+														<Link
+															to="/admin"
+															search={{ tab: "tasks" }}
+															className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
+														>
+															处理
+															<ArrowRight className="size-3.5" />
+														</Link>
+													)}
 												</td>
 											</tr>
 										);

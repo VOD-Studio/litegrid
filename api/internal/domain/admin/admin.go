@@ -69,6 +69,16 @@ type ProjectBrief struct {
 	Title string
 }
 
+// MemberBrief 管理员负责管理的普通用户简要信息。
+type MemberBrief struct {
+	// ID 用户唯一标识
+	ID uuid.UUID
+	// DisplayName 姓名
+	DisplayName string
+	// Department 部门或岗位标签
+	Department string
+}
+
 // Repository 定义管理员与会话的持久化端口。
 type Repository interface {
 	Create(ctx context.Context, a *Admin) error
@@ -82,12 +92,16 @@ type Repository interface {
 	List(ctx context.Context) ([]*Admin, error)
 	ListAdminAccounts(ctx context.Context) ([]*Admin, error)
 	ListByRole(ctx context.Context, role Role) ([]*Admin, error)
+	ListMembersForAdmin(ctx context.Context, adminID uuid.UUID) ([]*Admin, error)
 	Count(ctx context.Context) (int64, error)
 	CountByRole(ctx context.Context, role Role) (int64, error)
 	Update(ctx context.Context, a *Admin) error
 	Delete(ctx context.Context, id uuid.UUID) error
 	ListManagedProjectsMap(ctx context.Context, adminIDs []uuid.UUID) (map[uuid.UUID][]ProjectBrief, error)
 	SetAdminManagedProjects(ctx context.Context, adminID uuid.UUID, projectIDs []uuid.UUID) error
+	ListManagedMembersMap(ctx context.Context, adminIDs []uuid.UUID) (map[uuid.UUID][]MemberBrief, error)
+	SetAdminManagedMembers(ctx context.Context, adminID uuid.UUID, memberIDs []uuid.UUID) error
+	AddAdminManagedMember(ctx context.Context, adminID, memberID uuid.UUID) error
 	ListMemberProjectsMap(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]ProjectBrief, error)
 	CreateSession(ctx context.Context, s *Session) error
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (*Session, *Admin, error)

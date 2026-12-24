@@ -7,6 +7,13 @@ export interface ProjectBriefDTO {
 	title: string;
 }
 
+/** 管理员负责管理的人员简要信息 */
+export interface MemberBriefDTO {
+	id: string;
+	display_name: string;
+	department: string;
+}
+
 /** 系统账号实体 DTO */
 export interface AdminDTO {
 	id: string;
@@ -19,6 +26,8 @@ export interface AdminDTO {
 	disabled: boolean;
 	/** 管理员负责的工作列表，或普通用户参与的工作列表 */
 	projects?: ProjectBriefDTO[];
+	/** 管理员负责管理的人员范围列表 */
+	managed_members?: MemberBriefDTO[];
 	created_at: string;
 	updated_at: string;
 }

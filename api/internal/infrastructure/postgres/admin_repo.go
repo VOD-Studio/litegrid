@@ -324,6 +324,120 @@ func (r *AdminRepository) SetAdminManagedProjects(ctx context.Context, adminID u
 	return nil
 }
 
+// ListMembersForAdmin 返回指定普通管理员管理范围内的普通用户（含 admin_managed_members 与历史工作范围并集）。
+func (r *AdminRepository) ListMembersForAdmin(ctx context.Context, adminID uuid.UUID) ([]*admin.Admin, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT DISTINCT u.id, u.username, u.display_name, u.department, u.phone, u.pin_code,
+		       u.password_hash, u.role, u.disabled, u.created_at, u.updated_at
+		FROM admins u
+		WHERE u.role = 'member'
+		  AND (
+		      EXISTS (
+		          SELECT 1 FROM admin_managed_members amm
+		          WHERE amm.admin_id = $1 AND amm.member_id = u.id
+		      )
+		      OR EXISTS (
+		          SELECT 1
+		          FROM forms f
+		          JOIN assignees a ON a.form_id = f.id
+		          WHERE (f.created_by = $1 OR EXISTS (
+		              SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $1
+		          ))
+		            AND (
+		                a.user_id = u.id
+		                OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM(u.display_name))
+		            )
+		      )
+		  )
+		ORDER BY u.created_at DESC
+	`, adminID)
+	if err != nil {
+		return nil, shared.Internal("查询管理员负责人员失败", err)
+	}
+	defer rows.Close()
+
+	var result []*admin.Admin
+	for rows.Next() {
+		var a admin.Admin
+		var role string
+		if err := rows.Scan(&a.ID, &a.Username, &a.DisplayName, &a.Department, &a.Phone, &a.PinCode, &a.PasswordHash, &role, &a.Disabled, &a.CreatedAt, &a.UpdatedAt); err != nil {
+			return nil, shared.Internal("读取管理员负责人员失败", err)
+		}
+		a.Role = admin.Role(role)
+		result = append(result, &a)
+	}
+	return result, rows.Err()
+}
+
+func (r *AdminRepository) ListManagedMembersMap(ctx context.Context, adminIDs []uuid.UUID) (map[uuid.UUID][]admin.MemberBrief, error) {
+	out := make(map[uuid.UUID][]admin.MemberBrief)
+	if len(adminIDs) == 0 {
+		return out, nil
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT amm.admin_id, m.id, m.display_name, m.department
+		FROM admin_managed_members amm
+		JOIN admins m ON m.id = amm.member_id
+		WHERE amm.admin_id = ANY($1) AND m.role = 'member'
+		ORDER BY m.display_name ASC, m.created_at ASC
+	`, adminIDs)
+	if err != nil {
+		return nil, shared.Internal("查询管理员负责人员范围失败", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var aid uuid.UUID
+		var mb admin.MemberBrief
+		if err := rows.Scan(&aid, &mb.ID, &mb.DisplayName, &mb.Department); err != nil {
+			return nil, shared.Internal("读取管理员负责人员范围失败", err)
+		}
+		out[aid] = append(out[aid], mb)
+	}
+	return out, rows.Err()
+}
+
+func (r *AdminRepository) SetAdminManagedMembers(ctx context.Context, adminID uuid.UUID, memberIDs []uuid.UUID) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return shared.Internal("开启更新管理员人员范围事务失败", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `DELETE FROM admin_managed_members WHERE admin_id = $1`, adminID); err != nil {
+		return shared.Internal("清空管理员旧人员范围失败", err)
+	}
+	seen := make(map[uuid.UUID]struct{}, len(memberIDs))
+	for _, mid := range memberIDs {
+		if _, dup := seen[mid]; dup {
+			continue
+		}
+		seen[mid] = struct{}{}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO admin_managed_members (admin_id, member_id)
+			SELECT $1, id FROM admins WHERE id = $2 AND role = 'member'
+			ON CONFLICT (admin_id, member_id) DO NOTHING
+		`, adminID, mid); err != nil {
+			return shared.Internal("写入管理员人员授权失败", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return shared.Internal("提交管理员人员授权失败", err)
+	}
+	return nil
+}
+
+func (r *AdminRepository) AddAdminManagedMember(ctx context.Context, adminID, memberID uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO admin_managed_members (admin_id, member_id)
+		SELECT $1, id FROM admins WHERE id = $2 AND role = 'member'
+		ON CONFLICT (admin_id, member_id) DO NOTHING
+	`, adminID, memberID)
+	if err != nil {
+		return shared.Internal("关联管理员负责人员失败", err)
+	}
+	return nil
+}
+
 func (r *AdminRepository) ListMemberProjectsMap(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]admin.ProjectBrief, error) {
 	out := make(map[uuid.UUID][]admin.ProjectBrief)
 	if len(userIDs) == 0 {

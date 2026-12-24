@@ -132,7 +132,15 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 			(f.kind = 'project' AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $%d) OR f.created_by = $%d))
 			OR (f.kind = 'rectification' AND f.parent_project_id IS NOT NULL AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $%d) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $%d)))
 			OR (f.kind = 'rectification' AND f.parent_project_id IS NULL AND f.created_by = $%d)
-		)`, pIdx, pIdx, pIdx, pIdx, pIdx))
+			OR EXISTS (
+				SELECT 1
+				FROM assignees a
+				JOIN admin_managed_members amm ON amm.admin_id = $%d
+				JOIN admins m ON m.id = amm.member_id
+				WHERE a.form_id = f.id
+				  AND (a.user_id = m.id OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM(m.display_name)))
+			)
+		)`, pIdx, pIdx, pIdx, pIdx, pIdx, pIdx))
 	}
 	if q := strings.TrimSpace(filter.Query); q != "" {
 		args = append(args, "%"+q+"%")
@@ -904,7 +912,7 @@ const (
 func (r *FormRepository) queryIssues(ctx context.Context, where string, args []any, orderClause string) ([]*form.Issue, error) {
 
 	rows, err := r.pool.Query(ctx, `
-		SELECT i.id, i.form_id, f.title, i.assignee_id, COALESCE(a.name, ''), COALESCE(a.label, ''),
+		SELECT i.id, i.form_id, f.title, i.assignee_id, a.user_id, COALESCE(a.name, ''), COALESCE(a.label, ''),
 		       i.title, i.description, i.status, i.sort_order, i.created_at, i.updated_at,
 		       i.start_at, i.due_at, f.due_days,
 		       i.created_by_role, i.warn_days_before, i.urgent_days_before, f.warn_days_before, f.urgent_days_before, i.progress_pct,
@@ -933,7 +941,7 @@ func (r *FormRepository) queryIssues(ctx context.Context, where string, args []a
 		var dueOverride *time.Time
 		var formDueDays, formWarnDays, formUrgentDays int
 		if err := rows.Scan(
-			&iss.ID, &iss.FormID, &iss.FormTitle, &iss.AssigneeID, &iss.AssigneeName, &iss.AssigneeLabel,
+			&iss.ID, &iss.FormID, &iss.FormTitle, &iss.AssigneeID, &iss.AssigneeUserID, &iss.AssigneeName, &iss.AssigneeLabel,
 			&iss.Title, &iss.Description, &status, &iss.SortOrder, &iss.CreatedAt, &iss.UpdatedAt,
 			&iss.StartAt, &dueOverride, &formDueDays,
 			&iss.CreatedByRole, &iss.WarnDaysBefore, &iss.UrgentDaysBefore, &formWarnDays, &formUrgentDays, &iss.ProgressPct,
