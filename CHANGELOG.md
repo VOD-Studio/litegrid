@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.0](https://github.com/VOD-Studio/litegrid/compare/v0.9.0...v0.10.0) (2026-12-24)
+
+
+### 新增
+
+* 改为每位管理员专属扫码分享并自动同步新用户、彻底清理已删用户与优化填报页 ([02e8153](https://github.com/VOD-Studio/litegrid/commit/02e8153fc0a225e5080f8ce8ca83e9ed0df28959))
+* 改为每位管理员专属扫码分享并自动同步新用户、彻底清理已删用户与优化填报页 ([181e04a](https://github.com/VOD-Studio/litegrid/commit/181e04ae01648a3cf39c7780514ed1d71ba91619))
+
+
+### 修复
+
+* 修复人员看板查询报错、支持普通管理员管理名下用户并精简侧边栏 ([d8122de](https://github.com/VOD-Studio/litegrid/commit/d8122de5845463d43d3b543974dc6badf8f1872c))
+* 修复人员看板查询报错、支持普通管理员管理名下用户并精简侧边栏 ([d0829c3](https://github.com/VOD-Studio/litegrid/commit/d0829c3db688878722aecb4f9598e107924c985d))
+
 ## [0.9.0](https://github.com/VOD-Studio/litegrid/compare/v0.8.0...v0.9.0) (2026-12-24)
 
 
