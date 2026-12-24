@@ -438,6 +438,8 @@ func (h *FormHandler) QuickAddProjectUser(w http.ResponseWriter, r *http.Request
 		response.RespondError(w, r, err)
 		return
 	}
+	actor := middleware.CurrentAdmin(r.Context())
+	h.authSvc.AddAdminManagedMember(r.Context(), actor, u.ID)
 	assignee, err := h.formSvc.EnsureProjectMemberForUser(r.Context(), formID, u)
 	if err != nil {
 		response.RespondError(w, r, err)

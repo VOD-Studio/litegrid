@@ -135,6 +135,14 @@ func (s *Service) ListMembers(ctx context.Context) ([]*admin.Admin, error) {
 	return s.repo.ListByRole(ctx, admin.RoleMember)
 }
 
+// ListMembersForActor 按操作者权限返回可见的普通用户列表（超管全量，普通管理员仅返回负责范围内人员）。
+func (s *Service) ListMembersForActor(ctx context.Context, actor *admin.Admin) ([]*admin.Admin, error) {
+	if actor == nil || actor.Role == admin.RoleSuperAdmin {
+		return s.repo.ListByRole(ctx, admin.RoleMember)
+	}
+	return s.repo.ListMembersForAdmin(ctx, actor.ID)
+}
+
 // ListManagedProjectsMap 批量查询各管理员负责的工作列表。
 func (s *Service) ListManagedProjectsMap(ctx context.Context, adminIDs []uuid.UUID) (map[uuid.UUID][]admin.ProjectBrief, error) {
 	return s.repo.ListManagedProjectsMap(ctx, adminIDs)
@@ -150,6 +158,31 @@ func (s *Service) SetAdminManagedProjects(ctx context.Context, targetID uuid.UUI
 		return shared.Validation("只能为管理员账号分配工作管理范围")
 	}
 	return s.repo.SetAdminManagedProjects(ctx, targetID, projectIDs)
+}
+
+// ListManagedMembersMap 批量查询各管理员负责的人员列表。
+func (s *Service) ListManagedMembersMap(ctx context.Context, adminIDs []uuid.UUID) (map[uuid.UUID][]admin.MemberBrief, error) {
+	return s.repo.ListManagedMembersMap(ctx, adminIDs)
+}
+
+// SetAdminManagedMembers 为指定管理员设置其负责管理的人员范围（仅超级管理员调用）。
+func (s *Service) SetAdminManagedMembers(ctx context.Context, targetID uuid.UUID, memberIDs []uuid.UUID) error {
+	target, err := s.repo.GetByID(ctx, targetID)
+	if err != nil {
+		return err
+	}
+	if !target.Role.IsAdminRole() {
+		return shared.Validation("只能为管理员账号分配人员管理范围")
+	}
+	return s.repo.SetAdminManagedMembers(ctx, targetID, memberIDs)
+}
+
+// AddAdminManagedMember 将新创建的普通用户自动纳入当前普通管理员管理范围。
+func (s *Service) AddAdminManagedMember(ctx context.Context, actor *admin.Admin, memberID uuid.UUID) {
+	if actor == nil || actor.Role != admin.RoleAdmin {
+		return
+	}
+	_ = s.repo.AddAdminManagedMember(ctx, actor.ID, memberID)
 }
 
 // ListMemberProjectsMap 批量查询各普通用户参与的工作列表。

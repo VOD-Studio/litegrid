@@ -26,19 +26,35 @@ func ToProjectBriefDTOs(list []admin.ProjectBrief) []ProjectBriefDTO {
 	return out
 }
 
+// MemberBriefDTO 管理员负责管理的普通用户简要信息。
+type MemberBriefDTO struct {
+	ID          uuid.UUID `json:"id"`
+	DisplayName string    `json:"display_name"`
+	Department  string    `json:"department"`
+}
+
+func ToMemberBriefDTOs(list []admin.MemberBrief) []MemberBriefDTO {
+	out := make([]MemberBriefDTO, 0, len(list))
+	for _, m := range list {
+		out = append(out, MemberBriefDTO{ID: m.ID, DisplayName: m.DisplayName, Department: m.Department})
+	}
+	return out
+}
+
 // AdminDTO 对外暴露的系统账号信息（不含密码哈希与明文 PIN）。
 type AdminDTO struct {
-	ID          uuid.UUID         `json:"id"`
-	Username    string            `json:"username"`
-	DisplayName string            `json:"display_name"`
-	Department  string            `json:"department"`
-	Phone       string            `json:"phone"`
-	HasPin      bool              `json:"has_pin"`
-	Role        string            `json:"role"`
-	Disabled    bool              `json:"disabled"`
-	Projects    []ProjectBriefDTO `json:"projects,omitempty"`
-	CreatedAt   time.Time         `json:"created_at"`
-	UpdatedAt   time.Time         `json:"updated_at"`
+	ID             uuid.UUID         `json:"id"`
+	Username       string            `json:"username"`
+	DisplayName    string            `json:"display_name"`
+	Department     string            `json:"department"`
+	Phone          string            `json:"phone"`
+	HasPin         bool              `json:"has_pin"`
+	Role           string            `json:"role"`
+	Disabled       bool              `json:"disabled"`
+	Projects       []ProjectBriefDTO `json:"projects,omitempty"`
+	ManagedMembers []MemberBriefDTO  `json:"managed_members,omitempty"`
+	CreatedAt      time.Time         `json:"created_at"`
+	UpdatedAt      time.Time         `json:"updated_at"`
 }
 
 func ToAdminDTO(a *admin.Admin) AdminDTO {
@@ -59,6 +75,13 @@ func ToAdminDTO(a *admin.Admin) AdminDTO {
 func ToAdminDTOWithProjects(a *admin.Admin, projects []admin.ProjectBrief) AdminDTO {
 	dto := ToAdminDTO(a)
 	dto.Projects = ToProjectBriefDTOs(projects)
+	return dto
+}
+
+func ToAdminDTOWithScope(a *admin.Admin, projects []admin.ProjectBrief, members []admin.MemberBrief) AdminDTO {
+	dto := ToAdminDTO(a)
+	dto.Projects = ToProjectBriefDTOs(projects)
+	dto.ManagedMembers = ToMemberBriefDTOs(members)
 	return dto
 }
 
@@ -470,6 +493,7 @@ type IssueDTO struct {
 	FormID         uuid.UUID         `json:"form_id"`
 	FormTitle      string            `json:"form_title,omitempty"`
 	AssigneeID     *uuid.UUID        `json:"assignee_id"`
+	AssigneeUserID *uuid.UUID        `json:"assignee_user_id,omitempty"`
 	AssigneeName   string            `json:"assignee_name"`
 	AssigneeLabel  string            `json:"assignee_label"`
 	Title          string            `json:"title"`
@@ -522,6 +546,7 @@ func ToIssueDTO(iss *form.Issue, mediaURLPrefix string) IssueDTO {
 		FormID:              iss.FormID,
 		FormTitle:           iss.FormTitle,
 		AssigneeID:          iss.AssigneeID,
+		AssigneeUserID:      iss.AssigneeUserID,
 		AssigneeName:        iss.AssigneeName,
 		AssigneeLabel:       iss.AssigneeLabel,
 		Title:               iss.Title,

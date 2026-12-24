@@ -124,9 +124,14 @@ func (h *AuthHandler) ListAccounts(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
+	memberMap, err := h.authSvc.ListManagedMembersMap(r.Context(), ids)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
 	items := make([]AdminDTO, 0, len(list))
 	for _, a := range list {
-		items = append(items, ToAdminDTOWithProjects(a, projMap[a.ID]))
+		items = append(items, ToAdminDTOWithScope(a, projMap[a.ID], memberMap[a.ID]))
 	}
 	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -139,6 +144,7 @@ type createAccountRequest struct {
 	Password    string      `json:"password" validate:"required,min=6,max=128"`
 	Role        string      `json:"role" validate:"omitempty,oneof=admin super_admin"`
 	ProjectIDs  []uuid.UUID `json:"project_ids"`
+	MemberIDs   []uuid.UUID `json:"member_ids"`
 }
 
 func (h *AuthHandler) CreateAccount(w http.ResponseWriter, r *http.Request) {
@@ -165,8 +171,15 @@ func (h *AuthHandler) CreateAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if len(req.MemberIDs) > 0 && a.Role == admin.RoleAdmin {
+		if err := h.authSvc.SetAdminManagedMembers(r.Context(), a.ID, req.MemberIDs); err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
+	}
 	projMap, _ := h.authSvc.ListManagedProjectsMap(r.Context(), []uuid.UUID{a.ID})
-	response.WriteJSON(w, http.StatusCreated, ToAdminDTOWithProjects(a, projMap[a.ID]))
+	memberMap, _ := h.authSvc.ListManagedMembersMap(r.Context(), []uuid.UUID{a.ID})
+	response.WriteJSON(w, http.StatusCreated, ToAdminDTOWithScope(a, projMap[a.ID], memberMap[a.ID]))
 }
 
 type updateAccountRequest struct {
@@ -178,6 +191,8 @@ type updateAccountRequest struct {
 	NewPassword *string     `json:"new_password" validate:"omitempty,min=6,max=128"`
 	ProjectIDs  []uuid.UUID `json:"project_ids"`
 	SetProjects bool        `json:"set_projects"`
+	MemberIDs   []uuid.UUID `json:"member_ids"`
+	SetMembers  bool        `json:"set_members"`
 }
 
 func (h *AuthHandler) UpdateAccount(w http.ResponseWriter, r *http.Request) {
@@ -215,8 +230,15 @@ func (h *AuthHandler) UpdateAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.SetMembers {
+		if err := h.authSvc.SetAdminManagedMembers(r.Context(), targetID, req.MemberIDs); err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
+	}
 	projMap, _ := h.authSvc.ListManagedProjectsMap(r.Context(), []uuid.UUID{updated.ID})
-	response.WriteJSON(w, http.StatusOK, ToAdminDTOWithProjects(updated, projMap[updated.ID]))
+	memberMap, _ := h.authSvc.ListManagedMembersMap(r.Context(), []uuid.UUID{updated.ID})
+	response.WriteJSON(w, http.StatusOK, ToAdminDTOWithScope(updated, projMap[updated.ID], memberMap[updated.ID]))
 }
 
 type setProjectsRequest struct {
@@ -242,6 +264,29 @@ func (h *AuthHandler) SetAccountProjects(w http.ResponseWriter, r *http.Request)
 	response.WriteJSON(w, http.StatusOK, map[string]any{"projects": ToProjectBriefDTOs(projMap[targetID])})
 }
 
+type setMembersRequest struct {
+	MemberIDs []uuid.UUID `json:"member_ids"`
+}
+
+func (h *AuthHandler) SetAccountMembers(w http.ResponseWriter, r *http.Request) {
+	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		response.RespondError(w, r, shared.BadRequest("无效的管理员 ID"))
+		return
+	}
+	var req setMembersRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	if err := h.authSvc.SetAdminManagedMembers(r.Context(), targetID, req.MemberIDs); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	memberMap, _ := h.authSvc.ListManagedMembersMap(r.Context(), []uuid.UUID{targetID})
+	response.WriteJSON(w, http.StatusOK, map[string]any{"managed_members": ToMemberBriefDTOs(memberMap[targetID])})
+}
+
 func (h *AuthHandler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
 	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -257,11 +302,12 @@ func (h *AuthHandler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 // ============================================================
-// 系统普通用户管理（管理员可查看/新增/编辑/配置工作；禁用或删除全局账号仅限超级管理员）
+// 系统普通用户管理（管理员可查看/新增/编辑/配置人员；禁用或删除全局账号仅限超级管理员）
 // ============================================================
 
 func (h *AuthHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
-	list, err := h.authSvc.ListMembers(r.Context())
+	actor := middleware.CurrentAdmin(r.Context())
+	list, err := h.authSvc.ListMembersForActor(r.Context(), actor)
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -310,6 +356,8 @@ func (h *AuthHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
+	actor := middleware.CurrentAdmin(r.Context())
+	h.authSvc.AddAdminManagedMember(r.Context(), actor, a.ID)
 	projMap, _ := h.authSvc.ListMemberProjectsMap(r.Context(), []uuid.UUID{a.ID})
 	response.WriteJSON(w, http.StatusCreated, ToAdminDTOWithProjects(a, projMap[a.ID]))
 }
@@ -436,8 +484,10 @@ func (h *AuthHandler) BatchImportUsers(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
+	actor := middleware.CurrentAdmin(r.Context())
 	dtos := make([]AdminDTO, 0, len(created))
 	for _, a := range created {
+		h.authSvc.AddAdminManagedMember(r.Context(), actor, a.ID)
 		dtos = append(dtos, ToAdminDTO(a))
 	}
 	response.WriteJSON(w, http.StatusCreated, map[string]any{"created": dtos, "skipped": skipped})
@@ -475,8 +525,10 @@ func (h *AuthHandler) ImportUsersXLSX(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
+	actor := middleware.CurrentAdmin(r.Context())
 	dtos := make([]AdminDTO, 0, len(created))
 	for _, a := range created {
+		h.authSvc.AddAdminManagedMember(r.Context(), actor, a.ID)
 		dtos = append(dtos, ToAdminDTO(a))
 	}
 	response.WriteJSON(w, http.StatusCreated, map[string]any{"created": dtos, "skipped": skipped})

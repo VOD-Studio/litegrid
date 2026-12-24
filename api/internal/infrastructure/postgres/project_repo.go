@@ -556,6 +556,14 @@ func (r *FormRepository) CanAdminAccessForm(ctx context.Context, adminID, formID
 			      (f.kind = 'project' AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $1) OR f.created_by = $1))
 			      OR (f.kind = 'rectification' AND f.parent_project_id IS NOT NULL AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $1) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $1)))
 			      OR (f.kind = 'rectification' AND f.parent_project_id IS NULL AND f.created_by = $1)
+			      OR EXISTS (
+			          SELECT 1
+			          FROM assignees a
+			          JOIN admin_managed_members amm ON amm.admin_id = $1
+			          JOIN admins m ON m.id = amm.member_id
+			          WHERE a.form_id = f.id
+			            AND (a.user_id = m.id OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM(m.display_name)))
+			      )
 			  )
 		)
 	`, adminID, formID).Scan(&allowed)
@@ -573,6 +581,14 @@ func (r *FormRepository) ListAccessibleFormIDs(ctx context.Context, adminID uuid
 		WHERE (f.kind = 'project' AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $1) OR f.created_by = $1))
 		   OR (f.kind = 'rectification' AND f.parent_project_id IS NOT NULL AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $1) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $1)))
 		   OR (f.kind = 'rectification' AND f.parent_project_id IS NULL AND f.created_by = $1)
+		   OR EXISTS (
+		       SELECT 1
+		       FROM assignees a
+		       JOIN admin_managed_members amm ON amm.admin_id = $1
+		       JOIN admins m ON m.id = amm.member_id
+		       WHERE a.form_id = f.id
+		         AND (a.user_id = m.id OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM(m.display_name)))
+		   )
 	`, adminID)
 	if err != nil {
 		return nil, shared.Internal("查询可访问表单范围失败", err)

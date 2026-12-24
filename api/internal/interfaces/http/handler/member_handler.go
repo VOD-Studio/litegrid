@@ -84,6 +84,89 @@ type memberCreateTasksBatchRequest struct {
 	Tasks []memberTaskItemRequest `json:"tasks" validate:"required,min=1,max=50,dive"`
 }
 
+// GetMyWorkspace 返回登录普通用户一体化看板数据：默认任务空间 ID、个人全部任务与个人全部整改表单。
+func (h *MemberHandler) GetMyWorkspace(w http.ResponseWriter, r *http.Request) {
+	user := middleware.CurrentAdmin(r.Context())
+	tasks, err := h.formSvc.ListMemberTasks(r.Context(), user.ID, nil)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	rectList, err := h.formSvc.ListAllMemberRectifications(r.Context(), user.ID)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	var defaultFormID uuid.UUID
+	for _, t := range tasks {
+		if t.FormID != uuid.Nil {
+			defaultFormID = t.FormID
+			break
+		}
+	}
+	if defaultFormID == uuid.Nil {
+		if container, cErr := h.formSvc.EnsureDefaultTaskContainer(r.Context(), user.ID, nil); cErr == nil && container != nil {
+			defaultFormID = container.ID
+		}
+	}
+	taskDTOs := make([]IssueDTO, 0, len(tasks))
+	for _, iss := range tasks {
+		taskDTOs = append(taskDTOs, ToIssueDTO(iss, memberMediaPrefix(iss.FormID)))
+	}
+	rectDTOs := make([]MemberRectificationFormDTO, 0, len(rectList))
+	for _, entry := range rectList {
+		prefix := memberRectMediaPrefix(entry.Form.ID)
+		issues := make([]IssueDTO, 0, len(entry.Issues))
+		for _, iss := range entry.Issues {
+			issues = append(issues, ToIssueDTO(iss, prefix))
+		}
+		var aDTO *AssigneeDTO
+		if entry.Assignee != nil {
+			dto := ToAssigneeDTO(entry.Assignee)
+			aDTO = &dto
+		}
+		rectDTOs = append(rectDTOs, MemberRectificationFormDTO{
+			Form:     ToFormDTO(entry.Form),
+			Assignee: aDTO,
+			Issues:   issues,
+		})
+	}
+	response.WriteJSON(w, http.StatusOK, map[string]any{
+		"default_form_id": defaultFormID,
+		"tasks":           taskDTOs,
+		"rectifications":  rectDTOs,
+	})
+}
+
+// CreateMyTasksDirect 普通用户零前置条件直接给自己批量创建任务（无需指定 formId）。
+func (h *MemberHandler) CreateMyTasksDirect(w http.ResponseWriter, r *http.Request) {
+	var req memberCreateTasksBatchRequest
+	if err := response.DecodeAndValidate(r, h.validate, &req); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	user := middleware.CurrentAdmin(r.Context())
+	items := make([]appform.BatchIssueItemInput, 0, len(req.Tasks))
+	for _, t := range req.Tasks {
+		items = append(items, appform.BatchIssueItemInput{
+			Title:       t.Title,
+			Description: t.Description,
+			PhotoIDs:    t.PhotoIDs,
+			StartAt:     t.StartAt,
+			DueAt:       t.DueAt,
+		})
+	}
+	res, formID, err := h.formSvc.CreateMemberSelfTasksDirect(r.Context(), user, items)
+	if err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
+	response.WriteJSON(w, http.StatusCreated, map[string]any{
+		"created_count": res.CreatedCount,
+		"form_id":       formID,
+	})
+}
+
 func (h *MemberHandler) CreateMyTasksBatch(w http.ResponseWriter, r *http.Request) {
 	formID, err := parseUUIDParam(r, "formId", "工作 ID")
 	if err != nil {
