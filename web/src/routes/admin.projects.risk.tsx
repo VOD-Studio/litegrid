@@ -1,31 +1,68 @@
 import { useReviewQueue } from "@entities/form/api/review-api";
-import { getIssueDisplayTitle } from "@entities/form/model/types";
+import { getIssueDisplayTitle, type IssueDTO } from "@entities/form/model/types";
 import {
 	computeTaskAlert,
 	extractISODate,
 	getTaskProgressPct,
 } from "@entities/project/model/deadline";
 import { ReviewInbox } from "@features/admin-review/ui/ReviewInbox";
-import { useProjectRiskOverview } from "@features/projects/api/projects-api";
+import {
+	useAdminDeleteAnyTask,
+	useAdminMembersOverview,
+	useAdminRejectAnyTaskProgress,
+	useAdminSubmitAnyTaskProgress,
+	useAdminUpdateAnyTask,
+	useReassignMemberTasks,
+} from "@features/projects/api/members-api";
+import { useAdminTaskLogs, useProjectRiskOverview } from "@features/projects/api/projects-api";
+import { EditSingleTaskModal } from "@features/projects/ui/ProjectModals";
+import { ReassignUserModal } from "@features/projects/ui/ReassignUserModal";
+import { TaskProgressDrawer } from "@features/projects/ui/TaskProgressDrawer";
 import { cn } from "@shared/lib/cn";
+import { ConfirmDialog } from "@shared/ui/ConfirmDialog";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertTriangle, ArrowRight, ClipboardCheck } from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, ArrowRight, ArrowRightLeft, ClipboardCheck, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/admin/projects/risk")({
 	component: AdminProjectRiskPage,
 });
 
 /**
- * 统一待办与风险中心（合并原「风险与待复核」与「整改待复核」，消除重复侧栏入口）：
- * - 标签 1「工作任务预警与待复核」：聚合管理范围内开放工作的超期、红/黄预警与待复核任务；
+ * 统一待办与风险中心（与「工作总览」全员任务口径完全一致）：
+ * - 标签 1「任务风险与驳回」：聚合管理范围内开放工作的超期、红/黄预警与已驳回任务，支持直接填报进度、转派、编辑与删除；
  * - 标签 2「验收整改待复核」：直接复用复核收件箱处理各工作整改表单提交。
  */
 function AdminProjectRiskPage() {
 	const [tab, setTab] = useState<"tasks" | "rectifications">("tasks");
 	const { data: issues = [], isLoading } = useProjectRiskOverview();
 	const { data: rectQueue = [] } = useReviewQueue();
+	const { data: membersResp } = useAdminMembersOverview();
+
+	const submitProgress = useAdminSubmitAnyTaskProgress();
+	const rejectProgress = useAdminRejectAnyTaskProgress();
+	const updateTask = useAdminUpdateAnyTask();
+	const deleteTask = useAdminDeleteAnyTask();
+	const reassignTasks = useReassignMemberTasks();
+
+	const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+	const [editingTask, setEditingTask] = useState<IssueDTO | null>(null);
+	const [reassignTargets, setReassignTargets] = useState<IssueDTO[] | null>(null);
+	const [deleteTarget, setDeleteTarget] = useState<IssueDTO | null>(null);
+
+	const members = membersResp?.items ?? [];
+
+	const activeTask = useMemo(
+		() => (activeTaskId ? (issues.find((t) => t.id === activeTaskId) ?? null) : null),
+		[issues, activeTaskId],
+	);
+
+	const { data: activeLogs = [], isLoading: logsLoading } = useAdminTaskLogs(
+		activeTask?.form_id ?? "",
+		activeTask?.id ?? null,
+	);
 
 	const stats = issues.reduce(
 		(acc, iss) => {
@@ -33,11 +70,24 @@ function AdminProjectRiskPage() {
 			if (al.level === "overdue") acc.overdue++;
 			else if (al.level === "red") acc.red++;
 			else if (al.level === "yellow") acc.yellow++;
-			if (iss.rectification?.submitted_at && !iss.rectification.reviewed_at) acc.review++;
+			if (iss.status === "rejected") acc.rejected++;
 			return acc;
 		},
-		{ overdue: 0, red: 0, yellow: 0, review: 0 },
+		{ overdue: 0, red: 0, yellow: 0, rejected: 0 },
 	);
+
+	const handleConfirmDelete = async () => {
+		if (!deleteTarget) return;
+		const target = deleteTarget;
+		try {
+			await deleteTask.mutateAsync({ formId: target.form_id, issueId: target.id });
+			setDeleteTarget(null);
+			if (activeTaskId === target.id) setActiveTaskId(null);
+			toast.success(`已删除任务「${getIssueDisplayTitle(target)}」`);
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : "删除任务失败");
+		}
+	};
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col bg-background">
@@ -48,7 +98,7 @@ function AdminProjectRiskPage() {
 							待办与风险中心
 						</h1>
 						<p className="mt-1 text-xs text-muted">
-							集中处理您管理范围内的任务超期预警、进度待复核与工作验收整改复核。
+							集中处理您管理范围内的任务超期预警、已驳回任务与工作验收整改复核。
 						</p>
 					</div>
 
@@ -64,7 +114,7 @@ function AdminProjectRiskPage() {
 							)}
 						>
 							<AlertTriangle className="size-3.5" />
-							任务风险与待复核
+							任务风险与驳回
 							<span className="num rounded bg-paper-2 px-1.5 py-0.5 text-[11px]">
 								{issues.length}
 							</span>
@@ -110,10 +160,10 @@ function AdminProjectRiskPage() {
 						</div>
 						<div className="rounded-xl border border-indigo-200 bg-brand-soft/80 p-3">
 							<div className="text-[11px] font-medium text-brand-deep">
-								任务待复核
+								已驳回任务
 							</div>
 							<div className="num mt-1 text-2xl font-bold text-brand">
-								{stats.review}
+								{stats.rejected}
 							</div>
 						</div>
 					</div>
@@ -139,12 +189,17 @@ function AdminProjectRiskPage() {
 						)}
 						{!isLoading && issues.length === 0 && (
 							<div className="rounded-xl border border-border bg-white py-12 text-center text-xs text-muted">
-								管理范围内各工作运行平稳，当前无超期预警或待复核任务
+								管理范围内各工作运行平稳，当前无超期预警或已驳回任务
 							</div>
 						)}
 						{issues.map((iss) => {
 							const al = computeTaskAlert(iss);
 							const pct = getTaskProgressPct(iss);
+							const badgeLabel = iss.status === "rejected" ? "已驳回" : al.label;
+							const badgeSevere =
+								iss.status === "rejected" ||
+								al.level === "overdue" ||
+								al.level === "red";
 							return (
 								<div
 									key={iss.id}
@@ -158,21 +213,25 @@ function AdminProjectRiskPage() {
 													? ` · ${iss.assignee_label}`
 													: ""}
 											</div>
-											<div className="mt-0.5 font-semibold text-foreground">
+											<button
+												type="button"
+												onClick={() => setActiveTaskId(iss.id)}
+												className="mt-0.5 text-left font-semibold text-foreground hover:text-brand"
+											>
 												{getIssueDisplayTitle(iss)}
-											</div>
+											</button>
 										</div>
 										<span
 											className={cn(
 												"shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
-												al.level === "overdue" || al.level === "red"
+												badgeSevere
 													? "bg-st-rej-soft text-st-rej-fg"
 													: al.level === "yellow"
 														? "bg-st-part-soft text-st-part-fg"
 														: "bg-st-ok-soft text-st-ok-fg",
 											)}
 										>
-											{al.label}
+											{badgeLabel}
 										</span>
 									</div>
 									<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
@@ -184,26 +243,29 @@ function AdminProjectRiskPage() {
 											·{" "}
 											<strong className="num text-foreground">{pct}%</strong>
 										</span>
-										{iss.assignee_user_id ? (
-											<Link
-												to="/admin/members/$userId"
-												params={{ userId: iss.assignee_user_id }}
-												search={{ tab: "tasks" }}
-												className="inline-flex items-center gap-1 font-semibold whitespace-nowrap text-brand"
+										<div className="flex items-center gap-2">
+											<button
+												type="button"
+												onClick={() => setActiveTaskId(iss.id)}
+												className="font-semibold whitespace-nowrap text-brand"
 											>
-												去处理
-												<ArrowRight className="size-3.5" />
-											</Link>
-										) : (
-											<Link
-												to="/admin"
-												search={{ tab: "tasks" }}
-												className="inline-flex items-center gap-1 font-semibold whitespace-nowrap text-brand"
+												详情
+											</button>
+											<button
+												type="button"
+												onClick={() => setReassignTargets([iss])}
+												className="font-medium whitespace-nowrap text-muted hover:text-foreground"
 											>
-												去处理
-												<ArrowRight className="size-3.5" />
-											</Link>
-										)}
+												转派
+											</button>
+											<button
+												type="button"
+												onClick={() => setDeleteTarget(iss)}
+												className="font-medium whitespace-nowrap text-st-rej-fg"
+											>
+												删除
+											</button>
+										</div>
 									</div>
 								</div>
 							);
@@ -243,25 +305,50 @@ function AdminProjectRiskPage() {
 												colSpan={6}
 												className="py-14 text-center text-muted"
 											>
-												管理范围内运行平稳，当前无超期预警或待复核任务
+												管理范围内运行平稳，当前无超期预警或已驳回任务
 											</td>
 										</tr>
 									)}
 									{issues.map((iss) => {
 										const al = computeTaskAlert(iss);
 										const pct = getTaskProgressPct(iss);
+										const badgeLabel =
+											iss.status === "rejected" ? "已驳回" : al.label;
+										const badgeSevere =
+											iss.status === "rejected" ||
+											al.level === "overdue" ||
+											al.level === "red";
 										return (
 											<tr key={iss.id} className="hover:bg-paper">
 												<td className="px-4 py-2.5 font-medium whitespace-nowrap text-ink-2">
-													{iss.assignee_name || "未指派"}
+													{iss.assignee_user_id ? (
+														<Link
+															to="/admin/members/$userId"
+															params={{
+																userId: iss.assignee_user_id,
+															}}
+															search={{ tab: "tasks" }}
+															className="hover:text-brand hover:underline"
+														>
+															{iss.assignee_name || "未指派"}
+														</Link>
+													) : (
+														<span>{iss.assignee_name || "未指派"}</span>
+													)}
 													{iss.assignee_label && (
 														<span className="ml-1 text-[11px] text-muted">
 															（{iss.assignee_label}）
 														</span>
 													)}
 												</td>
-												<td className="px-3 py-2.5 font-semibold text-foreground">
-													{getIssueDisplayTitle(iss)}
+												<td className="max-w-[340px] px-3 py-2.5">
+													<button
+														type="button"
+														onClick={() => setActiveTaskId(iss.id)}
+														className="block max-w-full truncate text-left font-semibold text-foreground hover:text-brand"
+													>
+														{getIssueDisplayTitle(iss)}
+													</button>
 												</td>
 												<td className="num px-3 py-2.5 whitespace-nowrap text-muted">
 													{extractISODate(iss.due_at) || "—"}
@@ -270,43 +357,48 @@ function AdminProjectRiskPage() {
 													<span
 														className={cn(
 															"rounded-md px-2 py-0.5 font-medium",
-															al.level === "overdue" ||
-																al.level === "red"
+															badgeSevere
 																? "bg-st-rej-soft text-st-rej-fg"
 																: al.level === "yellow"
 																	? "bg-st-part-soft text-st-part-fg"
 																	: "bg-st-ok-soft text-st-ok-fg",
 														)}
 													>
-														{al.label}
+														{badgeLabel}
 													</span>
 												</td>
 												<td className="num px-3 py-2.5 font-bold">
 													{pct}%
 												</td>
 												<td className="px-4 py-2.5 text-right whitespace-nowrap">
-													{iss.assignee_user_id ? (
-														<Link
-															to="/admin/members/$userId"
-															params={{
-																userId: iss.assignee_user_id,
-															}}
-															search={{ tab: "tasks" }}
-															className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
+													<div className="inline-flex items-center gap-1.5">
+														<button
+															type="button"
+															onClick={() => setActiveTaskId(iss.id)}
+															className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold text-brand hover:bg-brand-soft"
 														>
 															处理
 															<ArrowRight className="size-3.5" />
-														</Link>
-													) : (
-														<Link
-															to="/admin"
-															search={{ tab: "tasks" }}
-															className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
+														</button>
+														<button
+															type="button"
+															onClick={() =>
+																setReassignTargets([iss])
+															}
+															className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-muted hover:bg-paper-2 hover:text-foreground"
 														>
-															处理
-															<ArrowRight className="size-3.5" />
-														</Link>
-													)}
+															<ArrowRightLeft className="size-3" />
+															转派
+														</button>
+														<button
+															type="button"
+															aria-label="删除任务"
+															onClick={() => setDeleteTarget(iss)}
+															className="rounded-md p-1.5 text-st-rej-fg hover:bg-st-rej-soft"
+														>
+															<Trash2 className="size-3.5" />
+														</button>
+													</div>
 												</td>
 											</tr>
 										);
@@ -317,6 +409,111 @@ function AdminProjectRiskPage() {
 					</div>
 				</ScrollArea>
 			)}
+
+			{/* 任务详情与进度填报抽屉 */}
+			<TaskProgressDrawer
+				task={activeTask}
+				open={Boolean(activeTask)}
+				onClose={() => setActiveTaskId(null)}
+				viewerRole="admin"
+				uploadUrl={activeTask ? `/api/v1/admin/forms/${activeTask.form_id}/media` : ""}
+				logs={activeLogs}
+				logsLoading={logsLoading}
+				submittingProgress={submitProgress.isPending}
+				onSubmitProgress={async (pct, note, photoIds) => {
+					if (!activeTask) return;
+					await submitProgress.mutateAsync({
+						formId: activeTask.form_id,
+						issueId: activeTask.id,
+						progress_pct: pct,
+						note,
+						photo_ids: photoIds,
+					});
+					toast.success(`已更新进度至 ${pct}%`);
+				}}
+				onReject={async (t, reason, rollbackPct) => {
+					await rejectProgress.mutateAsync({
+						formId: t.form_id,
+						issueId: t.id,
+						reason,
+						rollback_pct: rollbackPct,
+					});
+					toast.success("已驳回该任务进度");
+				}}
+				onEdit={(t) => setEditingTask(t)}
+				onReassign={(t) => setReassignTargets([t])}
+				onDelete={(t) => setDeleteTarget(t)}
+			/>
+
+			<EditSingleTaskModal
+				open={Boolean(editingTask)}
+				onClose={() => setEditingTask(null)}
+				task={editingTask}
+				mode="admin"
+				uploadUrl={editingTask ? `/api/v1/admin/forms/${editingTask.form_id}/media` : ""}
+				submitting={updateTask.isPending}
+				onSave={async (payload) => {
+					if (!editingTask) return;
+					await updateTask.mutateAsync({
+						formId: editingTask.form_id,
+						issueId: editingTask.id,
+						title: payload.title,
+						description: payload.description,
+						photo_ids: payload.photo_ids,
+						has_schedule_update: true,
+						start_at: payload.start_at,
+						due_at: payload.due_at,
+						has_alert_update: true,
+						warn_days_before: payload.warn_days_before,
+						urgent_days_before: payload.urgent_days_before,
+					});
+					toast.success("任务已更新");
+					setEditingTask(null);
+				}}
+			/>
+
+			<ReassignUserModal
+				open={Boolean(reassignTargets && reassignTargets.length > 0)}
+				onClose={() => setReassignTargets(null)}
+				members={members}
+				taskCount={reassignTargets?.length ?? 0}
+				taskTitle={
+					reassignTargets?.length === 1
+						? getIssueDisplayTitle(reassignTargets[0])
+						: undefined
+				}
+				submitting={reassignTasks.isPending}
+				onConfirm={async (targetUserId) => {
+					if (!reassignTargets?.length) return;
+					try {
+						const res = await reassignTasks.mutateAsync({
+							tasks: reassignTargets.map((t) => ({
+								form_id: t.form_id,
+								issue_id: t.id,
+							})),
+							target_user_id: targetUserId,
+						});
+						toast.success(`已转派 ${res.updated} 条任务`);
+						setReassignTargets(null);
+					} catch (err) {
+						toast.error(err instanceof Error ? err.message : "转派失败");
+					}
+				}}
+			/>
+
+			<ConfirmDialog
+				open={Boolean(deleteTarget)}
+				onClose={() => setDeleteTarget(null)}
+				title="确认删除任务"
+				description="删除后该任务及其进度记录将被永久移除，并立即从风险提醒中消失。"
+				body={
+					deleteTarget
+						? `确定永久删除任务「${getIssueDisplayTitle(deleteTarget)}」吗？`
+						: undefined
+				}
+				pending={deleteTask.isPending}
+				onConfirm={handleConfirmDelete}
+			/>
 		</div>
 	);
 }

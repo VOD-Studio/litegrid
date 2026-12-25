@@ -8,10 +8,12 @@ import {
 import { PageShell } from "@features/admin-layout/ui/PageShell";
 import { useMe } from "@features/auth/api/auth-api";
 import { useSetAccountMembers } from "@features/projects/api/members-api";
-import { useAdminUsers } from "@features/projects/api/projects-api";
+import { useAdminUsers, useCreateAdminUser } from "@features/projects/api/projects-api";
 import { ProjectScopeModal } from "@features/projects/ui/ProjectActionModals";
 import { cn } from "@shared/lib/cn";
 import { formatDateTime } from "@shared/lib/date";
+import { ConfirmDialog } from "@shared/ui/ConfirmDialog";
+import { DialogShell } from "@shared/ui/DialogShell";
 import { LoadingRegion, SkeletonRows } from "@shared/ui/Loading";
 import { Sheet } from "@shared/ui/Sheet";
 import { createFileRoute } from "@tanstack/react-router";
@@ -22,6 +24,7 @@ import {
 	ShieldCheck,
 	Trash2,
 	UserCheck,
+	UserPlus,
 	Users,
 	UserX,
 	X,
@@ -36,6 +39,7 @@ export const Route = createFileRoute("/admin/accounts")({
 /**
  * 超级管理员专属：管理员角色与负责人员范围配置中心。
  * - 超级管理员可查看全系统人员与整改表单并管理所有管理员账号；
+ * - 超级管理员可为任意普通管理员直接新建普通用户或分配已有普通用户；
  * - 普通管理员仅负责管理其授权范围内（含自建）的人员及其任务与关联整改表单。
  */
 function AdminAccountsPage() {
@@ -47,6 +51,7 @@ function AdminAccountsPage() {
 	const updateAccount = useUpdateAccount();
 	const setAccountMembers = useSetAccountMembers();
 	const deleteAccount = useDeleteAccount();
+	const createUser = useCreateAdminUser();
 
 	const memberOptions = useMemo(
 		() =>
@@ -64,6 +69,8 @@ function AdminAccountsPage() {
 		editing: null,
 	});
 	const [scopeTarget, setScopeTarget] = useState<AdminDTO | null>(null);
+	const [createMemberFor, setCreateMemberFor] = useState<AdminDTO | null>(null);
+	const [deleteTarget, setDeleteTarget] = useState<AdminDTO | null>(null);
 
 	if (!isSuperAdmin) {
 		return (
@@ -93,7 +100,7 @@ function AdminAccountsPage() {
 	return (
 		<PageShell
 			title="管理员管理"
-			description="超级管理员拥有全部人员与系统管理权限；普通管理员仅负责管理其授权范围内（及自建）的人员、任务与整改表单。"
+			description="超级管理员拥有全部人员与系统管理权限；可新建普通管理员，并直接为普通管理员新建或分配普通用户。"
 			action={
 				<button
 					type="button"
@@ -189,14 +196,24 @@ function AdminAccountsPage() {
 
 									<div className="flex flex-wrap items-center gap-1.5 pl-9 lg:shrink-0 lg:pl-0">
 										{!isTargetSuper && (
-											<button
-												type="button"
-												onClick={() => setScopeTarget(acc)}
-												className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-soft px-2.5 text-xs font-semibold whitespace-nowrap text-brand-deep hover:bg-indigo-100"
-											>
-												<Users className="size-3.5" />
-												分配人员
-											</button>
+											<>
+												<button
+													type="button"
+													onClick={() => setCreateMemberFor(acc)}
+													className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand px-2.5 text-xs font-semibold whitespace-nowrap text-white hover:bg-brand-deep"
+												>
+													<UserPlus className="size-3.5" />
+													新建普通用户
+												</button>
+												<button
+													type="button"
+													onClick={() => setScopeTarget(acc)}
+													className="inline-flex h-8 items-center gap-1 rounded-lg bg-brand-soft px-2.5 text-xs font-semibold whitespace-nowrap text-brand-deep hover:bg-indigo-100"
+												>
+													<Users className="size-3.5" />
+													分配人员
+												</button>
+											</>
 										)}
 										<button
 											type="button"
@@ -261,26 +278,7 @@ function AdminAccountsPage() {
 												<button
 													type="button"
 													aria-label="删除管理员"
-													onClick={async () => {
-														if (
-															!window.confirm(
-																`确定删除管理员「${acc.display_name}」吗？`,
-															)
-														)
-															return;
-														try {
-															await deleteAccount.mutateAsync(acc.id);
-															toast.success(
-																`已删除管理员「${acc.display_name}」`,
-															);
-														} catch (err) {
-															toast.error(
-																err instanceof Error
-																	? err.message
-																	: "删除失败",
-															);
-														}
-													}}
+													onClick={() => setDeleteTarget(acc)}
 													className="flex size-8 items-center justify-center rounded-lg border border-rose-200 text-st-rej-fg hover:bg-st-rej-soft"
 												>
 													<Trash2 className="size-3.5" />
@@ -352,7 +350,168 @@ function AdminAccountsPage() {
 					setScopeTarget(null);
 				}}
 			/>
+
+			<CreateMemberForAdminModal
+				admin={createMemberFor}
+				submitting={createUser.isPending}
+				onClose={() => setCreateMemberFor(null)}
+				onSubmit={async (payload) => {
+					if (!createMemberFor) return;
+					try {
+						const created = await createUser.mutateAsync({
+							...payload,
+							admin_ids: [createMemberFor.id],
+						});
+						toast.success(
+							`已为「${createMemberFor.display_name}」新建普通用户「${created.display_name}」`,
+						);
+						setCreateMemberFor(null);
+					} catch (err) {
+						toast.error(err instanceof Error ? err.message : "创建失败");
+					}
+				}}
+			/>
+
+			<ConfirmDialog
+				open={Boolean(deleteTarget)}
+				onClose={() => setDeleteTarget(null)}
+				title="确认删除管理员"
+				description="删除后该管理员账号将被移除且会话立即下线，其名下历史表单将自动转交超级管理员。"
+				body={
+					deleteTarget
+						? `确定删除管理员「${deleteTarget.display_name}」（@${deleteTarget.username}）吗？`
+						: undefined
+				}
+				pending={deleteAccount.isPending}
+				onConfirm={async () => {
+					if (!deleteTarget) return;
+					const target = deleteTarget;
+					try {
+						await deleteAccount.mutateAsync(target.id);
+						setDeleteTarget(null);
+						toast.success(`已删除管理员「${target.display_name}」`);
+					} catch (err) {
+						toast.error(err instanceof Error ? err.message : "删除失败");
+					}
+				}}
+			/>
 		</PageShell>
+	);
+}
+
+function CreateMemberForAdminModal({
+	admin,
+	submitting,
+	onClose,
+	onSubmit,
+}: {
+	admin: AdminDTO | null;
+	submitting: boolean;
+	onClose: () => void;
+	onSubmit: (v: {
+		display_name: string;
+		phone?: string;
+		department?: string;
+		password?: string;
+	}) => Promise<void>;
+}) {
+	const [name, setName] = useState("");
+	const [phone, setPhone] = useState("");
+	const [dept, setDept] = useState("");
+	const [password, setPassword] = useState("");
+
+	useEffect(() => {
+		if (!admin) return;
+		setName("");
+		setPhone("");
+		setDept("");
+		setPassword("");
+	}, [admin]);
+
+	const handleSubmit = (e: FormEvent) => {
+		e.preventDefault();
+		if (!name.trim()) {
+			toast.error("请输入用户姓名");
+			return;
+		}
+		void onSubmit({
+			display_name: name.trim(),
+			phone: phone.trim() || undefined,
+			department: dept.trim() || undefined,
+			password: password.trim() || undefined,
+		});
+	};
+
+	return (
+		<DialogShell
+			open={Boolean(admin)}
+			onClose={onClose}
+			title={admin ? `为「${admin.display_name}」新建普通用户` : "新建普通用户"}
+			description="创建后将自动归属该管理员，该管理员登录即可在「用户管理」与「人员列表」中查看和管理。"
+			size="sm"
+		>
+			<form onSubmit={handleSubmit} className="space-y-3.5 px-1 pb-2 text-xs">
+				<label className="block space-y-1">
+					<span className="font-semibold text-foreground">姓名 *</span>
+					<input
+						type="text"
+						required
+						value={name}
+						onChange={(e) => setName(e.target.value)}
+						placeholder="例如：张伟"
+						className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 outline-none focus:border-brand"
+					/>
+				</label>
+				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					<label className="block space-y-1">
+						<span className="font-semibold text-foreground">手机号</span>
+						<input
+							type="text"
+							value={phone}
+							onChange={(e) => setPhone(e.target.value)}
+							placeholder="用于手机号登录（选填）"
+							className="num h-9 w-full rounded-lg border border-slate-300 bg-white px-3 outline-none focus:border-brand"
+						/>
+					</label>
+					<label className="block space-y-1">
+						<span className="font-semibold text-foreground">部门 / 岗位</span>
+						<input
+							type="text"
+							value={dept}
+							onChange={(e) => setDept(e.target.value)}
+							placeholder="例如：研发一组"
+							className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 outline-none focus:border-brand"
+						/>
+					</label>
+				</div>
+				<label className="block space-y-1">
+					<span className="font-semibold text-foreground">初始登录密码</span>
+					<input
+						type="text"
+						value={password}
+						onChange={(e) => setPassword(e.target.value)}
+						placeholder="留空默认 123456"
+						className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 outline-none focus:border-brand"
+					/>
+				</label>
+				<div className="flex justify-end gap-2 pt-1">
+					<button
+						type="button"
+						onClick={onClose}
+						className="h-9 rounded-lg border border-line bg-white px-4 font-medium text-foreground hover:bg-paper"
+					>
+						取消
+					</button>
+					<button
+						type="submit"
+						disabled={submitting}
+						className="h-9 rounded-lg bg-brand px-4 font-semibold text-white hover:bg-brand-deep disabled:opacity-50"
+					>
+						{submitting ? "创建中…" : "确认创建"}
+					</button>
+				</div>
+			</form>
+		</DialogShell>
 	);
 }
 

@@ -294,10 +294,16 @@ export function useAdminDeleteAnyTask() {
 			apiRequest<void>(`/api/v1/admin/forms/${body.formId}/issues/${body.issueId}`, {
 				method: "DELETE",
 			}),
-		onSuccess: () => {
+		onSuccess: (_data, vars) => {
+			qc.setQueryData<IssueDTO[]>(projectKeys.riskOverview(), (prev) =>
+				prev ? prev.filter((item) => item.id !== vars.issueId) : prev,
+			);
 			void qc.invalidateQueries({ queryKey: memberWorkspaceKeys.all });
 			void qc.invalidateQueries({ queryKey: projectKeys.all });
 			void qc.invalidateQueries({ queryKey: projectKeys.riskOverview() });
+			void qc.invalidateQueries({ queryKey: formKeys.all });
+			void qc.invalidateQueries({ queryKey: ["admin", "review"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "reports"] });
 		},
 	});
 }
@@ -326,10 +332,17 @@ export function useAdminBatchDeleteAnyTasks() {
 			}
 			return { deleted_count: deleted };
 		},
-		onSuccess: () => {
+		onSuccess: (_data, vars) => {
+			const deletedSet = new Set(vars.map((t) => t.issue_id));
+			qc.setQueryData<IssueDTO[]>(projectKeys.riskOverview(), (prev) =>
+				prev ? prev.filter((item) => !deletedSet.has(item.id)) : prev,
+			);
 			void qc.invalidateQueries({ queryKey: memberWorkspaceKeys.all });
 			void qc.invalidateQueries({ queryKey: projectKeys.all });
 			void qc.invalidateQueries({ queryKey: projectKeys.riskOverview() });
+			void qc.invalidateQueries({ queryKey: formKeys.all });
+			void qc.invalidateQueries({ queryKey: ["admin", "review"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "reports"] });
 		},
 	});
 }

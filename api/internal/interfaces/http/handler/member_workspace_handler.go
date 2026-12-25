@@ -218,7 +218,7 @@ func (h *FormHandler) ListMembersOverview(w http.ResponseWriter, r *http.Request
 		response.RespondError(w, r, err)
 		return
 	}
-	tasks, err := h.formSvc.ListAllProjectTasks(r.Context(), scopedUserIDs)
+	tasks, err := h.formSvc.ListAllProjectTasks(r.Context(), scopedUserIDs, nil)
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -268,7 +268,12 @@ func (h *FormHandler) GetGlobalMemberWorkspace(w http.ResponseWriter, r *http.Re
 		response.RespondError(w, r, err)
 		return
 	}
-	tasks, err := h.formSvc.ListAllProjectTasks(r.Context(), scopedUserIDs)
+	var ownerAdminID *uuid.UUID
+	if actor != nil && actor.Role != admin.RoleSuperAdmin {
+		id := actor.ID
+		ownerAdminID = &id
+	}
+	tasks, err := h.formSvc.ListAllProjectTasks(r.Context(), scopedUserIDs, ownerAdminID)
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
@@ -498,8 +503,13 @@ func (h *FormHandler) CreateMemberTasksBatch(w http.ResponseWriter, r *http.Requ
 		response.RespondError(w, r, err)
 		return
 	}
+	actor := middleware.CurrentAdmin(r.Context())
 	var formID uuid.UUID
 	if req.FormID != nil && *req.FormID != uuid.Nil {
+		if err := h.formSvc.EnsureFormAccess(r.Context(), actor, *req.FormID); err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
 		formID = *req.FormID
 	} else {
 		ws, err := h.ensureActorShareWorkspace(r)
@@ -565,17 +575,25 @@ func (h *FormHandler) ReassignMemberTasks(w http.ResponseWriter, r *http.Request
 		response.RespondError(w, r, err)
 		return
 	}
+	actor := middleware.CurrentAdmin(r.Context())
 	if req.TargetUserID != nil {
 		if _, err := h.resolveMemberAccess(r, *req.TargetUserID); err != nil {
 			response.RespondError(w, r, err)
 			return
 		}
 	}
+	checkedForms := make(map[uuid.UUID]struct{})
 	refs := make([]appform.TaskRef, 0, len(req.Tasks))
 	for _, t := range req.Tasks {
+		if _, ok := checkedForms[t.FormID]; !ok {
+			if err := h.formSvc.EnsureFormAccess(r.Context(), actor, t.FormID); err != nil {
+				response.RespondError(w, r, err)
+				return
+			}
+			checkedForms[t.FormID] = struct{}{}
+		}
 		refs = append(refs, appform.TaskRef{FormID: t.FormID, IssueID: t.IssueID})
 	}
-	actor := middleware.CurrentAdmin(r.Context())
 	updated, err := h.formSvc.ReassignTasksToUser(r.Context(), actor, refs, req.TargetUserID)
 	if err != nil {
 		response.RespondError(w, r, err)

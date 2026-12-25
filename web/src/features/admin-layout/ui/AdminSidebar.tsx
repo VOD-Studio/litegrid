@@ -1,4 +1,5 @@
 import type { AdminDTO } from "@entities/admin/model/types";
+import { useReviewQueue } from "@entities/form/api/review-api";
 import type { FormSummaryDTO } from "@entities/form/model/types";
 import { useAdminMembersOverview } from "@features/projects/api/members-api";
 import { useCreateAdminUser, useProjectRiskOverview } from "@features/projects/api/projects-api";
@@ -72,6 +73,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 
 	const { data: membersResp } = useAdminMembersOverview();
 	const { data: riskIssues = [] } = useProjectRiskOverview();
+	const { data: reviewQueue = [] } = useReviewQueue();
 	const createUser = useCreateAdminUser();
 
 	const members = membersResp?.items ?? [];
@@ -116,14 +118,7 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 	const isUsers = pathname.startsWith("/admin/users");
 	const isAccounts = pathname.startsWith("/admin/accounts");
 
-	const rectReviewCount = useMemo(
-		() =>
-			forms
-				.filter((f) => f.kind !== "project" && f.status === "open")
-				.reduce((n, f) => n + f.review_count, 0),
-		[forms],
-	);
-	const totalAlertCount = riskIssues.length + rectReviewCount;
+	const totalAlertCount = riskIssues.length + reviewQueue.length;
 
 	useEffect(() => {
 		if (pathname || searchStr) setMobileDrawerOpen(false);
@@ -514,7 +509,11 @@ export function AdminSidebar({ admin, pathname, forms, onLogout }: AdminSidebarP
 				submitting={createUser.isPending}
 				onSubmit={async (payload) => {
 					const created = await createUser.mutateAsync(payload);
-					toast.success(`已新增人员「${created.display_name}」`);
+					toast.success(
+						created.reused
+							? `已将系统已有用户「${created.display_name}」加入您的管理列表`
+							: `已新增人员「${created.display_name}」`,
+					);
 					setAddMemberOpen(false);
 					await navigate({
 						to: "/admin/members/$userId",

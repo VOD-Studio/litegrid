@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -11,6 +12,16 @@ import (
 	"litegrid-api/internal/domain/admin"
 	"litegrid-api/internal/domain/shared"
 )
+
+// normalizePhone 归一化手机号，去除首尾及中间所有空白字符。
+func normalizePhone(raw string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, raw)
+}
 
 const sessionTTL = 7 * 24 * time.Hour
 
@@ -58,7 +69,13 @@ func (s *Service) EnsureBootstrapSuperAdmin(ctx context.Context, username, passw
 
 // Login 校验账号（管理员账号或普通用户手机号）与密码，并签发持久化会话令牌。
 func (s *Service) Login(ctx context.Context, username, password string) (*admin.Admin, string, time.Time, error) {
-	a, err := s.repo.GetByUsernameOrPhone(ctx, strings.TrimSpace(username))
+	trimmed := strings.TrimSpace(username)
+	a, err := s.repo.GetByUsernameOrPhone(ctx, trimmed)
+	if err != nil {
+		if norm := normalizePhone(trimmed); norm != "" && norm != trimmed {
+			a, err = s.repo.GetByUsernameOrPhone(ctx, norm)
+		}
+	}
 	if err != nil {
 		return nil, "", time.Time{}, shared.Unauthorized("账号/手机号或密码错误")
 	}
@@ -177,12 +194,29 @@ func (s *Service) SetAdminManagedMembers(ctx context.Context, targetID uuid.UUID
 	return s.repo.SetAdminManagedMembers(ctx, targetID, memberIDs)
 }
 
-// AddAdminManagedMember 将新创建的普通用户自动纳入当前普通管理员管理范围。
-func (s *Service) AddAdminManagedMember(ctx context.Context, actor *admin.Admin, memberID uuid.UUID) {
+// AddAdminManagedMember 将普通用户纳入指定普通管理员管理范围。
+func (s *Service) AddAdminManagedMember(ctx context.Context, actor *admin.Admin, memberID uuid.UUID) error {
 	if actor == nil || actor.Role != admin.RoleAdmin {
-		return
+		return nil
 	}
-	_ = s.repo.AddAdminManagedMember(ctx, actor.ID, memberID)
+	return s.repo.AddAdminManagedMember(ctx, actor.ID, memberID)
+}
+
+// ListMemberAdminsMap 批量查询各普通用户归属的普通管理员列表（供超级管理员查看）。
+func (s *Service) ListMemberAdminsMap(ctx context.Context, memberIDs []uuid.UUID) (map[uuid.UUID][]admin.AdminBrief, error) {
+	return s.repo.ListMemberAdminsMap(ctx, memberIDs)
+}
+
+// SetMemberManagedAdmins 由超级管理员设置某普通用户归属的普通管理员列表。
+func (s *Service) SetMemberManagedAdmins(ctx context.Context, memberID uuid.UUID, adminIDs []uuid.UUID) error {
+	target, err := s.repo.GetByID(ctx, memberID)
+	if err != nil {
+		return err
+	}
+	if target.Role != admin.RoleMember {
+		return shared.Validation("只能为普通用户设置归属管理员")
+	}
+	return s.repo.SetMemberManagedAdmins(ctx, memberID, adminIDs)
 }
 
 // CanAdminManageMember 判断操作者是否有权管理指定普通用户（超级管理员可管理全部普通用户，普通管理员仅可管理其账号负责范围内的普通用户）。
@@ -237,6 +271,24 @@ type CreateAdminInput struct {
 	PinCode     string
 	Password    string
 	Role        admin.Role
+	CreatedBy   *uuid.UUID
+}
+
+func phoneConflictError(existing *admin.Admin, phone string) error {
+	if existing == nil {
+		return shared.Conflict("该手机号已绑定其他账号")
+	}
+	name := strings.TrimSpace(existing.DisplayName)
+	if name == "" {
+		name = existing.Username
+	}
+	if existing.Role != admin.RoleMember {
+		return shared.Conflict("手机号 " + phone + " 已绑定管理员账号「" + name + "」")
+	}
+	if existing.Disabled {
+		return shared.Conflict("手机号 " + phone + " 已绑定已禁用用户「" + name + "」，请在用户管理中启用或修改")
+	}
+	return shared.Conflict("手机号 " + phone + " 已绑定用户「" + name + "」")
 }
 
 // CreateAdmin 创建新的管理员或普通用户账号。
@@ -251,7 +303,7 @@ func (s *Service) CreateAdmin(ctx context.Context, in CreateAdminInput) (*admin.
 
 	username := strings.TrimSpace(in.Username)
 	displayName := strings.TrimSpace(in.DisplayName)
-	phone := strings.TrimSpace(in.Phone)
+	phone := normalizePhone(in.Phone)
 
 	if role == admin.RoleMember {
 		if displayName == "" {
@@ -260,20 +312,19 @@ func (s *Service) CreateAdmin(ctx context.Context, in CreateAdminInput) (*admin.
 		if displayName == "" {
 			return nil, shared.Validation("用户姓名不能为空")
 		}
-		dupName, err := s.repo.ExistsMemberByDisplayName(ctx, displayName, nil)
-		if err != nil {
-			return nil, err
-		}
-		if dupName {
+		if existing, err := s.repo.GetMemberByDisplayName(ctx, displayName); err == nil {
+			if existing.Disabled {
+				return nil, shared.Conflict("用户「" + displayName + "」已存在（当前已禁用），请在用户管理中启用或修改")
+			}
 			return nil, shared.Conflict("已存在同名普通用户「" + displayName + "」，请添加后缀区分（如「" + displayName + "-一车间」）")
 		}
 		if phone != "" {
-			if _, err := s.repo.GetByPhone(ctx, phone); err == nil {
-				return nil, shared.Conflict("该手机号已绑定其他账号")
+			if existing, err := s.repo.GetByPhone(ctx, phone); err == nil {
+				return nil, phoneConflictError(existing, phone)
 			}
 		}
 		if username == "" {
-			username = s.generateInternalMemberUsername(ctx, phone)
+			username = s.generateInternalMemberUsername(ctx)
 		}
 	} else {
 		if username == "" {
@@ -283,8 +334,8 @@ func (s *Service) CreateAdmin(ctx context.Context, in CreateAdminInput) (*admin.
 			displayName = username
 		}
 		if phone != "" {
-			if _, err := s.repo.GetByPhone(ctx, phone); err == nil {
-				return nil, shared.Conflict("该手机号已绑定其他账号")
+			if existing, err := s.repo.GetByPhone(ctx, phone); err == nil {
+				return nil, phoneConflictError(existing, phone)
 			}
 		}
 	}
@@ -312,6 +363,7 @@ func (s *Service) CreateAdmin(ctx context.Context, in CreateAdminInput) (*admin.
 		PasswordHash: string(hash),
 		Role:         role,
 		Disabled:     false,
+		CreatedBy:    in.CreatedBy,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
@@ -324,19 +376,125 @@ func (s *Service) CreateAdmin(ctx context.Context, in CreateAdminInput) (*admin.
 	return a, nil
 }
 
-func (s *Service) generateInternalMemberUsername(ctx context.Context, phone string) string {
-	if phone != "" {
-		if _, err := s.repo.GetByUsername(ctx, phone); err != nil {
-			return phone
-		}
-	}
-	for i := 0; i < 6; i++ {
-		candidate := "u_" + strings.ReplaceAll(uuid.New().String()[:8], "-", "")
+// generateInternalMemberUsername 始终为普通用户生成独立内部登录标识 u_<随机>，避免手机号写入 username 后改号造成历史占用。
+func (s *Service) generateInternalMemberUsername(ctx context.Context) string {
+	for i := 0; i < 8; i++ {
+		candidate := "u_" + strings.ReplaceAll(uuid.New().String()[:12], "-", "")
 		if _, err := s.repo.GetByUsername(ctx, candidate); err != nil {
 			return candidate
 		}
 	}
 	return "u_" + strings.ReplaceAll(uuid.New().String(), "-", "")[:16]
+}
+
+// CreateOrAttachMemberForActor 面向管理员的新增普通用户用例：
+// - 若普通管理员尝试新增的姓名/手机号已存在于系统普通用户库但尚未在其名下，自动将其关联至当前管理员范围（避免跨管理员视野盲区导致的误报冲突）；
+// - 若已在当前管理员名下，或与管理员/不同姓名成员手机号冲突，则返回精确清晰的提示。
+func (s *Service) CreateOrAttachMemberForActor(ctx context.Context, actor *admin.Admin, in CreateAdminInput) (*admin.Admin, bool, error) {
+	in.Role = admin.RoleMember
+	if actor != nil && in.CreatedBy == nil {
+		uid := actor.ID
+		in.CreatedBy = &uid
+	}
+	displayName := strings.TrimSpace(in.DisplayName)
+	if displayName == "" {
+		displayName = strings.TrimSpace(in.Username)
+	}
+	if displayName == "" {
+		return nil, false, shared.Validation("用户姓名不能为空")
+	}
+	phone := normalizePhone(in.Phone)
+	dept := strings.TrimSpace(in.Department)
+	pinCode := strings.TrimSpace(in.PinCode)
+
+	if actor != nil && actor.Role == admin.RoleAdmin {
+		// 1. 优先按手机号检查是否已有系统账号
+		if phone != "" {
+			if existing, err := s.repo.GetByPhone(ctx, phone); err == nil {
+				if existing.Role != admin.RoleMember {
+					return nil, false, phoneConflictError(existing, phone)
+				}
+				managed, mErr := s.CanAdminManageMember(ctx, actor, existing.ID)
+				if mErr != nil {
+					return nil, false, mErr
+				}
+				if managed {
+					return nil, false, phoneConflictError(existing, phone)
+				}
+				if strings.TrimSpace(existing.DisplayName) != displayName {
+					return nil, false, shared.Conflict("手机号 " + phone + " 已绑定系统已有用户「" + existing.DisplayName + "」，如需关联请直接使用原姓名「" + existing.DisplayName + "」")
+				}
+				if existing.Disabled {
+					return nil, false, shared.Conflict("系统已存在同名已禁用用户「" + existing.DisplayName + "」，请联系超级管理员启用")
+				}
+				if dept != "" && existing.Department == "" {
+					existing.Department = dept
+					existing.UpdatedAt = time.Now().UTC()
+					_ = s.repo.Update(ctx, existing)
+				}
+				_ = s.repo.BindAssigneesByDisplayName(ctx, existing.ID, existing.DisplayName)
+				if err := s.AddAdminManagedMember(ctx, actor, existing.ID); err != nil {
+					return nil, false, err
+				}
+				return existing, true, nil
+			}
+		}
+
+		// 2. 按姓名检查是否已有系统普通用户
+		if existing, err := s.repo.GetMemberByDisplayName(ctx, displayName); err == nil {
+			managed, mErr := s.CanAdminManageMember(ctx, actor, existing.ID)
+			if mErr != nil {
+				return nil, false, mErr
+			}
+			if managed {
+				if existing.Disabled {
+					return nil, false, shared.Conflict("用户「" + displayName + "」已在您的列表中（当前已禁用），请在用户管理中启用")
+				}
+				return nil, false, shared.Conflict("用户「" + displayName + "」已在您的用户列表中，无需重复添加")
+			}
+			if existing.Disabled {
+				return nil, false, shared.Conflict("系统已存在同名已禁用用户「" + displayName + "」，请联系超级管理员处理或添加后缀区分")
+			}
+			if phone != "" && existing.Phone != "" && existing.Phone != phone {
+				return nil, false, shared.Conflict("系统已存在同名用户「" + displayName + "」（已绑定其他手机号），请添加后缀区分或留空手机号直接关联")
+			}
+			changed := false
+			if phone != "" && existing.Phone == "" {
+				existing.Phone = phone
+				changed = true
+			}
+			if dept != "" && existing.Department == "" {
+				existing.Department = dept
+				changed = true
+			}
+			if pinCode != "" && existing.PinCode == "" {
+				existing.PinCode = pinCode
+				changed = true
+			}
+			if changed {
+				existing.UpdatedAt = time.Now().UTC()
+				if err := s.repo.Update(ctx, existing); err != nil {
+					return nil, false, err
+				}
+			}
+			_ = s.repo.BindAssigneesByDisplayName(ctx, existing.ID, existing.DisplayName)
+			if err := s.AddAdminManagedMember(ctx, actor, existing.ID); err != nil {
+				return nil, false, err
+			}
+			return existing, true, nil
+		}
+	}
+
+	created, err := s.CreateAdmin(ctx, in)
+	if err != nil {
+		return nil, false, err
+	}
+	if actor != nil && actor.Role == admin.RoleAdmin {
+		if err := s.AddAdminManagedMember(ctx, actor, created.ID); err != nil {
+			return nil, false, err
+		}
+	}
+	return created, false, nil
 }
 
 // UpdateAdminInput 更新系统账号输入。
@@ -376,10 +534,10 @@ func (s *Service) UpdateAdmin(ctx context.Context, actorID, targetID uuid.UUID, 
 		a.Department = strings.TrimSpace(*in.Department)
 	}
 	if in.Phone != nil {
-		trimmedPhone := strings.TrimSpace(*in.Phone)
+		trimmedPhone := normalizePhone(*in.Phone)
 		if trimmedPhone != "" && trimmedPhone != a.Phone {
 			if existing, err := s.repo.GetByPhone(ctx, trimmedPhone); err == nil && existing.ID != a.ID {
-				return nil, shared.Conflict("该手机号已绑定其他账号")
+				return nil, phoneConflictError(existing, trimmedPhone)
 			}
 		}
 		a.Phone = trimmedPhone
@@ -470,10 +628,10 @@ func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, oldPassw
 	return s.repo.Update(ctx, a)
 }
 
-// QuickCreateOrReuseMember 指派任务时快捷新增或复用既有系统普通用户（返回用户及是否为复用）。
+// QuickCreateOrReuseMember 指派任务或扫码新建账户时快捷新增或复用既有系统普通用户（返回用户及是否为复用）。
 func (s *Service) QuickCreateOrReuseMember(ctx context.Context, in CreateAdminInput) (*admin.Admin, bool, error) {
 	displayName := strings.TrimSpace(in.DisplayName)
-	phone := strings.TrimSpace(in.Phone)
+	phone := normalizePhone(in.Phone)
 	dept := strings.TrimSpace(in.Department)
 	if displayName == "" {
 		return nil, false, shared.Validation("请输入用户姓名")
@@ -485,7 +643,7 @@ func (s *Service) QuickCreateOrReuseMember(ctx context.Context, in CreateAdminIn
 				_ = s.repo.BindAssigneesByDisplayName(ctx, existing.ID, existing.DisplayName)
 				return existing, true, nil
 			}
-			return nil, false, shared.Conflict("该手机号已绑定其他账号")
+			return nil, false, phoneConflictError(existing, phone)
 		}
 	}
 
@@ -561,7 +719,7 @@ func (s *Service) UpdateMember(ctx context.Context, actorID, targetID uuid.UUID,
 	return s.UpdateAdmin(ctx, actorID, targetID, in)
 }
 
-// DeleteMember 删除普通用户账号并清理其会话。
+// DeleteMember 删除普通用户账号并清理其会话与工作任务。
 func (s *Service) DeleteMember(ctx context.Context, targetID uuid.UUID) error {
 	target, err := s.repo.GetByID(ctx, targetID)
 	if err != nil {
@@ -574,8 +732,43 @@ func (s *Service) DeleteMember(ctx context.Context, targetID uuid.UUID) error {
 	return s.repo.Delete(ctx, targetID)
 }
 
+// DeleteOrDetachMemberForActor 按操作者角色删除或移出普通用户：
+// - 超级管理员：彻底删除账号及其全部工作任务；
+// - 普通管理员：若该用户同时归属其他普通管理员，则仅从当前管理员范围与空间移出；否则彻底删除账号与任务。
+func (s *Service) DeleteOrDetachMemberForActor(ctx context.Context, actor *admin.Admin, targetID uuid.UUID) (bool, error) {
+	target, err := s.repo.GetByID(ctx, targetID)
+	if err != nil {
+		return false, err
+	}
+	if target.Role != admin.RoleMember {
+		return false, shared.Forbidden("只能删除普通用户账号")
+	}
+	if actor != nil && actor.Role == admin.RoleAdmin {
+		otherCnt, err := s.repo.CountOtherAdminsManagingMember(ctx, targetID, actor.ID)
+		if err != nil {
+			return false, err
+		}
+		if otherCnt > 0 {
+			if err := s.repo.DetachMemberFromAdmin(ctx, actor.ID, targetID); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+	}
+	_ = s.repo.DeleteSessionsByAdminID(ctx, targetID)
+	if err := s.repo.Delete(ctx, targetID); err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
 // BatchCreateMembers 批量创建普通用户（已存在的姓名或手机号自动跳过）。
 func (s *Service) BatchCreateMembers(ctx context.Context, inputs []CreateAdminInput) ([]*admin.Admin, int, error) {
+	return s.BatchCreateMembersForActor(ctx, nil, inputs)
+}
+
+// BatchCreateMembersForActor 批量创建或关联普通用户（普通管理员导入已存在系统成员时自动关联至其范围，仅跳过真正冲突/已存在项）。
+func (s *Service) BatchCreateMembersForActor(ctx context.Context, actor *admin.Admin, inputs []CreateAdminInput) ([]*admin.Admin, int, error) {
 	if len(inputs) == 0 {
 		return nil, 0, shared.Validation("请至少提供一条有效的用户信息")
 	}
@@ -583,7 +776,7 @@ func (s *Service) BatchCreateMembers(ctx context.Context, inputs []CreateAdminIn
 	skipped := 0
 	for _, in := range inputs {
 		in.Role = admin.RoleMember
-		a, err := s.CreateAdmin(ctx, in)
+		a, _, err := s.CreateOrAttachMemberForActor(ctx, actor, in)
 		if err != nil {
 			if shared.IsCode(err, shared.CodeConflict) {
 				skipped++

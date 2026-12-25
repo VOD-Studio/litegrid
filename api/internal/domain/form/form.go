@@ -737,7 +737,7 @@ type Repository interface {
 	ListAccessibleFormIDs(ctx context.Context, adminID uuid.UUID) ([]uuid.UUID, error)
 	AddProjectAdmin(ctx context.Context, projectID, adminID uuid.UUID) error
 	FindFirstOpenProjectForm(ctx context.Context, preferredAdminID *uuid.UUID) (*Form, error)
-	ListAllProjectTasks(ctx context.Context, userIDs []uuid.UUID) ([]*Issue, error)
+	ListAllProjectTasks(ctx context.Context, userIDs []uuid.UUID, ownerAdminID *uuid.UUID) ([]*Issue, error)
 	ListAllRectificationIssuesForUsers(ctx context.Context, userIDs []uuid.UUID) ([]*Issue, error)
 	ListAllMemberRectifications(ctx context.Context, userID uuid.UUID) ([]*MemberRectificationForm, error)
 	ListTaskProgressLogsByUserID(ctx context.Context, userID uuid.UUID, limit int) ([]*TaskProgressLog, error)

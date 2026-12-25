@@ -14,6 +14,13 @@ export interface MemberBriefDTO {
 	department: string;
 }
 
+/** 普通用户归属的普通管理员简要信息 */
+export interface AdminBriefDTO {
+	id: string;
+	username: string;
+	display_name: string;
+}
+
 /** 系统账号实体 DTO */
 export interface AdminDTO {
 	id: string;
@@ -28,6 +35,10 @@ export interface AdminDTO {
 	projects?: ProjectBriefDTO[];
 	/** 管理员负责管理的人员范围列表 */
 	managed_members?: MemberBriefDTO[];
+	/** 普通用户归属的普通管理员列表（仅超管可见） */
+	managed_admins?: AdminBriefDTO[];
+	/** 若新增用户时自动关联了系统已有普通用户，则为 true */
+	reused?: boolean;
 	created_at: string;
 	updated_at: string;
 }

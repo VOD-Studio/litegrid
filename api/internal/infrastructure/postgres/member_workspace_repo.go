@@ -62,31 +62,71 @@ func (r *FormRepository) FindFirstOpenProjectForm(ctx context.Context, preferred
 }
 
 // ListAllProjectTasks 返回全系统或指定人员集合名下的全部非草稿任务（kind = 'project'）。
-// userIDs 为 nil 表示不按人员过滤（超管全量）；为非 nil 空切片时返回空结果。
-func (r *FormRepository) ListAllProjectTasks(ctx context.Context, userIDs []uuid.UUID) ([]*form.Issue, error) {
+// userIDs 为 nil 表示不按人员过滤（超管全量）；ownerAdminID 非空时一并包含该管理员名下未指派任务，确保「全员任务清单」与「待办与风险」口径完全一致。
+func (r *FormRepository) ListAllProjectTasks(ctx context.Context, userIDs []uuid.UUID, ownerAdminID *uuid.UUID) ([]*form.Issue, error) {
+	const orderClause = `ORDER BY (i.progress_pct >= 100 AND i.status != 'rejected') ASC, i.due_at ASC NULLS LAST, i.created_at DESC`
 	if userIDs == nil {
 		return r.queryIssues(
 			ctx,
 			`WHERE f.kind = 'project' AND f.status != 'draft'`,
 			nil,
-			`ORDER BY (i.progress_pct >= 100 AND i.status != 'rejected') ASC, i.due_at ASC NULLS LAST, i.created_at DESC`,
+			orderClause,
 		)
 	}
 	if len(userIDs) == 0 {
-		return []*form.Issue{}, nil
+		if ownerAdminID == nil {
+			return []*form.Issue{}, nil
+		}
+		return r.queryIssues(
+			ctx,
+			`WHERE f.kind = 'project' AND f.status != 'draft'
+			   AND i.assignee_id IS NULL
+			   AND (
+			       f.created_by = $1
+			       OR EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $1)
+			   )`,
+			[]any{*ownerAdminID},
+			orderClause,
+		)
+	}
+	if ownerAdminID == nil {
+		return r.queryIssues(
+			ctx,
+			`WHERE f.kind = 'project' AND f.status != 'draft'
+			   AND a.id IS NOT NULL
+			   AND (
+			       a.user_id = ANY($1)
+			       OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) IN (
+			           SELECT BTRIM(display_name) FROM admins WHERE id = ANY($1)
+			       ))
+			   )`,
+			[]any{userIDs},
+			orderClause,
+		)
 	}
 	return r.queryIssues(
 		ctx,
 		`WHERE f.kind = 'project' AND f.status != 'draft'
-		   AND a.id IS NOT NULL
 		   AND (
-		       a.user_id = ANY($1)
-		       OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) IN (
-		           SELECT BTRIM(display_name) FROM admins WHERE id = ANY($1)
-		       ))
+		       (
+		           a.id IS NOT NULL
+		           AND (
+		               a.user_id = ANY($1)
+		               OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) IN (
+		                   SELECT BTRIM(display_name) FROM admins WHERE id = ANY($1)
+		               ))
+		           )
+		       )
+		       OR (
+		           i.assignee_id IS NULL
+		           AND (
+		               f.created_by = $2
+		               OR EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $2)
+		           )
+		       )
 		   )`,
-		[]any{userIDs},
-		`ORDER BY (i.progress_pct >= 100 AND i.status != 'rejected') ASC, i.due_at ASC NULLS LAST, i.created_at DESC`,
+		[]any{userIDs, *ownerAdminID},
+		orderClause,
 	)
 }
 
