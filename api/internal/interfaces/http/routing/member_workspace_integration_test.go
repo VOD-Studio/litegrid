@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -446,4 +447,319 @@ func TestAdminShareLinkSelfRegisterAndDeleteReaddIntegration(t *testing.T) {
 		"department":   "现场二组",
 	})
 	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+}
+
+func TestAdminMemberOwnershipPhoneReuseAndRiskSyncIntegration(t *testing.T) {
+	ts, _ := setupTestServer(t)
+	superClient := newHTTPClient(t)
+	liyingziClient := newHTTPClient(t)
+	otherAdminClient := newHTTPClient(t)
+	memberLoginClient := newHTTPClient(t)
+
+	// 1. 超管登录，创建普通管理员 liyingzi 与另一位管理员 other_mgr
+	resp, body := doJSON(t, superClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]any{
+		"username": "admin",
+		"password": "admin123456",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, superClient, http.MethodPost, ts.URL+"/api/v1/admin/accounts", map[string]any{
+		"username":     "liyingzi",
+		"display_name": "李英姿",
+		"password":     "pass123456",
+		"role":         "admin",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var liyingzi struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(body, &liyingzi))
+	require.NotEmpty(t, liyingzi.ID)
+
+	resp, body = doJSON(t, superClient, http.MethodPost, ts.URL+"/api/v1/admin/accounts", map[string]any{
+		"username":     "other_mgr",
+		"display_name": "其他管理员",
+		"password":     "pass123456",
+		"role":         "admin",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var otherMgr struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(body, &otherMgr))
+	require.NotEmpty(t, otherMgr.ID)
+
+	resp, body = doJSON(t, liyingziClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]any{
+		"username": "liyingzi",
+		"password": "pass123456",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, otherAdminClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]any{
+		"username": "other_mgr",
+		"password": "pass123456",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	// 2. liyingzi 新建普通用户（带空格的手机号会自动清洗）：本人与超管立即可见，other_mgr 不可见
+	resp, body = doJSON(t, liyingziClient, http.MethodPost, ts.URL+"/api/v1/admin/users", map[string]any{
+		"display_name": "李英姿下属A",
+		"department":   "巡检组",
+		"phone":        " 138 0011 2233 ",
+		"password":     "mem123456",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var memA struct {
+		ID    string `json:"id"`
+		Phone string `json:"phone"`
+	}
+	require.NoError(t, json.Unmarshal(body, &memA))
+	require.NotEmpty(t, memA.ID)
+	require.Equal(t, "13800112233", memA.Phone)
+
+	resp, body = doJSON(t, liyingziClient, http.MethodGet, ts.URL+"/api/v1/admin/users", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var listLi struct {
+		Items []struct {
+			ID          string `json:"id"`
+			DisplayName string `json:"display_name"`
+		} `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(body, &listLi))
+	require.Len(t, listLi.Items, 1)
+	require.Equal(t, memA.ID, listLi.Items[0].ID)
+
+	resp, body = doJSON(t, otherAdminClient, http.MethodGet, ts.URL+"/api/v1/admin/users", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var listOther struct {
+		Items []map[string]any `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(body, &listOther))
+	require.Empty(t, listOther.Items)
+
+	// 3. 超管直接为 liyingzi 新建普通用户，并验证 liyingzi 立即可见、超管可查看归属管理员并重新分配
+	resp, body = doJSON(t, superClient, http.MethodPost, ts.URL+"/api/v1/admin/users", map[string]any{
+		"display_name": "超管代建成员",
+		"department":   "运维组",
+		"phone":        "13800114455",
+		"admin_ids":    []string{liyingzi.ID},
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var delegatedMem struct {
+		ID            string `json:"id"`
+		ManagedAdmins []struct {
+			ID string `json:"id"`
+		} `json:"managed_admins"`
+	}
+	require.NoError(t, json.Unmarshal(body, &delegatedMem))
+	require.Len(t, delegatedMem.ManagedAdmins, 1)
+	require.Equal(t, liyingzi.ID, delegatedMem.ManagedAdmins[0].ID)
+
+	resp, body = doJSON(t, liyingziClient, http.MethodGet, ts.URL+"/api/v1/admin/users", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	require.NoError(t, json.Unmarshal(body, &listLi))
+	require.Len(t, listLi.Items, 2)
+
+	// 超管将「超管代建成员」改配给 other_mgr
+	resp, body = doJSON(t, superClient, http.MethodPatch, ts.URL+"/api/v1/admin/users/"+delegatedMem.ID, map[string]any{
+		"set_admins": true,
+		"admin_ids":  []string{otherMgr.ID},
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, liyingziClient, http.MethodGet, ts.URL+"/api/v1/admin/users", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	require.NoError(t, json.Unmarshal(body, &listLi))
+	require.Len(t, listLi.Items, 1)
+
+	resp, body = doJSON(t, otherAdminClient, http.MethodGet, ts.URL+"/api/v1/admin/users", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	require.NoError(t, json.Unmarshal(body, &listOther))
+	require.Len(t, listOther.Items, 1)
+
+	// 4. 跨管理员复用已有成员（不报假冲突）+ 共享成员删除仅解绑、不误删另一管理员账号
+	resp, body = doJSON(t, liyingziClient, http.MethodPost, ts.URL+"/api/v1/admin/users", map[string]any{
+		"display_name": "超管代建成员",
+		"phone":        "13800114455",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var reusedRes struct {
+		ID     string `json:"id"`
+		Reused bool   `json:"reused"`
+	}
+	require.NoError(t, json.Unmarshal(body, &reusedRes))
+	require.Equal(t, delegatedMem.ID, reusedRes.ID)
+	require.True(t, reusedRes.Reused)
+
+	// 重复添加本人范围内已存在的用户仍返回 409
+	resp, _ = doJSON(t, liyingziClient, http.MethodPost, ts.URL+"/api/v1/admin/users", map[string]any{
+		"display_name": "超管代建成员",
+		"phone":        "13800114455",
+	})
+	require.Equal(t, http.StatusConflict, resp.StatusCode)
+
+	// liyingzi 移除共享成员，仅解绑；other_mgr 依然能看到该成员
+	resp, body = doJSON(t, liyingziClient, http.MethodDelete, ts.URL+"/api/v1/admin/users/"+delegatedMem.ID, nil)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, otherAdminClient, http.MethodGet, ts.URL+"/api/v1/admin/users", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	require.NoError(t, json.Unmarshal(body, &listOther))
+	require.Len(t, listOther.Items, 1)
+
+	// 5. 修改手机号后释放旧手机号，旧手机号不再残留于 username 或阻断新用户注册
+	resp, body = doJSON(t, liyingziClient, http.MethodPatch, ts.URL+"/api/v1/admin/users/"+memA.ID, map[string]any{
+		"phone": "138 0011 9999",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	// 旧手机号不能再登录 memA
+	resp, _ = doJSON(t, memberLoginClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]any{
+		"username": "13800112233",
+		"password": "mem123456",
+	})
+	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	// 新手机号（带空格）可正常登录
+	resp, body = doJSON(t, memberLoginClient, http.MethodPost, ts.URL+"/api/v1/auth/login", map[string]any{
+		"username": " 138 0011 9999 ",
+		"password": "mem123456",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	// 旧手机号可被新用户重新注册
+	resp, body = doJSON(t, liyingziClient, http.MethodPost, ts.URL+"/api/v1/admin/users", map[string]any{
+		"display_name": "接手旧号新成员",
+		"phone":        "13800112233",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+
+	// 6. 验证「待办与风险」与「任务清单」口径完全一致：
+	//    - 100% 已完成任务不会残留在待办与风险
+	//    - 超期任务与已驳回任务出现在待办与风险，且全部存在于工作总览任务清单中
+	//    - 删除单个任务或删除人员后，待办与风险立即归零（无幽灵提醒）
+	pastDue := time.Now().Add(-48 * time.Hour).UTC().Format(time.RFC3339)
+	resp, body = doJSON(t, liyingziClient, http.MethodPost, ts.URL+"/api/v1/admin/members/tasks/batch", map[string]any{
+		"target_scope": "per_item",
+		"issues": []map[string]any{
+			{
+				"title":        "超期巡检任务",
+				"description":  "需立即处理",
+				"target_scope": "selected",
+				"user_ids":     []string{memA.ID},
+				"due_at":       pastDue,
+			},
+			{
+				"title":        "已完成归档任务",
+				"description":  "填报100%后不应留在待办与风险",
+				"target_scope": "selected",
+				"user_ids":     []string{memA.ID},
+			},
+			{
+				"title":        "被驳回返工任务",
+				"description":  "无截止日期但驳回后应提示",
+				"target_scope": "selected",
+				"user_ids":     []string{memA.ID},
+			},
+		},
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+	var batchTasks struct {
+		FormID string `json:"form_id"`
+	}
+	require.NoError(t, json.Unmarshal(body, &batchTasks))
+
+	resp, body = doJSON(t, liyingziClient, http.MethodGet, ts.URL+"/api/v1/admin/forms/"+batchTasks.FormID+"/issues", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var createdIssues struct {
+		Items []struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		} `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(body, &createdIssues))
+	require.Len(t, createdIssues.Items, 3)
+
+	var overdueID, doneID, rejectedID string
+	for _, it := range createdIssues.Items {
+		switch it.Title {
+		case "超期巡检任务":
+			overdueID = it.ID
+		case "已完成归档任务":
+			doneID = it.ID
+		case "被驳回返工任务":
+			rejectedID = it.ID
+		}
+	}
+	require.NotEmpty(t, overdueID)
+	require.NotEmpty(t, doneID)
+	require.NotEmpty(t, rejectedID)
+
+	// 将「已完成归档任务」填报为 100%
+	resp, body = doJSON(t, liyingziClient, http.MethodPost, ts.URL+"/api/v1/admin/forms/"+batchTasks.FormID+"/issues/"+doneID+"/progress", map[string]any{
+		"progress_pct": 100,
+		"note":         "全部完成",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	// 将「被驳回返工任务」通过任务进度驳回接口驳回
+	resp, body = doJSON(t, liyingziClient, http.MethodPost, ts.URL+"/api/v1/admin/forms/"+batchTasks.FormID+"/issues/"+rejectedID+"/reject-progress", map[string]any{
+		"reason": "现场照片不清晰，请重新提交",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+
+	// 查询待办与风险：应恰好包含超期与驳回 2 条，绝不包含已完成归档任务
+	resp, body = doJSON(t, liyingziClient, http.MethodGet, ts.URL+"/api/v1/admin/projects/risk-overview", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var riskResp struct {
+		Items []struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		} `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(body, &riskResp))
+	require.Len(t, riskResp.Items, 2)
+	riskIDs := map[string]bool{}
+	for _, it := range riskResp.Items {
+		riskIDs[it.ID] = true
+	}
+	require.True(t, riskIDs[overdueID])
+	require.True(t, riskIDs[rejectedID])
+	require.False(t, riskIDs[doneID])
+
+	// 查询工作总览任务清单，确认待办与风险是其严格子集
+	resp, body = doJSON(t, liyingziClient, http.MethodGet, ts.URL+"/api/v1/admin/members/workspace", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var wsResp struct {
+		Tasks []struct {
+			ID string `json:"id"`
+		} `json:"tasks"`
+	}
+	require.NoError(t, json.Unmarshal(body, &wsResp))
+	wsIDs := map[string]bool{}
+	for _, tk := range wsResp.Tasks {
+		wsIDs[tk.ID] = true
+	}
+	for id := range riskIDs {
+		require.True(t, wsIDs[id], "risk issue %s must exist in workspace task list", id)
+	}
+
+	// 删除超期任务后，待办与风险立即只剩 1 条
+	resp, body = doJSON(t, liyingziClient, http.MethodDelete, ts.URL+"/api/v1/admin/forms/"+batchTasks.FormID+"/issues/"+overdueID, nil)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, liyingziClient, http.MethodGet, ts.URL+"/api/v1/admin/projects/risk-overview", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	require.NoError(t, json.Unmarshal(body, &riskResp))
+	require.Len(t, riskResp.Items, 1)
+	require.Equal(t, rejectedID, riskResp.Items[0].ID)
+
+	// 删除该成员后，其专属工作任务同步清理，待办与风险彻底归零（不会留下无主幽灵风险提醒）
+	resp, body = doJSON(t, liyingziClient, http.MethodDelete, ts.URL+"/api/v1/admin/users/"+memA.ID, nil)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode, string(body))
+
+	resp, body = doJSON(t, liyingziClient, http.MethodGet, ts.URL+"/api/v1/admin/projects/risk-overview", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	require.NoError(t, json.Unmarshal(body, &riskResp))
+	require.Empty(t, riskResp.Items)
 }

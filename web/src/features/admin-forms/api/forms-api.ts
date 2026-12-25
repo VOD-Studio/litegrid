@@ -241,6 +241,9 @@ export function useDeleteForm() {
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: formKeys.all });
 			void qc.invalidateQueries({ queryKey: ["admin", "reports"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "projects"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "review"] });
 		},
 	});
 }
@@ -351,6 +354,9 @@ export function useDeleteAssignee(formId: string) {
 			void qc.invalidateQueries({ queryKey: formKeys.assignees(formId) });
 			void qc.invalidateQueries({ queryKey: formKeys.progress(formId) });
 			void qc.invalidateQueries({ queryKey: ["admin", "forms", formId, "issues"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "projects"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "review"] });
 		},
 	});
 }
@@ -395,6 +401,8 @@ export function useCreateIssue(formId: string) {
 			void qc.invalidateQueries({ queryKey: ["admin", "forms", formId] });
 			void qc.invalidateQueries({ queryKey: formKeys.all });
 			void qc.invalidateQueries({ queryKey: ["admin", "reports"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "projects"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
 		},
 	});
 }
@@ -423,6 +431,8 @@ export function useCreateIssuesBatch(formId: string) {
 			void qc.invalidateQueries({ queryKey: ["admin", "forms", formId] });
 			void qc.invalidateQueries({ queryKey: formKeys.all });
 			void qc.invalidateQueries({ queryKey: ["admin", "reports"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "projects"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
 		},
 	});
 }
@@ -452,6 +462,8 @@ export function useUpdateIssue(formId: string) {
 		onSuccess: () => {
 			void qc.invalidateQueries({ queryKey: ["admin", "forms", formId] });
 			void qc.invalidateQueries({ queryKey: formKeys.all });
+			void qc.invalidateQueries({ queryKey: ["admin", "projects"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
 		},
 	});
 }
@@ -463,10 +475,16 @@ export function useDeleteIssue(formId: string) {
 			apiRequest<void>(`/api/v1/admin/forms/${formId}/issues/${issueId}`, {
 				method: "DELETE",
 			}),
-		onSuccess: () => {
+		onSuccess: (_data, issueId) => {
+			qc.setQueryData<IssueDTO[]>(["admin", "projects", "risk-overview"], (prev) =>
+				prev ? prev.filter((item) => item.id !== issueId) : prev,
+			);
 			void qc.invalidateQueries({ queryKey: ["admin", "forms", formId] });
 			void qc.invalidateQueries({ queryKey: formKeys.all });
 			void qc.invalidateQueries({ queryKey: ["admin", "reports"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "projects"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "members"] });
+			void qc.invalidateQueries({ queryKey: ["admin", "review"] });
 		},
 	});
 }

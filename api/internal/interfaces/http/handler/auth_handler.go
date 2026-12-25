@@ -321,20 +321,29 @@ func (h *AuthHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
+	var adminMap map[uuid.UUID][]admin.AdminBrief
+	if actor != nil && actor.Role == admin.RoleSuperAdmin {
+		adminMap, err = h.authSvc.ListMemberAdminsMap(r.Context(), ids)
+		if err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
+	}
 	items := make([]AdminDTO, 0, len(list))
 	for _, a := range list {
-		items = append(items, ToAdminDTOWithProjects(a, projMap[a.ID]))
+		items = append(items, ToAdminDTOWithProjectsAndAdmins(a, projMap[a.ID], adminMap[a.ID]))
 	}
 	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 type createUserRequest struct {
-	Username    string `json:"username" validate:"omitempty,max=64"`
-	DisplayName string `json:"display_name" validate:"required,min=1,max=64"`
-	Department  string `json:"department" validate:"max=64"`
-	Phone       string `json:"phone" validate:"max=32"`
-	PinCode     string `json:"pin_code" validate:"max=16"`
-	Password    string `json:"password" validate:"omitempty,min=6,max=128"`
+	Username    string      `json:"username" validate:"omitempty,max=64"`
+	DisplayName string      `json:"display_name" validate:"required,min=1,max=64"`
+	Department  string      `json:"department" validate:"max=64"`
+	Phone       string      `json:"phone" validate:"max=32"`
+	PinCode     string      `json:"pin_code" validate:"max=16"`
+	Password    string      `json:"password" validate:"omitempty,min=6,max=128"`
+	AdminIDs    []uuid.UUID `json:"admin_ids"`
 }
 
 func (h *AuthHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
@@ -343,7 +352,8 @@ func (h *AuthHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
-	a, err := h.authSvc.CreateAdmin(r.Context(), appauth.CreateAdminInput{
+	actor := middleware.CurrentAdmin(r.Context())
+	a, reused, err := h.authSvc.CreateOrAttachMemberForActor(r.Context(), actor, appauth.CreateAdminInput{
 		Username:    req.Username,
 		DisplayName: req.DisplayName,
 		Department:  req.Department,
@@ -356,19 +366,32 @@ func (h *AuthHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
-	actor := middleware.CurrentAdmin(r.Context())
-	h.authSvc.AddAdminManagedMember(r.Context(), actor, a.ID)
+	// 超级管理员新建普通用户时，可直接指定归属的普通管理员
+	if actor != nil && actor.Role == admin.RoleSuperAdmin && len(req.AdminIDs) > 0 {
+		if err := h.authSvc.SetMemberManagedAdmins(r.Context(), a.ID, req.AdminIDs); err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
+	}
 	projMap, _ := h.authSvc.ListMemberProjectsMap(r.Context(), []uuid.UUID{a.ID})
-	response.WriteJSON(w, http.StatusCreated, ToAdminDTOWithProjects(a, projMap[a.ID]))
+	var adminMap map[uuid.UUID][]admin.AdminBrief
+	if actor != nil && actor.Role == admin.RoleSuperAdmin {
+		adminMap, _ = h.authSvc.ListMemberAdminsMap(r.Context(), []uuid.UUID{a.ID})
+	}
+	dto := ToAdminDTOWithProjectsAndAdmins(a, projMap[a.ID], adminMap[a.ID])
+	dto.Reused = reused
+	response.WriteJSON(w, http.StatusCreated, dto)
 }
 
 type updateUserRequest struct {
-	DisplayName *string `json:"display_name" validate:"omitempty,min=1,max=64"`
-	Department  *string `json:"department" validate:"omitempty,max=64"`
-	Phone       *string `json:"phone" validate:"omitempty,max=32"`
-	PinCode     *string `json:"pin_code" validate:"omitempty,max=16"`
-	Disabled    *bool   `json:"disabled"`
-	NewPassword *string `json:"new_password" validate:"omitempty,min=6,max=128"`
+	DisplayName *string     `json:"display_name" validate:"omitempty,min=1,max=64"`
+	Department  *string     `json:"department" validate:"omitempty,max=64"`
+	Phone       *string     `json:"phone" validate:"omitempty,max=32"`
+	PinCode     *string     `json:"pin_code" validate:"omitempty,max=16"`
+	Disabled    *bool       `json:"disabled"`
+	NewPassword *string     `json:"new_password" validate:"omitempty,min=6,max=128"`
+	AdminIDs    []uuid.UUID `json:"admin_ids"`
+	SetAdmins   bool        `json:"set_admins"`
 }
 
 func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
@@ -404,8 +427,18 @@ func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, err)
 		return
 	}
+	if actor != nil && actor.Role == admin.RoleSuperAdmin && req.SetAdmins {
+		if err := h.authSvc.SetMemberManagedAdmins(r.Context(), updated.ID, req.AdminIDs); err != nil {
+			response.RespondError(w, r, err)
+			return
+		}
+	}
 	projMap, _ := h.authSvc.ListMemberProjectsMap(r.Context(), []uuid.UUID{updated.ID})
-	response.WriteJSON(w, http.StatusOK, ToAdminDTOWithProjects(updated, projMap[updated.ID]))
+	var adminMap map[uuid.UUID][]admin.AdminBrief
+	if actor != nil && actor.Role == admin.RoleSuperAdmin {
+		adminMap, _ = h.authSvc.ListMemberAdminsMap(r.Context(), []uuid.UUID{updated.ID})
+	}
+	response.WriteJSON(w, http.StatusOK, ToAdminDTOWithProjectsAndAdmins(updated, projMap[updated.ID], adminMap[updated.ID]))
 }
 
 func (h *AuthHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
@@ -424,7 +457,7 @@ func (h *AuthHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 		response.RespondError(w, r, shared.Forbidden("无权删除该普通用户账号"))
 		return
 	}
-	if err := h.authSvc.DeleteMember(r.Context(), targetID); err != nil {
+	if _, err := h.authSvc.DeleteOrDetachMemberForActor(r.Context(), actor, targetID); err != nil {
 		response.RespondError(w, r, err)
 		return
 	}
@@ -489,15 +522,14 @@ func (h *AuthHandler) BatchImportUsers(w http.ResponseWriter, r *http.Request) {
 			Role:        admin.RoleMember,
 		})
 	}
-	created, skipped, err := h.authSvc.BatchCreateMembers(r.Context(), inputs)
+	actor := middleware.CurrentAdmin(r.Context())
+	created, skipped, err := h.authSvc.BatchCreateMembersForActor(r.Context(), actor, inputs)
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
 	}
-	actor := middleware.CurrentAdmin(r.Context())
 	dtos := make([]AdminDTO, 0, len(created))
 	for _, a := range created {
-		h.authSvc.AddAdminManagedMember(r.Context(), actor, a.ID)
 		dtos = append(dtos, ToAdminDTO(a))
 	}
 	response.WriteJSON(w, http.StatusCreated, map[string]any{"created": dtos, "skipped": skipped})
@@ -530,15 +562,14 @@ func (h *AuthHandler) ImportUsersXLSX(w http.ResponseWriter, r *http.Request) {
 			Role:        admin.RoleMember,
 		})
 	}
-	created, skipped, err := h.authSvc.BatchCreateMembers(r.Context(), inputs)
+	actor := middleware.CurrentAdmin(r.Context())
+	created, skipped, err := h.authSvc.BatchCreateMembersForActor(r.Context(), actor, inputs)
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
 	}
-	actor := middleware.CurrentAdmin(r.Context())
 	dtos := make([]AdminDTO, 0, len(created))
 	for _, a := range created {
-		h.authSvc.AddAdminManagedMember(r.Context(), actor, a.ID)
 		dtos = append(dtos, ToAdminDTO(a))
 	}
 	response.WriteJSON(w, http.StatusCreated, map[string]any{"created": dtos, "skipped": skipped})

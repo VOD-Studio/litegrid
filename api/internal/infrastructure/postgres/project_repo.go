@@ -237,18 +237,21 @@ func (r *FormRepository) ListIssuesByUserID(ctx context.Context, userID uuid.UUI
 	return r.queryIssues(ctx, `WHERE `+memberCond+` AND f.kind = 'project' AND f.status != 'draft'`, []any{userID}, `ORDER BY (i.progress_pct >= 100 AND i.status != 'rejected') ASC, i.due_at ASC NULLS LAST, i.created_at DESC`)
 }
 
-// ListProjectRiskIssues 返回全系统开放工作中的超期/预警任务与待复核任务。
+// ListProjectRiskIssues 返回全系统开放工作中的超期/预警与已驳回任务（与工作总览及人员风险统计口径完全一致）。
 func (r *FormRepository) ListProjectRiskIssues(ctx context.Context) ([]*form.Issue, error) {
 	return r.queryIssues(ctx, `
 		WHERE f.kind = 'project'
 		  AND f.status = 'open'
 		  AND (
-		      ((i.progress_pct < 100 OR i.status = 'rejected')
-		       AND i.due_at IS NOT NULL
-		       AND ((i.due_at AT TIME ZONE 'Asia/Shanghai')::date - (NOW() AT TIME ZONE 'Asia/Shanghai')::date) <= COALESCE(i.warn_days_before, f.warn_days_before))
-		      OR (i.status IN ('partial', 'rectified') AND rec.submitted_at IS NOT NULL AND rec.reviewed_at IS NULL)
+		      i.status = 'rejected'
+		      OR (
+		          i.progress_pct < 100
+		          AND i.status <> 'rectified'
+		          AND i.due_at IS NOT NULL
+		          AND ((i.due_at AT TIME ZONE 'Asia/Shanghai')::date - (NOW() AT TIME ZONE 'Asia/Shanghai')::date) <= COALESCE(i.warn_days_before, f.warn_days_before)
+		      )
 		  )
-	`, nil, `ORDER BY i.due_at ASC NULLS LAST, i.updated_at DESC`)
+	`, nil, `ORDER BY (i.status = 'rejected') DESC, i.due_at ASC NULLS LAST, i.updated_at DESC`)
 }
 
 // FindOrCreateProjectMemberForUser 根据登录用户 ID 查找或自动绑定/创建工作成员记录。
@@ -554,14 +557,14 @@ func (r *FormRepository) CanAdminAccessForm(ctx context.Context, adminID, formID
 			WHERE f.id = $2
 			  AND (
 			      (f.kind = 'project' AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $1) OR f.created_by = $1))
-			      OR (f.kind = 'rectification' AND f.parent_project_id IS NOT NULL AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $1) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $1)))
+			      OR (f.kind = 'rectification' AND f.parent_project_id IS NOT NULL AND (f.created_by = $1 OR EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $1) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $1)))
 			      OR (f.kind = 'rectification' AND f.parent_project_id IS NULL AND f.created_by = $1)
 			      OR EXISTS (
 			          SELECT 1
 			          FROM assignees a
-			          JOIN admin_managed_members amm ON amm.admin_id = $1
-			          JOIN admins m ON m.id = amm.member_id
+			          JOIN admins m ON m.role = 'member'
 			          WHERE a.form_id = f.id
+			            AND (m.created_by = $1 OR EXISTS (SELECT 1 FROM admin_managed_members amm WHERE amm.admin_id = $1 AND amm.member_id = m.id))
 			            AND (a.user_id = m.id OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM(m.display_name)))
 			      )
 			  )
@@ -579,14 +582,14 @@ func (r *FormRepository) ListAccessibleFormIDs(ctx context.Context, adminID uuid
 		SELECT f.id
 		FROM forms f
 		WHERE (f.kind = 'project' AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $1) OR f.created_by = $1))
-		   OR (f.kind = 'rectification' AND f.parent_project_id IS NOT NULL AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $1) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $1)))
+		   OR (f.kind = 'rectification' AND f.parent_project_id IS NOT NULL AND (f.created_by = $1 OR EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $1) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $1)))
 		   OR (f.kind = 'rectification' AND f.parent_project_id IS NULL AND f.created_by = $1)
 		   OR EXISTS (
 		       SELECT 1
 		       FROM assignees a
-		       JOIN admin_managed_members amm ON amm.admin_id = $1
-		       JOIN admins m ON m.id = amm.member_id
+		       JOIN admins m ON m.role = 'member'
 		       WHERE a.form_id = f.id
+		         AND (m.created_by = $1 OR EXISTS (SELECT 1 FROM admin_managed_members amm WHERE amm.admin_id = $1 AND amm.member_id = m.id))
 		         AND (a.user_id = m.id OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM(m.display_name)))
 		   )
 	`, adminID)
@@ -618,7 +621,7 @@ func (r *FormRepository) AddProjectAdmin(ctx context.Context, projectID, adminID
 	return nil
 }
 
-// ListProjectRiskIssuesScoped 返回指定管理员范围内的开放工作超期/预警与待复核任务（scopedAdminID 为 nil 返回全系统）。
+// ListProjectRiskIssuesScoped 返回指定管理员范围内的开放工作超期/预警与已驳回任务（与「全员任务清单」可见范围完全对齐，scopedAdminID 为 nil 返回全系统）。
 func (r *FormRepository) ListProjectRiskIssuesScoped(ctx context.Context, scopedAdminID *uuid.UUID) ([]*form.Issue, error) {
 	if scopedAdminID == nil {
 		return r.ListProjectRiskIssues(ctx)
@@ -627,26 +630,44 @@ func (r *FormRepository) ListProjectRiskIssuesScoped(ctx context.Context, scoped
 		WHERE f.kind = 'project'
 		  AND f.status = 'open'
 		  AND (
-		      EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $1)
-		      OR f.created_by = $1
+		      (
+		          i.assignee_id IS NULL
+		          AND (
+		              f.created_by = $1
+		              OR EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $1)
+		          )
+		      )
 		      OR (
 		          a.id IS NOT NULL
 		          AND EXISTS (
 		              SELECT 1
-		              FROM admin_managed_members amm
-		              JOIN admins m ON m.id = amm.member_id
-		              WHERE amm.admin_id = $1
+		              FROM admins m
+		              WHERE m.role = 'member'
+		                AND (
+		                    m.created_by = $1
+		                    OR EXISTS (SELECT 1 FROM admin_managed_members amm WHERE amm.admin_id = $1 AND amm.member_id = m.id)
+		                    OR EXISTS (
+		                        SELECT 1
+		                        FROM forms mf
+		                        JOIN assignees ma ON ma.form_id = mf.id
+		                        WHERE (mf.created_by = $1 OR EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = mf.id AND pa.admin_id = $1))
+		                          AND (ma.user_id = m.id OR (ma.user_id IS NULL AND BTRIM(ma.name) <> '' AND BTRIM(ma.name) = BTRIM(m.display_name)))
+		                    )
+		                )
 		                AND (a.user_id = m.id OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM(m.display_name)))
 		          )
 		      )
 		  )
 		  AND (
-		      ((i.progress_pct < 100 OR i.status = 'rejected')
-		       AND i.due_at IS NOT NULL
-		       AND ((i.due_at AT TIME ZONE 'Asia/Shanghai')::date - (NOW() AT TIME ZONE 'Asia/Shanghai')::date) <= COALESCE(i.warn_days_before, f.warn_days_before))
-		      OR (i.status IN ('partial', 'rectified') AND rec.submitted_at IS NOT NULL AND rec.reviewed_at IS NULL)
+		      i.status = 'rejected'
+		      OR (
+		          i.progress_pct < 100
+		          AND i.status <> 'rectified'
+		          AND i.due_at IS NOT NULL
+		          AND ((i.due_at AT TIME ZONE 'Asia/Shanghai')::date - (NOW() AT TIME ZONE 'Asia/Shanghai')::date) <= COALESCE(i.warn_days_before, f.warn_days_before)
+		      )
 		  )
-	`, []any{*scopedAdminID}, `ORDER BY i.due_at ASC NULLS LAST, i.updated_at DESC`)
+	`, []any{*scopedAdminID}, `ORDER BY (i.status = 'rejected') DESC, i.due_at ASC NULLS LAST, i.updated_at DESC`)
 }
 
 // FindAssigneeByUserID 查找用户在指定表单/工作中的成员记录。

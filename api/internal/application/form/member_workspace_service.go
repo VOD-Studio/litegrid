@@ -113,9 +113,9 @@ func (s *Service) EnsureAdminShareWorkspace(ctx context.Context, actor *admin.Ad
 	return f, nil
 }
 
-// ListAllProjectTasks 返回全量或指定人员集合的全部工作任务。
-func (s *Service) ListAllProjectTasks(ctx context.Context, userIDs []uuid.UUID) ([]*form.Issue, error) {
-	return s.forms.ListAllProjectTasks(ctx, userIDs)
+// ListAllProjectTasks 返回全量或指定人员集合的全部工作任务（可选包含管理员名下未指派任务）。
+func (s *Service) ListAllProjectTasks(ctx context.Context, userIDs []uuid.UUID, ownerAdminID *uuid.UUID) ([]*form.Issue, error) {
+	return s.forms.ListAllProjectTasks(ctx, userIDs, ownerAdminID)
 }
 
 // ListAllRectificationIssuesForUsers 返回全量或指定人员集合的全部整改问题项。

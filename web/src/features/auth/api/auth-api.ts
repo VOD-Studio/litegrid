@@ -29,6 +29,7 @@ export function useLogin() {
 				body: JSON.stringify(body),
 			}),
 		onSuccess: (admin) => {
+			qc.clear();
 			qc.setQueryData(authKeys.me(), admin);
 		},
 	});

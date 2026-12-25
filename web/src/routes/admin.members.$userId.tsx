@@ -36,6 +36,7 @@ import { ReassignUserModal } from "@features/projects/ui/ReassignUserModal";
 import { TaskProgressDrawer } from "@features/projects/ui/TaskProgressDrawer";
 import { cn } from "@shared/lib/cn";
 import { offsetLocalISODate } from "@shared/lib/date";
+import { ConfirmDialog } from "@shared/ui/ConfirmDialog";
 import { PageSkeleton } from "@shared/ui/Loading";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -123,6 +124,9 @@ function AdminMemberWorkspacePage() {
 	const [editingTask, setEditingTask] = useState<IssueDTO | null>(null);
 	const [reassignTargets, setReassignTargets] = useState<IssueDTO[] | null>(null);
 	const [batchScheduleOpen, setBatchScheduleOpen] = useState(false);
+	const [deleteConfirm, setDeleteConfirm] = useState<
+		{ kind: "single-task"; task: IssueDTO } | { kind: "batch-tasks"; tasks: IssueDTO[] } | null
+	>(null);
 
 	// 切换左侧人员时重置本页筛选与抽屉/多选状态
 	useEffect(() => {
@@ -135,6 +139,7 @@ function AdminMemberWorkspacePage() {
 		setReassignTargets(null);
 		setComposerOpen(false);
 		setBatchScheduleOpen(false);
+		setDeleteConfirm(null);
 	}, [userId]);
 
 	const allMembers = overviewResp?.items ?? [];
@@ -603,23 +608,12 @@ function AdminMemberWorkspacePage() {
 										</button>
 										<button
 											type="button"
-											onClick={async () => {
-												if (
-													!window.confirm(
-														`确定删除选中的 ${selectedTaskObjects.length} 条任务吗？`,
-													)
-												) {
-													return;
-												}
-												await batchDeleteTasks.mutateAsync(
-													selectedTaskObjects.map((t) => ({
-														form_id: t.form_id,
-														issue_id: t.id,
-													})),
-												);
-												setSelectedTaskIds(new Set());
-												toast.success("已批量删除任务");
-											}}
+											onClick={() =>
+												setDeleteConfirm({
+													kind: "batch-tasks",
+													tasks: selectedTaskObjects,
+												})
+											}
 											className="inline-flex h-7 items-center gap-1 rounded-md bg-rose-600 px-2.5 font-medium text-white hover:bg-rose-700"
 										>
 											<Trash2 className="size-3.5" />
@@ -785,6 +779,19 @@ function AdminMemberWorkspacePage() {
 																	>
 																		转派
 																	</button>
+																	<button
+																		type="button"
+																		aria-label="删除任务"
+																		onClick={() =>
+																			setDeleteConfirm({
+																				kind: "single-task",
+																				task: t,
+																			})
+																		}
+																		className="rounded-md p-1 text-st-rej-fg hover:bg-st-rej-soft"
+																	>
+																		<Trash2 className="size-3.5" />
+																	</button>
 																</div>
 															</td>
 														</tr>
@@ -821,7 +828,7 @@ function AdminMemberWorkspacePage() {
 															{stLabel}
 														</span>
 													</div>
-													<div className="mt-2.5 flex items-center gap-2.5">
+													<div className="mt-2.5 flex items-center gap-2">
 														<div className="h-1.5 flex-1 overflow-hidden rounded-full bg-mist">
 															<div
 																className={cn(
@@ -842,6 +849,19 @@ function AdminMemberWorkspacePage() {
 															className="rounded-md border border-line px-2 py-1 text-[11px]"
 														>
 															转派
+														</button>
+														<button
+															type="button"
+															aria-label="删除任务"
+															onClick={() =>
+																setDeleteConfirm({
+																	kind: "single-task",
+																	task: t,
+																})
+															}
+															className="rounded-md border border-rose-200 px-2 py-1 text-[11px] text-st-rej-fg"
+														>
+															删除
 														</button>
 													</div>
 												</div>
@@ -1071,12 +1091,7 @@ function AdminMemberWorkspacePage() {
 				}}
 				onEdit={(t) => setEditingTask(t)}
 				onReassign={(t) => setReassignTargets([t])}
-				onDelete={async (t) => {
-					if (!window.confirm(`确定删除任务「${getIssueDisplayTitle(t)}」吗？`)) return;
-					await deleteTask.mutateAsync({ formId: t.form_id, issueId: t.id });
-					setActiveTaskId(null);
-					toast.success("已删除任务");
-				}}
+				onDelete={(t) => setDeleteConfirm({ kind: "single-task", task: t })}
 			/>
 
 			<EditSingleTaskModal
@@ -1120,16 +1135,20 @@ function AdminMemberWorkspacePage() {
 				submitting={reassignTasks.isPending}
 				onConfirm={async (targetUserId) => {
 					if (!reassignTargets?.length) return;
-					const res = await reassignTasks.mutateAsync({
-						tasks: reassignTargets.map((t) => ({
-							form_id: t.form_id,
-							issue_id: t.id,
-						})),
-						target_user_id: targetUserId,
-					});
-					toast.success(`已转派 ${res.updated} 条任务`);
-					setReassignTargets(null);
-					setSelectedTaskIds(new Set());
+					try {
+						const res = await reassignTasks.mutateAsync({
+							tasks: reassignTargets.map((t) => ({
+								form_id: t.form_id,
+								issue_id: t.id,
+							})),
+							target_user_id: targetUserId,
+						});
+						toast.success(`已转派 ${res.updated} 条任务`);
+						setReassignTargets(null);
+						setSelectedTaskIds(new Set());
+					} catch (err) {
+						toast.error(err instanceof Error ? err.message : "转派失败");
+					}
 				}}
 			/>
 
@@ -1139,17 +1158,67 @@ function AdminMemberWorkspacePage() {
 				count={selectedTaskObjects.length}
 				submitting={batchScheduleTasks.isPending}
 				onConfirm={async (startISO, dueISO) => {
-					await batchScheduleTasks.mutateAsync({
-						tasks: selectedTaskObjects.map((t) => ({
-							form_id: t.form_id,
-							issue_id: t.id,
-						})),
-						start_at: startISO,
-						due_at: dueISO,
-					});
-					toast.success("已批量调整任务排期");
-					setBatchScheduleOpen(false);
-					setSelectedTaskIds(new Set());
+					try {
+						await batchScheduleTasks.mutateAsync({
+							tasks: selectedTaskObjects.map((t) => ({
+								form_id: t.form_id,
+								issue_id: t.id,
+							})),
+							start_at: startISO,
+							due_at: dueISO,
+						});
+						toast.success("已批量调整任务排期");
+						setBatchScheduleOpen(false);
+						setSelectedTaskIds(new Set());
+					} catch (err) {
+						toast.error(err instanceof Error ? err.message : "调期失败");
+					}
+				}}
+			/>
+
+			<ConfirmDialog
+				open={Boolean(deleteConfirm)}
+				onClose={() => setDeleteConfirm(null)}
+				title="确认删除任务"
+				description="删除后不可恢复，并将同步从任务清单与待办风险中移除。"
+				body={
+					deleteConfirm?.kind === "single-task"
+						? `确定永久删除任务「${getIssueDisplayTitle(deleteConfirm.task)}」吗？`
+						: deleteConfirm?.kind === "batch-tasks"
+							? `确定永久删除选中的 ${deleteConfirm.tasks.length} 条任务吗？`
+							: undefined
+				}
+				pending={deleteTask.isPending || batchDeleteTasks.isPending}
+				onConfirm={async () => {
+					if (!deleteConfirm) return;
+					const cur = deleteConfirm;
+					try {
+						if (cur.kind === "single-task") {
+							await deleteTask.mutateAsync({
+								formId: cur.task.form_id,
+								issueId: cur.task.id,
+							});
+							if (activeTaskId === cur.task.id) setActiveTaskId(null);
+							setSelectedTaskIds((prev) => {
+								const next = new Set(prev);
+								next.delete(cur.task.id);
+								return next;
+							});
+							toast.success("已删除任务");
+						} else {
+							await batchDeleteTasks.mutateAsync(
+								cur.tasks.map((t) => ({
+									form_id: t.form_id,
+									issue_id: t.id,
+								})),
+							);
+							setSelectedTaskIds(new Set());
+							toast.success(`已批量删除 ${cur.tasks.length} 条任务`);
+						}
+						setDeleteConfirm(null);
+					} catch (err) {
+						toast.error(err instanceof Error ? err.message : "删除失败");
+					}
 				}}
 			/>
 		</div>

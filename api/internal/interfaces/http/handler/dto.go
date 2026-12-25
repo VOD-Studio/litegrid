@@ -41,6 +41,21 @@ func ToMemberBriefDTOs(list []admin.MemberBrief) []MemberBriefDTO {
 	return out
 }
 
+// AdminBriefDTO 普通用户归属的管理员简要信息。
+type AdminBriefDTO struct {
+	ID          uuid.UUID `json:"id"`
+	Username    string    `json:"username"`
+	DisplayName string    `json:"display_name"`
+}
+
+func ToAdminBriefDTOs(list []admin.AdminBrief) []AdminBriefDTO {
+	out := make([]AdminBriefDTO, 0, len(list))
+	for _, a := range list {
+		out = append(out, AdminBriefDTO{ID: a.ID, Username: a.Username, DisplayName: a.DisplayName})
+	}
+	return out
+}
+
 // AdminDTO 对外暴露的系统账号信息（不含密码哈希与明文 PIN）。
 type AdminDTO struct {
 	ID             uuid.UUID         `json:"id"`
@@ -53,6 +68,8 @@ type AdminDTO struct {
 	Disabled       bool              `json:"disabled"`
 	Projects       []ProjectBriefDTO `json:"projects,omitempty"`
 	ManagedMembers []MemberBriefDTO  `json:"managed_members,omitempty"`
+	ManagedAdmins  []AdminBriefDTO   `json:"managed_admins,omitempty"`
+	Reused         bool              `json:"reused,omitempty"`
 	CreatedAt      time.Time         `json:"created_at"`
 	UpdatedAt      time.Time         `json:"updated_at"`
 }
@@ -75,6 +92,14 @@ func ToAdminDTO(a *admin.Admin) AdminDTO {
 func ToAdminDTOWithProjects(a *admin.Admin, projects []admin.ProjectBrief) AdminDTO {
 	dto := ToAdminDTO(a)
 	dto.Projects = ToProjectBriefDTOs(projects)
+	return dto
+}
+
+func ToAdminDTOWithProjectsAndAdmins(a *admin.Admin, projects []admin.ProjectBrief, admins []admin.AdminBrief) AdminDTO {
+	dto := ToAdminDTOWithProjects(a, projects)
+	if len(admins) > 0 {
+		dto.ManagedAdmins = ToAdminBriefDTOs(admins)
+	}
 	return dto
 }
 

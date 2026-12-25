@@ -43,6 +43,8 @@ type Admin struct {
 	Disabled bool
 	// ShareFormID 管理员专属分享填报任务空间 ID（每位管理员唯一二维码/分享链接）
 	ShareFormID *uuid.UUID
+	// CreatedBy 创建该账号的管理员 ID（可选）
+	CreatedBy *uuid.UUID
 	// CreatedAt 创建时间
 	CreatedAt time.Time
 	// UpdatedAt 最近更新时间
@@ -81,6 +83,16 @@ type MemberBrief struct {
 	Department string
 }
 
+// AdminBrief 普通用户归属的管理员简要信息（供超级管理员在用户管理页查看与分配）。
+type AdminBrief struct {
+	// ID 管理员唯一标识
+	ID uuid.UUID
+	// Username 登录账号名
+	Username string
+	// DisplayName 管理员展示名
+	DisplayName string
+}
+
 // Repository 定义管理员与会话的持久化端口。
 type Repository interface {
 	Create(ctx context.Context, a *Admin) error
@@ -105,7 +117,11 @@ type Repository interface {
 	SetAdminManagedProjects(ctx context.Context, adminID uuid.UUID, projectIDs []uuid.UUID) error
 	ListManagedMembersMap(ctx context.Context, adminIDs []uuid.UUID) (map[uuid.UUID][]MemberBrief, error)
 	SetAdminManagedMembers(ctx context.Context, adminID uuid.UUID, memberIDs []uuid.UUID) error
+	ListMemberAdminsMap(ctx context.Context, memberIDs []uuid.UUID) (map[uuid.UUID][]AdminBrief, error)
+	SetMemberManagedAdmins(ctx context.Context, memberID uuid.UUID, adminIDs []uuid.UUID) error
 	AddAdminManagedMember(ctx context.Context, adminID, memberID uuid.UUID) error
+	CountOtherAdminsManagingMember(ctx context.Context, memberID, excludeAdminID uuid.UUID) (int64, error)
+	DetachMemberFromAdmin(ctx context.Context, adminID, memberID uuid.UUID) error
 	ListMemberProjectsMap(ctx context.Context, userIDs []uuid.UUID) (map[uuid.UUID][]ProjectBrief, error)
 	CreateSession(ctx context.Context, s *Session) error
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (*Session, *Admin, error)

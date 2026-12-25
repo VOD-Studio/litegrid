@@ -16,7 +16,7 @@ import (
 	"litegrid-api/internal/middleware"
 )
 
-// ListProjectRiskOverview 返回当前管理员管理范围内开放工作的超期/预警及待复核任务列表。
+// ListProjectRiskOverview 返回当前管理员管理范围内开放工作的超期/预警与已驳回任务列表。
 func (h *FormHandler) ListProjectRiskOverview(w http.ResponseWriter, r *http.Request) {
 	actor := middleware.CurrentAdmin(r.Context())
 	issues, err := h.formSvc.ListProjectRiskIssuesScoped(r.Context(), actor)
@@ -24,9 +24,29 @@ func (h *FormHandler) ListProjectRiskOverview(w http.ResponseWriter, r *http.Req
 		response.RespondError(w, r, err)
 		return
 	}
+	userIDByName := make(map[string]uuid.UUID)
+	if h.authSvc != nil {
+		if members, mErr := h.authSvc.ListMembersForActor(r.Context(), actor); mErr == nil {
+			for _, m := range members {
+				key := strings.TrimSpace(m.DisplayName)
+				if key != "" {
+					if _, exists := userIDByName[key]; !exists {
+						userIDByName[key] = m.ID
+					}
+				}
+			}
+		}
+	}
 	items := make([]IssueDTO, 0, len(issues))
 	for _, iss := range issues {
-		items = append(items, ToIssueDTO(iss, adminMediaPrefix(iss.FormID)))
+		dto := ToIssueDTO(iss, adminMediaPrefix(iss.FormID))
+		if dto.AssigneeUserID == nil && strings.TrimSpace(iss.AssigneeName) != "" {
+			if uid, ok := userIDByName[strings.TrimSpace(iss.AssigneeName)]; ok {
+				uidCopy := uid
+				dto.AssigneeUserID = &uidCopy
+			}
+		}
+		items = append(items, dto)
 	}
 	response.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -427,19 +447,28 @@ func (h *FormHandler) QuickAddProjectUser(w http.ResponseWriter, r *http.Request
 		response.RespondError(w, r, err)
 		return
 	}
+	actor := middleware.CurrentAdmin(r.Context())
+	var createdBy *uuid.UUID
+	if actor != nil {
+		id := actor.ID
+		createdBy = &id
+	}
 	u, reused, err := h.authSvc.QuickCreateOrReuseMember(r.Context(), appauth.CreateAdminInput{
 		DisplayName: req.DisplayName,
 		Phone:       req.Phone,
 		Department:  req.Department,
 		Password:    req.Password,
 		Role:        admin.RoleMember,
+		CreatedBy:   createdBy,
 	})
 	if err != nil {
 		response.RespondError(w, r, err)
 		return
 	}
-	actor := middleware.CurrentAdmin(r.Context())
-	h.authSvc.AddAdminManagedMember(r.Context(), actor, u.ID)
+	if err := h.authSvc.AddAdminManagedMember(r.Context(), actor, u.ID); err != nil {
+		response.RespondError(w, r, err)
+		return
+	}
 	assignee, err := h.formSvc.EnsureProjectMemberForUser(r.Context(), formID, u)
 	if err != nil {
 		response.RespondError(w, r, err)

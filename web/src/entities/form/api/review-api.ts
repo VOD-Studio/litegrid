@@ -13,6 +13,8 @@ function useInvalidateIssueViews() {
 		void qc.invalidateQueries({ queryKey: ["admin", "review"] });
 		void qc.invalidateQueries({ queryKey: ["admin", "forms"] });
 		void qc.invalidateQueries({ queryKey: ["admin", "reports"] });
+		void qc.invalidateQueries({ queryKey: ["admin", "projects"] });
+		void qc.invalidateQueries({ queryKey: ["admin", "members"] });
 	};
 }
 

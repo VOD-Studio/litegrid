@@ -163,7 +163,7 @@ func (s *Service) ListAssignees(ctx context.Context, shareToken, scopeCookie str
 		if owner.Role != admin.RoleSuperAdmin {
 			scopedIDs = activeIDs
 		}
-		tasks, tErr := s.forms.ListAllProjectTasks(ctx, scopedIDs)
+		tasks, tErr := s.forms.ListAllProjectTasks(ctx, scopedIDs, nil)
 		if tErr != nil {
 			return nil, form.Progress{}, 0, tErr
 		}

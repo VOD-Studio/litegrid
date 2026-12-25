@@ -42,6 +42,15 @@ func (s *Service) JoinProject(ctx context.Context, shareToken, scopeCookie strin
 	}
 
 	if s.auth != nil && f.Kind == form.FormKindProject {
+		owner := s.resolveAdminWorkspaceOwner(ctx, f)
+		if owner == nil && f.CreatedBy != uuid.Nil {
+			owner, _ = s.auth.GetByID(ctx, f.CreatedBy)
+		}
+		var createdBy *uuid.UUID
+		if owner != nil {
+			id := owner.ID
+			createdBy = &id
+		}
 		member, _, err := s.auth.QuickCreateOrReuseMember(ctx, appauth.CreateAdminInput{
 			DisplayName: name,
 			Department:  label,
@@ -49,16 +58,15 @@ func (s *Service) JoinProject(ctx context.Context, shareToken, scopeCookie strin
 			PinCode:     pinCode,
 			Password:    password,
 			Role:        admin.RoleMember,
+			CreatedBy:   createdBy,
 		})
 		if err != nil {
 			return nil, err
 		}
-		owner := s.resolveAdminWorkspaceOwner(ctx, f)
-		if owner == nil && f.CreatedBy != uuid.Nil {
-			owner, _ = s.auth.GetByID(ctx, f.CreatedBy)
-		}
 		if owner != nil {
-			s.auth.AddAdminManagedMember(ctx, owner, member.ID)
+			if err := s.auth.AddAdminManagedMember(ctx, owner, member.ID); err != nil {
+				return nil, err
+			}
 		}
 		return s.forms.FindOrCreateProjectMemberForUser(
 			ctx, f.ID, member.ID,
@@ -342,7 +350,7 @@ func (s *Service) ListTaskProgressLogs(ctx context.Context, shareToken, scopeCoo
 				scopedIDs = append(scopedIDs, m.ID)
 			}
 		}
-		if allTasks, tErr := s.forms.ListAllProjectTasks(ctx, scopedIDs); tErr == nil {
+		if allTasks, tErr := s.forms.ListAllProjectTasks(ctx, scopedIDs, nil); tErr == nil {
 			for _, t := range allTasks {
 				if t.ID == issueID && t.FormID != f.ID {
 					return s.forms.ListTaskProgressLogs(ctx, t.FormID, issueID)

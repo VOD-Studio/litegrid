@@ -1,4 +1,5 @@
 import type { AdminDTO } from "@entities/admin/model/types";
+import { useAdminAccounts } from "@features/admin-accounts/api/accounts-api";
 import { useMe } from "@features/auth/api/auth-api";
 import { useAdminMembersOverview } from "@features/projects/api/members-api";
 import {
@@ -10,7 +11,7 @@ import {
 	useUpdateAdminUser,
 } from "@features/projects/api/projects-api";
 import { BatchImportMembersModal } from "@features/projects/ui/ProjectModals";
-import { DialogShell } from "@shared/ui/DialogShell";
+import { ConfirmDialog } from "@shared/ui/ConfirmDialog";
 import { ScrollArea } from "@shared/ui/ScrollArea";
 import { Sheet } from "@shared/ui/Sheet";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -26,7 +27,8 @@ export const Route = createFileRoute("/admin/users")({
  * 用户管理中心：
  * - 维护人员账号（姓名、手机号、部门、登录密码），实时展示每位人员的任务与整改进度；
  * - 点击任意人员的「查看看板」即可直达其个人甘特图、任务清单与整改表单；
- * - 超级管理员可管理全系统所有普通用户；普通管理员可新建、编辑、启停及删除其账号下的普通用户。
+ * - 超级管理员可查看并管理全系统所有普通用户，直接为任意普通管理员新建或分配普通用户；
+ * - 普通管理员仅查看和管理自己创建及名下归属的普通用户。
  */
 function AdminUsersPage() {
 	const { data: me } = useMe();
@@ -34,11 +36,17 @@ function AdminUsersPage() {
 
 	const { data: users = [], isLoading } = useAdminUsers();
 	const { data: overviewResp } = useAdminMembersOverview();
+	const { data: adminAccounts = [] } = useAdminAccounts(isSuper);
 	const createUser = useCreateAdminUser();
 	const updateUser = useUpdateAdminUser();
 	const deleteUser = useDeleteAdminUser();
 	const batchImport = useBatchImportUsers();
 	const importXlsx = useImportUsersXlsx();
+
+	const normalAdmins = useMemo(
+		() => adminAccounts.filter((a) => a.role === "admin"),
+		[adminAccounts],
+	);
 
 	const statsById = useMemo(() => {
 		const m = new Map<
@@ -53,6 +61,7 @@ function AdminUsersPage() {
 
 	const [q, setQ] = useState("");
 	const [deptFilter, setDeptFilter] = useState("all");
+	const [adminFilter, setAdminFilter] = useState("all");
 	const [formModal, setFormModal] = useState<{ open: boolean; editing: AdminDTO | null }>({
 		open: false,
 		editing: null,
@@ -79,12 +88,21 @@ function AdminUsersPage() {
 			) {
 				return false;
 			}
+			if (isSuper && adminFilter !== "all") {
+				const owners = u.managed_admins ?? [];
+				if (adminFilter === "unassigned") {
+					if (owners.length > 0) return false;
+				} else if (!owners.some((a) => a.id === adminFilter)) {
+					return false;
+				}
+			}
 			if (!kw) return true;
-			return [u.display_name, u.username, u.department ?? "", u.phone ?? ""].some((s) =>
-				s.toLowerCase().includes(kw),
+			const ownerNames = (u.managed_admins ?? []).map((a) => a.display_name).join(" ");
+			return [u.display_name, u.username, u.department ?? "", u.phone ?? "", ownerNames].some(
+				(s) => s.toLowerCase().includes(kw),
 			);
 		});
-	}, [users, q, deptFilter]);
+	}, [users, q, deptFilter, adminFilter, isSuper]);
 
 	const existingKeys = useMemo(
 		() => new Set(users.map((u) => `${u.display_name}\u0000${u.department ?? ""}`)),
@@ -101,7 +119,7 @@ function AdminUsersPage() {
 						</h1>
 						<p className="mt-1 text-xs text-muted">
 							{isSuper
-								? "管理全系统普通用户账号、登录手机号与部门信息，支持新建、编辑、启停、删除与批量导入。"
+								? "管理全系统普通用户账号、登录手机号与归属管理员，支持为任意普通管理员新建或分配普通用户。"
 								: "管理当前管理员账号下的普通用户信息，支持新建、编辑、启停、删除与批量导入。"}
 						</p>
 					</div>
@@ -132,7 +150,11 @@ function AdminUsersPage() {
 							type="text"
 							value={q}
 							onChange={(e) => setQ(e.target.value)}
-							placeholder="搜索姓名、部门或手机号"
+							placeholder={
+								isSuper
+									? "搜索姓名、部门、手机号或归属管理员"
+									: "搜索姓名、部门或手机号"
+							}
 							className="h-9 w-full rounded-lg border border-slate-300 bg-white pr-3 pl-9 text-xs outline-none focus:border-brand"
 						/>
 					</label>
@@ -150,6 +172,22 @@ function AdminUsersPage() {
 							</option>
 						))}
 					</select>
+					{isSuper && normalAdmins.length > 0 && (
+						<select
+							aria-label="按归属管理员筛选"
+							value={adminFilter}
+							onChange={(e) => setAdminFilter(e.target.value)}
+							className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-foreground outline-none focus:border-brand"
+						>
+							<option value="all">全部归属管理员</option>
+							<option value="unassigned">暂未分配管理员</option>
+							{normalAdmins.map((a) => (
+								<option key={a.id} value={a.id}>
+									{a.display_name}（@{a.username}）
+								</option>
+							))}
+						</select>
+					)}
 					<span className="num text-xs text-muted">共 {filtered.length} 位用户</span>
 				</div>
 			</header>
@@ -173,6 +211,7 @@ function AdminUsersPage() {
 					)}
 					{filtered.map((u) => {
 						const st = statsById.get(u.id);
+						const owners = u.managed_admins ?? [];
 						return (
 							<div
 								key={u.id}
@@ -209,6 +248,26 @@ function AdminUsersPage() {
 										{u.disabled ? "已禁用" : "正常"}
 									</span>
 								</div>
+
+								{isSuper && (
+									<div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+										<span className="text-muted">归属管理员：</span>
+										{owners.length === 0 ? (
+											<span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-700">
+												仅超管可见
+											</span>
+										) : (
+											owners.map((a) => (
+												<span
+													key={a.id}
+													className="rounded border border-border bg-paper px-1.5 py-0.5 font-medium text-ink-2"
+												>
+													{a.display_name}
+												</span>
+											))
+										)}
+									</div>
+								)}
 
 								<div className="flex flex-wrap items-center gap-3 rounded-lg bg-paper px-3 py-2 text-[11px] text-muted">
 									<span>
@@ -294,6 +353,9 @@ function AdminUsersPage() {
 								<tr className="border-b border-border bg-paper text-muted">
 									<th className="px-4 py-2.5 font-semibold">姓名</th>
 									<th className="px-3 py-2.5 font-semibold">登录手机号 / 部门</th>
+									{isSuper && (
+										<th className="px-3 py-2.5 font-semibold">归属管理员</th>
+									)}
 									<th className="px-3 py-2.5 font-semibold">任务与整改进度</th>
 									<th className="px-3 py-2.5 font-semibold">状态</th>
 									<th className="px-4 py-2.5 text-right font-semibold">操作</th>
@@ -302,20 +364,27 @@ function AdminUsersPage() {
 							<tbody className="divide-y divide-border">
 								{isLoading && (
 									<tr>
-										<td colSpan={5} className="py-10 text-center text-muted">
+										<td
+											colSpan={isSuper ? 6 : 5}
+											className="py-10 text-center text-muted"
+										>
 											正在加载用户列表…
 										</td>
 									</tr>
 								)}
 								{!isLoading && filtered.length === 0 && (
 									<tr>
-										<td colSpan={5} className="py-12 text-center text-muted">
+										<td
+											colSpan={isSuper ? 6 : 5}
+											className="py-12 text-center text-muted"
+										>
 											暂无符合条件的用户，可点击右上角新增或批量导入
 										</td>
 									</tr>
 								)}
 								{filtered.map((u) => {
 									const st = statsById.get(u.id);
+									const owners = u.managed_admins ?? [];
 									return (
 										<tr key={u.id} className="hover:bg-paper">
 											<td className="px-4 py-2.5">
@@ -346,6 +415,26 @@ function AdminUsersPage() {
 													</div>
 												)}
 											</td>
+											{isSuper && (
+												<td className="px-3 py-2.5">
+													<div className="flex flex-wrap items-center gap-1">
+														{owners.length === 0 ? (
+															<span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-700">
+																仅超管可见
+															</span>
+														) : (
+															owners.map((a) => (
+																<span
+																	key={a.id}
+																	className="rounded border border-border bg-paper px-2 py-0.5 text-[11px] font-medium text-ink-2"
+																>
+																	{a.display_name}
+																</span>
+															))
+														)}
+													</div>
+												</td>
+											)}
 											<td className="px-3 py-2.5">
 												<div className="flex flex-wrap items-center gap-2 text-[11.5px]">
 													<span className="num font-medium text-foreground">
@@ -441,60 +530,35 @@ function AdminUsersPage() {
 				</div>
 			</ScrollArea>
 
-			<DialogShell
+			<ConfirmDialog
 				open={Boolean(deleteTarget)}
-				onClose={() => {
-					if (!deleteUser.isPending) setDeleteTarget(null);
-				}}
+				onClose={() => setDeleteTarget(null)}
 				title="确认删除用户"
-				description="删除后该用户账号将被彻底移除（可重新创建同名用户），其尚未归档的工作任务将保留为未指派状态。"
-				size="sm"
-			>
-				{deleteTarget && (
-					<div className="space-y-4 px-1 pb-2 text-xs">
-						<div className="rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-3 text-rose-900">
-							确定彻底删除普通用户{" "}
-							<strong className="font-semibold">
-								「{deleteTarget.display_name}」
-							</strong>
-							{deleteTarget.department ? `（${deleteTarget.department}）` : ""} 吗？
-						</div>
-						<div className="flex justify-end gap-2">
-							<button
-								type="button"
-								disabled={deleteUser.isPending}
-								onClick={() => setDeleteTarget(null)}
-								className="h-9 rounded-lg border border-line bg-white px-4 font-medium text-foreground hover:bg-paper disabled:opacity-50"
-							>
-								取消
-							</button>
-							<button
-								type="button"
-								disabled={deleteUser.isPending}
-								onClick={async () => {
-									const target = deleteTarget;
-									try {
-										await deleteUser.mutateAsync(target.id);
-										setDeleteTarget(null);
-										toast.success(`已彻底删除用户「${target.display_name}」`);
-									} catch (err) {
-										toast.error(
-											err instanceof Error ? err.message : "删除用户失败",
-										);
-									}
-								}}
-								className="h-9 rounded-lg bg-rose-600 px-4 font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
-							>
-								{deleteUser.isPending ? "删除中…" : "确认删除"}
-							</button>
-						</div>
-					</div>
-				)}
-			</DialogShell>
+				description="删除后将彻底移除该用户账号及名下工作任务（如需保留任务请先转派）；若该用户同时归属其他管理员，则仅从您的管理列表中移出。"
+				body={
+					deleteTarget
+						? `确定删除普通用户「${deleteTarget.display_name}」${deleteTarget.department ? `（${deleteTarget.department}）` : ""}吗？`
+						: undefined
+				}
+				pending={deleteUser.isPending}
+				onConfirm={async () => {
+					if (!deleteTarget) return;
+					const target = deleteTarget;
+					try {
+						await deleteUser.mutateAsync(target.id);
+						setDeleteTarget(null);
+						toast.success(`已删除用户「${target.display_name}」`);
+					} catch (err) {
+						toast.error(err instanceof Error ? err.message : "删除用户失败");
+					}
+				}}
+			/>
 
 			<UserFormModal
 				open={formModal.open}
 				editing={formModal.editing}
+				isSuper={isSuper}
+				normalAdmins={normalAdmins}
 				submitting={createUser.isPending || updateUser.isPending}
 				onClose={() => setFormModal({ open: false, editing: null })}
 				onSubmit={async (vals) => {
@@ -507,11 +571,25 @@ function AdminUsersPage() {
 								phone: vals.phone,
 								pin_code: vals.pin_code || undefined,
 								new_password: vals.password || undefined,
+								...(isSuper ? { set_admins: true, admin_ids: vals.admin_ids } : {}),
 							});
 							toast.success("用户信息已更新");
 						} else {
-							await createUser.mutateAsync(vals);
-							toast.success(`已新增用户「${vals.display_name}」`);
+							const created = await createUser.mutateAsync({
+								display_name: vals.display_name,
+								department: vals.department,
+								phone: vals.phone,
+								pin_code: vals.pin_code || undefined,
+								password: vals.password || undefined,
+								...(isSuper && vals.admin_ids.length > 0
+									? { admin_ids: vals.admin_ids }
+									: {}),
+							});
+							toast.success(
+								created.reused
+									? `已将系统已有用户「${created.display_name}」加入您的管理列表`
+									: `已新增用户「${created.display_name}」`,
+							);
 						}
 						setFormModal({ open: false, editing: null });
 					} catch (err) {
@@ -548,12 +626,16 @@ function AdminUsersPage() {
 function UserFormModal({
 	open,
 	editing,
+	isSuper,
+	normalAdmins,
 	submitting,
 	onClose,
 	onSubmit,
 }: {
 	open: boolean;
 	editing: AdminDTO | null;
+	isSuper: boolean;
+	normalAdmins: AdminDTO[];
 	submitting: boolean;
 	onClose: () => void;
 	onSubmit: (v: {
@@ -562,6 +644,7 @@ function UserFormModal({
 		phone: string;
 		pin_code: string;
 		password: string;
+		admin_ids: string[];
 	}) => Promise<void>;
 }) {
 	const [displayName, setDisplayName] = useState("");
@@ -569,6 +652,7 @@ function UserFormModal({
 	const [phone, setPhone] = useState("");
 	const [pinCode, setPinCode] = useState("");
 	const [password, setPassword] = useState("");
+	const [adminIds, setAdminIds] = useState<string[]>([]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -577,7 +661,11 @@ function UserFormModal({
 		setPhone(editing?.phone ?? "");
 		setPinCode("");
 		setPassword("");
+		setAdminIds((editing?.managed_admins ?? []).map((a) => a.id));
 	}, [open, editing]);
+
+	const toggleAdmin = (id: string) =>
+		setAdminIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
 	const handleSubmit = (e: FormEvent) => {
 		e.preventDefault();
@@ -587,6 +675,7 @@ function UserFormModal({
 			phone: phone.trim(),
 			pin_code: pinCode.trim(),
 			password: password.trim(),
+			admin_ids: adminIds,
 		});
 	};
 
@@ -599,7 +688,7 @@ function UserFormModal({
 			onClose={onClose}
 			ariaLabel={editing ? "修改用户信息" : "新增普通用户"}
 			side="center"
-			width={440}
+			width={460}
 			className="p-0"
 		>
 			<div className="flex items-center justify-between border-b border-border px-5 py-4">
@@ -672,6 +761,42 @@ function UserFormModal({
 						/>
 					</label>
 				</div>
+
+				{isSuper && normalAdmins.length > 0 && (
+					<div className="space-y-1.5">
+						<span className="block font-semibold text-foreground">
+							归属普通管理员（选填，可多选）
+						</span>
+						<div className="max-h-32 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-paper p-2">
+							{normalAdmins.map((a) => {
+								const checked = adminIds.includes(a.id);
+								return (
+									<label
+										key={a.id}
+										className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 hover:bg-white"
+									>
+										<input
+											type="checkbox"
+											checked={checked}
+											onChange={() => toggleAdmin(a.id)}
+											className="size-3.5 rounded accent-brand"
+										/>
+										<span className="font-medium text-foreground">
+											{a.display_name}
+										</span>
+										<span className="font-mono text-[11px] text-muted">
+											@{a.username}
+										</span>
+									</label>
+								);
+							})}
+						</div>
+						<p className="text-[11px] text-muted">
+							勾选后，对应普通管理员即可在其「用户管理」与「人员列表」中查看并管理该用户。
+						</p>
+					</div>
+				)}
+
 				<p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-muted">
 					普通用户使用「手机号 +
 					密码」登录个人看板，并与扫码/分享链接中的任务按姓名自动关联（姓名不可重复）。

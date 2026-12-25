@@ -130,17 +130,17 @@ func (r *FormRepository) ListFormSummaries(ctx context.Context, filter form.Form
 		pIdx := len(args)
 		conds = append(conds, fmt.Sprintf(`(
 			(f.kind = 'project' AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.id AND pa.admin_id = $%d) OR f.created_by = $%d))
-			OR (f.kind = 'rectification' AND f.parent_project_id IS NOT NULL AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $%d) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $%d)))
+			OR (f.kind = 'rectification' AND f.parent_project_id IS NOT NULL AND (f.created_by = $%d OR EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $%d) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $%d)))
 			OR (f.kind = 'rectification' AND f.parent_project_id IS NULL AND f.created_by = $%d)
 			OR EXISTS (
 				SELECT 1
 				FROM assignees a
-				JOIN admin_managed_members amm ON amm.admin_id = $%d
-				JOIN admins m ON m.id = amm.member_id
+				JOIN admins m ON m.role = 'member'
 				WHERE a.form_id = f.id
+				  AND (m.created_by = $%d OR EXISTS (SELECT 1 FROM admin_managed_members amm WHERE amm.admin_id = $%d AND amm.member_id = m.id))
 				  AND (a.user_id = m.id OR (a.user_id IS NULL AND BTRIM(a.name) <> '' AND BTRIM(a.name) = BTRIM(m.display_name)))
 			)
-		)`, pIdx, pIdx, pIdx, pIdx, pIdx, pIdx))
+		)`, pIdx, pIdx, pIdx, pIdx, pIdx, pIdx, pIdx, pIdx))
 	}
 	if q := strings.TrimSpace(filter.Query); q != "" {
 		args = append(args, "%"+q+"%")
@@ -850,8 +850,16 @@ func (r *FormRepository) ListReviewQueueScoped(ctx context.Context, scopedAdminI
 		  AND rec.submitted_at IS NOT NULL
 		  AND rec.reviewed_at IS NULL
 		  AND (
-		      (f.parent_project_id IS NOT NULL AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $1) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $1)))
-		      OR (f.parent_project_id IS NULL AND f.created_by = $1)
+		      f.created_by = $1
+		      OR (f.parent_project_id IS NOT NULL AND (EXISTS (SELECT 1 FROM project_admins pa WHERE pa.project_id = f.parent_project_id AND pa.admin_id = $1) OR EXISTS (SELECT 1 FROM forms pf WHERE pf.id = f.parent_project_id AND pf.created_by = $1)))
+		      OR EXISTS (
+		          SELECT 1
+		          FROM assignees ma
+		          JOIN admins m ON m.role = 'member'
+		          WHERE ma.form_id = f.id
+		            AND (m.created_by = $1 OR EXISTS (SELECT 1 FROM admin_managed_members amm WHERE amm.admin_id = $1 AND amm.member_id = m.id))
+		            AND (ma.user_id = m.id OR (ma.user_id IS NULL AND BTRIM(ma.name) <> '' AND BTRIM(ma.name) = BTRIM(m.display_name)))
+		      )
 		  )`, []any{*scopedAdminID}, issueOrderSubmitted)
 }
 

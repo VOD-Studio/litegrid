@@ -26,6 +26,7 @@ import { ProjectGanttChart } from "@features/projects/ui/ProjectGanttChart";
 import { EditSingleTaskModal } from "@features/projects/ui/ProjectModals";
 import { TaskProgressDrawer } from "@features/projects/ui/TaskProgressDrawer";
 import { cn } from "@shared/lib/cn";
+import { ConfirmDialog } from "@shared/ui/ConfirmDialog";
 import { PageSkeleton } from "@shared/ui/Loading";
 import { MobilePhotoUploader, type UploadedPhotoItem } from "@shared/ui/MobilePhotoUploader";
 import { ScrollArea } from "@shared/ui/ScrollArea";
@@ -85,6 +86,7 @@ function MyUnifiedDashboardPage() {
 	const [composerOpen, setComposerOpen] = useState(false);
 	const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
 	const [editingTask, setEditingTask] = useState<IssueDTO | null>(null);
+	const [deleteTaskTarget, setDeleteTaskTarget] = useState<IssueDTO | null>(null);
 	const [rectDrawer, setRectDrawer] = useState<{
 		rectFormId: string;
 		formTitle: string;
@@ -768,13 +770,34 @@ function MyUnifiedDashboardPage() {
 					toast.success(`进度已更新至 ${pct}%`);
 				}}
 				onEdit={(t) => setEditingTask(t)}
-				onDelete={async (t) => {
-					if (!window.confirm(`确定删除自建任务「${getIssueDisplayTitle(t)}」吗？`)) {
-						return;
+				onDelete={(t) => setDeleteTaskTarget(t)}
+			/>
+
+			<ConfirmDialog
+				open={Boolean(deleteTaskTarget)}
+				onClose={() => setDeleteTaskTarget(null)}
+				title="确认删除自建任务"
+				description="删除后该任务及其进度记录将被永久移除。"
+				body={
+					deleteTaskTarget
+						? `确定删除自建任务「${getIssueDisplayTitle(deleteTaskTarget)}」吗？`
+						: undefined
+				}
+				pending={deleteSelfTask.isPending}
+				onConfirm={async () => {
+					if (!deleteTaskTarget) return;
+					const target = deleteTaskTarget;
+					try {
+						await deleteSelfTask.mutateAsync({
+							formId: target.form_id,
+							issueId: target.id,
+						});
+						setDeleteTaskTarget(null);
+						if (activeTaskId === target.id) setActiveTaskId(null);
+						toast.success("已删除任务");
+					} catch (err) {
+						toast.error(err instanceof Error ? err.message : "删除失败");
 					}
-					await deleteSelfTask.mutateAsync({ formId: t.form_id, issueId: t.id });
-					setActiveTaskId(null);
-					toast.success("已删除任务");
 				}}
 			/>
 
