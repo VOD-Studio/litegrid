@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.1](https://github.com/VOD-Studio/litegrid/compare/v0.10.0...v0.10.1) (2026-12-25)
+
+
+### 修复
+
+* 修复用户归属与手机号冲突、统一待办风险口径并支持超管按管理员建人 ([e3dedc8](https://github.com/VOD-Studio/litegrid/commit/e3dedc8b5731743ec25229a9f989e0aa7bf98389))
+* 修复用户归属与手机号冲突、统一待办风险口径并支持超管按管理员建人 ([e2d3ee0](https://github.com/VOD-Studio/litegrid/commit/e2d3ee03d89c1ab3d35cff74ee45d1b7c799b2fc))
+
 ## [0.10.0](https://github.com/VOD-Studio/litegrid/compare/v0.9.0...v0.10.0) (2026-12-24)
 
 
